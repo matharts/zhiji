@@ -79,7 +79,8 @@ impl<'a> Painter<'a> {
         };
         out.rect(x, y, width, height, Some(fill), 0.0);
         if display.laiyin && palace.is_laiyin {
-            out.seals.push([x, y]);
+            // 让印框与宫格线留出间距，印文上沿与星曜接近。
+            out.seals.push([x + 4.0, y + 5.0]);
         }
         if let Some(stem) = palace.stem.filter(|_| display.stem) {
             let offset = if display.branch { 108.0 } else { 126.0 };
