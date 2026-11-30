@@ -31,6 +31,14 @@ export function architectureIn(value: string): Architecture | undefined {
     if (/(?:^|[^a-z0-9])(?:x64|x86_64|amd64)(?=$|[^a-z0-9])/i.test(value)) return "x64";
 }
 
+/** Mac 安装包以芯片类型命名按钮，其他平台显示文件名。 */
+export function downloadLabel(platform: Platform, name: string): string {
+    const architecture = platform === "macos" ? architectureIn(name) : undefined;
+    if (architecture === "arm64") return "下载 Apple 芯片版";
+    if (architecture === "x64") return "下载 Intel 芯片版";
+    return `下载 ${name}`;
+}
+
 /** 只推荐确定匹配的包；Apple 芯片上的旧版 UA 也可能含 Intel 字样。 */
 export async function recommendedAsset(
     browser: BrowserDevice,

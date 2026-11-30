@@ -2,6 +2,7 @@
 import Cosmos from '../components/Cosmos.astro';
 import Icon from '../components/Icon.astro';
 import SceneArt from '../components/site/SceneArt.astro';
+import { publicBetaRelease, releaseLabel } from '../scripts/release.ts';
 import '../styles/global.css';
 import '../styles/zhiji.css';
 import '../styles/scene.css';
@@ -48,11 +49,14 @@ const features = [
           <h1 id="screen-title">知几</h1>
           <p class="screen-subtitle">紫微斗数专业排盘软件</p>
           <p class="screen-release-status" data-release-unpublished hidden>桌面版开发中</p>
-          <p class="screen-release-status" data-release-beta hidden></p>
-          <div class="screen-actions" data-download hidden>
+          <p class="screen-release-status" data-release-beta hidden={!publicBetaRelease}>{publicBetaRelease && releaseLabel(publicBetaRelease)}</p>
+          <div class="screen-actions" data-download hidden={!publicBetaRelease}>
             <a class="screen-primary inline-flex items-center justify-between gap-6" href="/download/" data-recommended-download><span data-download-label>查看下载</span> <Icon name="download" /></a>
           </div>
-          <a class="screen-alternatives screen-link" href="/download/" data-download-alternatives hidden>其他版本与安装说明</a>
+          <div class="screen-download-links flex flex-wrap gap-x-4">
+            <a class="screen-link" href="https://support.apple.com/zh-cn/102445" data-macos-first-open hidden>首次打开指引</a>
+            <a class="screen-link" href="/download/" data-download-alternatives hidden>其他版本与安装说明</a>
+          </div>
         </div>
         <div class="screen-stage pointer-events-none relative self-stretch" data-centered-scene>
           <SceneArt />
@@ -159,7 +163,7 @@ const features = [
   }
   .screen-link :global(.ui-icon) { color: #bfb0d8; }
   .screen-link:hover :global(.ui-icon) { color: inherit; }
-  .screen-alternatives { margin-top: 3px; color: var(--screen-copy); font-size: 12px; }
+  .screen-download-links .screen-link { margin-top: 3px; color: var(--screen-copy); font-size: 12px; }
   .screen-stage { min-height: 310px; margin: -18px calc(-.68 * var(--screen-gutter)) -18px -7rem; }
   /* 静态参考盘与实时场景共用中心，适配窄视口及减少动态效果。 */
   .screen-stage :global(.poster-chart) {

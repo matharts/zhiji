@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchDownloadRelease, fetchLatestRelease, releaseLabel } from "../src/scripts/release.ts";
+import { fetchLatestRelease, loadDownloadRelease, publicBetaRelease, releaseLabel, type ReleaseResult } from "../src/scripts/release.ts";
 
 // 未发布、服务器错误和离线分别返回对应状态，不把网络失败当作尚未发布。
 test("release lookup distinguishes an unpublished release from a failed request", async () => {
@@ -9,9 +9,13 @@ test("release lookup distinguishes an unpublished release from a failed request"
     assert.deepEqual(await fetchLatestRelease(async () => { throw new Error("offline"); }), { state: "unavailable" });
 });
 
-// 已发布版本只暴露可识别的项目下载资产，过滤无关外部文件。
-test("release lookup exposes only recognized project assets", async () => {
-    const result = await fetchDownloadRelease(async () => new Response(
+// 请求尚未完成时已展示测试版，正式版到达后只使用可识别的项目资产。
+test("downloads show the beta immediately and switch to a usable stable release", async () => {
+    const rendered: ReleaseResult[] = [];
+    const request = Promise.withResolvers<Response>();
+    const refresh = loadDownloadRelease(release => rendered.push(release), () => request.promise);
+    assert.deepEqual(rendered, [publicBetaRelease]);
+    request.resolve(new Response(
         JSON.stringify({
             tag_name: "v1.0.0",
             assets: [
@@ -20,6 +24,9 @@ test("release lookup exposes only recognized project assets", async () => {
             ],
         }), { status: 200 },
     ));
+    await refresh;
+    assert.equal(rendered.length, 2);
+    const result = rendered[1];
     assert.ok(result.state === "published");
     assert.equal(result.channel, "stable");
     assert.equal(releaseLabel(result), "最新正式版 v1.0.0");
@@ -28,11 +35,15 @@ test("release lookup exposes only recognized project assets", async () => {
     assert.deepEqual(result.groups.windows, []);
 });
 
-// 正式版尚未上线或 API 不可达时，公开测试版的三平台入口仍可显示。
+// 正式版尚未上线、没有受支持的安装包或 API 不可达时，保留测试版。
 test("website offers the public beta when the stable release cannot be loaded", async () => {
-    for (const status of [404, 503]) {
-        const result = await fetchDownloadRelease(async () => new Response(null, { status }));
-        assert.ok(result.state === "published");
+    for (const response of [new Response(null, { status: 404 }), new Response(null, { status: 503 }),
+        new Response(JSON.stringify({ tag_name: "v1.0.0", assets: [] }))]) {
+        const rendered: ReleaseResult[] = [];
+        await loadDownloadRelease(release => rendered.push(release), async () => response);
+        assert.equal(rendered.length, 1);
+        const result = rendered[0];
+        assert.ok(result?.state === "published");
         assert.equal(result.channel, "beta");
         assert.match(releaseLabel(result), /^公开测试版 /);
         assert.equal(result.groups.macos.length, 2);

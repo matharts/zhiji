@@ -12,10 +12,23 @@ const betaAssets = [
     "zhiji_0.1.0_amd64.deb",
 ];
 
+export type PublishedRelease = { state: "published"; channel: "stable" | "beta"; tag: string; groups: AssetGroups };
+
 export type ReleaseResult =
     | { state: "unpublished" }
     | { state: "unavailable" }
-    | { state: "published"; channel: "stable" | "beta"; tag: string; groups: AssetGroups };
+    | PublishedRelease;
+
+// Astro 构建与浏览器共用同一份公开测试版数据。
+export const publicBetaRelease: PublishedRelease | undefined = betaAssets.length ? {
+    state: "published",
+    channel: "beta",
+    tag: betaTag,
+    groups: groupReleaseAssets({ assets: betaAssets.map(name => ({
+        name,
+        browser_download_url: `https://github.com/matharts/zhiji/releases/download/${betaTag}/${name}`,
+    })) }),
+} : undefined;
 
 /** 查询最新正式发布，区分未发布和暂不可用；八秒超时后返回可降级状态。 */
 export async function fetchLatestRelease(fetcher: typeof fetch = fetch): Promise<ReleaseResult> {
@@ -44,22 +57,16 @@ export async function fetchLatestRelease(fetcher: typeof fetch = fetch): Promise
     }
 }
 
-/** 正式版优先；尚无正式版或查询失败时提供已公开的测试版。 */
-export async function fetchDownloadRelease(fetcher: typeof fetch = fetch): Promise<ReleaseResult> {
+/** 立即展示公开测试版，后台查到有安装包的正式版后再更新入口。 */
+export async function loadDownloadRelease(render: (release: ReleaseResult) => void, fetcher: typeof fetch = fetch): Promise<void> {
+    if (publicBetaRelease) render(publicBetaRelease);
     const stable = await fetchLatestRelease(fetcher);
-    if (stable.state === "published" || betaAssets.length === 0) return stable;
-    return {
-        state: "published",
-        channel: "beta",
-        tag: betaTag,
-        groups: groupReleaseAssets({ assets: betaAssets.map(name => ({
-            name,
-            browser_download_url: `https://github.com/matharts/zhiji/releases/download/${betaTag}/${name}`,
-        })) }),
-    };
+    if (!publicBetaRelease || (stable.state === "published" && Object.values(stable.groups).some(assets => assets.length))) {
+        render(stable);
+    }
 }
 
 /** 首页与下载页使用相同的发布渠道文案。 */
-export function releaseLabel(release: Extract<ReleaseResult, { state: "published" }>): string {
+export function releaseLabel(release: PublishedRelease): string {
     return release.channel === "beta" ? `公开测试版 ${release.tag}` : `最新正式版 ${release.tag}`;
 }

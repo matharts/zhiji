@@ -2,6 +2,8 @@
 import ProductLayout from '../layouts/ProductLayout.astro';
 import Icon from '../components/Icon.astro';
 import '../styles/product-documents.css';
+import { downloadLabel } from '../scripts/download-data.ts';
+import { publicBetaRelease, releaseLabel } from '../scripts/release.ts';
 
 const repository = 'https://github.com/matharts/zhiji';
 // 发布可能缺少部分平台；格式与实际包列表分别呈现。
@@ -9,7 +11,7 @@ const platforms = [
   { id: 'macos', name: 'macOS', format: 'ZIP / TAR.GZ', instructions: '解压应用归档包，将知几移到「应用程序」。' },
   { id: 'windows', name: 'Windows', format: '.exe', instructions: '运行 NSIS 安装程序，按提示完成安装。' },
   { id: 'linux', name: 'Linux', format: 'AppImage / DEB', instructions: '选择 AppImage，或用系统包管理器安装 DEB。' },
-];
+] as const;
 ---
 <ProductLayout title="版本与下载 — 知几" description="查看知几的发布版本、安装包和项目源码。">
   <main id="main" class="product-document product-wrap download-document">
@@ -23,37 +25,40 @@ const platforms = [
     <section class="install-section" aria-labelledby="install-title">
       <header class="install-header">
         <div>
-          <h2 id="install-title" data-install-title>发布状态</h2>
-          <p data-release-status role="status">版本信息见 GitHub。</p>
+          <h2 id="install-title" data-install-title>{publicBetaRelease ? '选择桌面系统' : '发布状态'}</h2>
+          <p data-release-status role="status">{publicBetaRelease ? releaseLabel(publicBetaRelease) : '版本信息见 GitHub。'}</p>
         </div>
         <button type="button" class="install-retry" data-release-retry hidden>重新查询 <Icon name="replay" /></button>
       </header>
-      <div data-install-options hidden>
+      <div data-install-options hidden={!publicBetaRelease}>
         <div class="install-platforms" role="group" aria-label="选择操作系统">
           {platforms.map(platform => <button type="button" data-select-platform={platform.id} aria-pressed="false" aria-controls={`download-${platform.id}`} hidden>{platform.name}</button>)}
         </div>
-        <div class="install-panels">{platforms.map(platform => (
-          <section class="install-panel" data-platform={platform.id} id={`download-${platform.id}`} aria-labelledby={`platform-${platform.id}`} hidden>
+        <div class="install-panels">{platforms.map(platform => {
+          const betaAssets = publicBetaRelease?.groups[platform.id] ?? [];
+          return <section class="install-panel" data-platform={platform.id} id={`download-${platform.id}`} aria-labelledby={`platform-${platform.id}`} hidden={!betaAssets.length}>
             <div class="install-format">
               <h3 id={`platform-${platform.id}`}>{platform.name}</h3>
               <code>{platform.format}</code>
               <p>{platform.instructions}</p>
-              {platform.id === 'macos' && <p data-macos-beta-note hidden>测试版使用临时签名，未经 Apple 公证。若系统拦截，请查看 <a class="underline underline-offset-4" href="https://support.apple.com/zh-cn/102445">Apple 的「仍要打开」指引</a>。</p>}
+              {platform.id === 'macos' && <p data-macos-beta-note hidden={!betaAssets.length}>测试版使用临时签名，未经 Apple 公证。若系统拦截，请查看 <a class="underline underline-offset-4" href="https://support.apple.com/zh-cn/102445">Apple 的「仍要打开」指引</a>。</p>}
             </div>
             <div class="install-files">
               <h4>安装包</h4>
-              <div data-assets></div>
+              <div data-assets>{betaAssets.length > 0 && <ul class="download-list">{betaAssets.map(asset => (
+                <li><a href={asset.url} title={platform.id === 'macos' ? asset.name : undefined}>{downloadLabel(platform.id, asset.name)}</a></li>
+              ))}</ul>}</div>
             </div>
           </section>
-        ))}</div>
+        })}</div>
       </div>
       <footer class="install-footer">
-        <a class="product-link" href="/features/" data-download-fallback>查看功能 <Icon name="arrow-up-right" /></a>
-        <p data-download hidden>支持架构和系统要求以对应版本的发布说明为准。</p>
+        <a class="product-link" href="/features/" data-download-fallback hidden={!!publicBetaRelease}>查看功能 <Icon name="arrow-up-right" /></a>
+        <p data-download hidden={!publicBetaRelease}>支持架构和系统要求以对应版本的发布说明为准。</p>
         <a class="product-link" href={`${repository}/releases`}>GitHub 发布页 <Icon name="arrow-up-right" /></a>
       </footer>
     </section>
-    <section class="download-help" id="installation" aria-labelledby="download-help-title" data-download hidden>
+    <section class="download-help" id="installation" aria-labelledby="download-help-title" data-download hidden={!publicBetaRelease}>
       <h2 id="download-help-title" class="product-subheading">安装与使用</h2>
       <div>
         <details><summary>如何选择安装包？<Icon name="chevron-down" /></summary><p>选择与你的操作系统和处理器架构一致的安装包。具体架构标记请查看该版本的发布说明。</p></details>

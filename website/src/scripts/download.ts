@@ -1,6 +1,6 @@
-import { fetchDownloadRelease, releaseLabel } from "./release.ts";
+import { loadDownloadRelease, publicBetaRelease, releaseLabel, type ReleaseResult } from "./release.ts";
 import { updateReleaseLinks } from "./release-links.ts";
-import { architectureIn, desktopPlatform, isPlatform, type Platform } from "./download-data.ts";
+import { desktopPlatform, downloadLabel, isPlatform, type Platform } from "./download-data.ts";
 
 const status = document.querySelector<HTMLElement>("[data-release-status]");
 const title = document.querySelector<HTMLElement>("[data-install-title]");
@@ -36,11 +36,8 @@ function selectPlatform(platform: Platform | undefined, animate: boolean): void 
     });
 }
 
-/** 查询成功且有可用安装包时才展示系统选择和安装说明。 */
-async function loadRelease(status: HTMLElement): Promise<void> {
-    if (retry) { retry.hidden = true; retry.disabled = true; }
-    status.textContent = "正在查询最新版本…";
-    const release = await fetchDownloadRelease();
+/** 初始化已预渲染的公测面板，或将当前面板切换到正式版。 */
+function renderRelease(status: HTMLElement, release: ReleaseResult): void {
     updateReleaseLinks(release);
     if (release.state === "unpublished") {
         status.textContent = "知几正式版尚未发布。";
@@ -66,20 +63,16 @@ async function loadRelease(status: HTMLElement): Promise<void> {
     containers.forEach(container => {
         const target = container.querySelector<HTMLElement>("[data-assets]");
         const platform = container.dataset.platform;
-        if (!target || !isPlatform(platform) || !available.includes(platform)) return;
+        // 测试版文件已随静态页面生成，保留原有链接和焦点。
+        if (release.channel === "beta" || !target || !isPlatform(platform) || !available.includes(platform)) return;
         const list = document.createElement("ul");
         list.className = "download-list";
         release.groups[platform].forEach(asset => {
             const item = document.createElement("li");
             const link = document.createElement("a");
             link.href = asset.url;
-            const architecture = architectureIn(asset.name);
-            if (platform === "macos" && architecture) {
-                link.textContent = architecture === "arm64" ? "下载 Apple 芯片版" : "下载 Intel 芯片版";
-                link.title = asset.name;
-            } else {
-                link.textContent = `下载 ${asset.name}`;
-            }
+            link.textContent = downloadLabel(platform, asset.name);
+            if (platform === "macos") link.title = asset.name;
             item.append(link);
             list.append(item);
         });
@@ -92,6 +85,13 @@ async function loadRelease(status: HTMLElement): Promise<void> {
     selectFromLocation();
     if (options) options.hidden = false;
     if (fallback) fallback.hidden = true;
+}
+
+/** 有公开测试版时保留可操作的内容，等待后台查询。 */
+async function loadRelease(status: HTMLElement): Promise<void> {
+    if (retry) { retry.hidden = true; retry.disabled = true; }
+    if (!publicBetaRelease) status.textContent = "正在查询最新版本…";
+    await loadDownloadRelease(release => renderRelease(status, release));
 }
 
 buttons.forEach(button => button.addEventListener("click", () => {
