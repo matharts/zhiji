@@ -12,11 +12,6 @@ interface Props {
 
 const { preview = false } = Astro.props;
 const repository = 'https://github.com/matharts/zhiji';
-const platforms = [
-  { id: 'macos', name: 'macOS', icon: 'laptop' },
-  { id: 'windows', name: 'Windows', icon: 'window-grid' },
-  { id: 'linux', name: 'Linux', icon: 'terminal' },
-] as const;
 const features = [
   { id: 'input', name: '取数与校时' },
   { id: 'flight', name: '飞宫与自化' },
@@ -55,13 +50,9 @@ const features = [
           <p class="screen-release-status" data-release-unpublished hidden>桌面版开发中</p>
           <p class="screen-release-status" data-release-beta hidden></p>
           <div class="screen-actions" data-download hidden>
-            <a class="screen-primary inline-flex items-center justify-between gap-6" href="/download/">下载知几 <Icon name="download" /></a>
+            <a class="screen-primary inline-flex items-center justify-between gap-6" href="/download/" data-recommended-download><span data-download-label>查看下载</span> <Icon name="download" /></a>
           </div>
-          <nav class="screen-platforms flex flex-wrap items-center gap-x-4" aria-label="按桌面系统下载" data-download hidden>
-            {platforms.map(({ id, name, icon }) => (
-              <a class="screen-link" href={`/download/#platform-${id}`} data-download={id} hidden><Icon name={icon} /> {name}</a>
-            ))}
-          </nav>
+          <a class="screen-alternatives screen-link" href="/download/" data-download-alternatives hidden>其他版本与安装说明</a>
         </div>
         <div class="screen-stage pointer-events-none relative self-stretch" data-centered-scene>
           <SceneArt />
@@ -168,8 +159,7 @@ const features = [
   }
   .screen-link :global(.ui-icon) { color: #bfb0d8; }
   .screen-link:hover :global(.ui-icon) { color: inherit; }
-  .screen-platforms { margin-top: 3px; color: var(--screen-copy); }
-  .screen-platforms .screen-link { font-size: 12px; }
+  .screen-alternatives { margin-top: 3px; color: var(--screen-copy); font-size: 12px; }
   .screen-stage { min-height: 310px; margin: -18px calc(-.68 * var(--screen-gutter)) -18px -7rem; }
   /* 静态参考盘与实时场景共用中心，适配窄视口及减少动态效果。 */
   .screen-stage :global(.poster-chart) {

@@ -1,6 +1,6 @@
 import { fetchDownloadRelease, releaseLabel } from "./release.ts";
 import { updateReleaseLinks } from "./release-links.ts";
-import { isPlatform, type Platform } from "./download-data.ts";
+import { architectureIn, desktopPlatform, isPlatform, type Platform } from "./download-data.ts";
 
 const status = document.querySelector<HTMLElement>("[data-release-status]");
 const title = document.querySelector<HTMLElement>("[data-install-title]");
@@ -9,24 +9,22 @@ const fallback = document.querySelector<HTMLElement>("[data-download-fallback]")
 const containers = document.querySelectorAll<HTMLElement>("[data-platform]");
 const buttons = document.querySelectorAll<HTMLButtonElement>("[data-select-platform]");
 const retry = document.querySelector<HTMLButtonElement>("[data-release-retry]");
-const userAgent = navigator.userAgent;
-const detected: Platform = /Windows/i.test(userAgent) ? "windows"
-    : /Linux/i.test(userAgent) && !/Android/i.test(userAgent) ? "linux" : "macos";
+const detected = desktopPlatform(navigator);
 let available: Platform[] = [];
 
-/** 优先打开有安装包的深链接平台，其次选择当前系统或首个可用平台。 */
+/** 优先打开可用的深链接平台，其次打开当前系统，无法匹配时列出全部。 */
 function selectFromLocation(): void {
     const linked = window.location.hash.replace(/^#platform-/, "");
     const preferred = isPlatform(linked) && available.includes(linked) ? linked : detected;
-    const platform = available.includes(preferred) ? preferred : available[0];
-    if (platform) selectPlatform(platform, false);
+    selectPlatform(preferred && available.includes(preferred) ? preferred : undefined, false);
 }
 
 /** 平台选择只切换面板，由用户决定是否下载文件。 */
-function selectPlatform(platform: Platform, animate: boolean): void {
+function selectPlatform(platform: Platform | undefined, animate: boolean): void {
     buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.selectPlatform === platform)));
     containers.forEach(container => {
-        container.hidden = container.dataset.platform !== platform;
+        const target = container.dataset.platform;
+        container.hidden = !isPlatform(target) || !available.includes(target) || (platform !== undefined && target !== platform);
         // 只为用户切换的可见面板播放一次短过渡。
         container.getAnimations().forEach(animation => animation.cancel());
         if (!container.hidden && animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -75,7 +73,13 @@ async function loadRelease(status: HTMLElement): Promise<void> {
             const item = document.createElement("li");
             const link = document.createElement("a");
             link.href = asset.url;
-            link.textContent = `下载 ${asset.name}`;
+            const architecture = architectureIn(asset.name);
+            if (platform === "macos" && architecture) {
+                link.textContent = architecture === "arm64" ? "下载 Apple 芯片版" : "下载 Intel 芯片版";
+                link.title = asset.name;
+            } else {
+                link.textContent = `下载 ${asset.name}`;
+            }
             item.append(link);
             list.append(item);
         });

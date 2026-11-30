@@ -5,6 +5,52 @@ export type Platform = "macos" | "windows" | "linux";
 export interface DownloadAsset { name: string; url: string; }
 export type AssetGroups = Record<Platform, DownloadAsset[]>;
 
+type Architecture = "arm64" | "x64";
+type BrowserDevice = Pick<Navigator, "userAgent" | "maxTouchPoints"> & {
+    userAgentData?: {
+        platform: string;
+        mobile: boolean;
+        getHighEntropyValues(hints: string[]): Promise<{ architecture?: string; bitness?: string }>;
+    };
+};
+
+/** 识别受支持的桌面系统，排除用 Mac 标识请求桌面网页的 iPad。 */
+export function desktopPlatform(browser: BrowserDevice): Platform | undefined {
+    const hints = browser.userAgentData;
+    const agent = browser.userAgent;
+    if (hints?.mobile || /Android|iPhone|iPad|iPod|Windows Phone|CrOS/i.test(agent)) return;
+    const platform = hints?.platform || agent;
+    if (/Windows/i.test(platform)) return "windows";
+    if (/Mac/i.test(platform) && !browser.maxTouchPoints) return "macos";
+    if (/Linux/i.test(platform)) return "linux";
+}
+
+/** 从包名或旧版桌面 UA 中读取明确的 64 位架构标识。 */
+export function architectureIn(value: string): Architecture | undefined {
+    if (/(?:^|[^a-z0-9])(?:arm64|aarch64)(?=$|[^a-z0-9])/i.test(value)) return "arm64";
+    if (/(?:^|[^a-z0-9])(?:x64|x86_64|amd64)(?=$|[^a-z0-9])/i.test(value)) return "x64";
+}
+
+/** 只推荐确定匹配的包；Apple 芯片上的旧版 UA 也可能含 Intel 字样。 */
+export async function recommendedAsset(
+    browser: BrowserDevice,
+    platform: Platform,
+    assets: DownloadAsset[],
+): Promise<DownloadAsset | undefined> {
+    const hints = await browser.userAgentData?.getHighEntropyValues?.(["architecture", "bitness"]).catch(() => undefined);
+    if (hints?.bitness && hints.bitness !== "64") return;
+    let architecture: Architecture | undefined;
+    if (hints?.architecture) {
+        if (hints.bitness === "64" && hints.architecture === "arm") architecture = "arm64";
+        if (hints.bitness === "64" && hints.architecture === "x86") architecture = "x64";
+    } else if (platform !== "macos") {
+        architecture = architectureIn(browser.userAgent);
+    }
+    const match = architecture && assets.find(asset => architectureIn(asset.name) === architecture);
+    return match
+        ?? (platform === "macos" ? assets.find(asset => /(?:^|[-_.])universal2?(?=[-_.]|$)/i.test(asset.name)) : undefined);
+}
+
 /** 校验页面数据属性是否为支持的平台，避免用任意键索引资源组。 */
 export function isPlatform(value: string | undefined): value is Platform {
     return value === "macos" || value === "windows" || value === "linux";

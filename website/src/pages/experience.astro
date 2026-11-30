@@ -36,7 +36,7 @@ const topics = [
           <p>面向命理师的开源桌面软件。</p>
           <div class="cover-actions flex flex-wrap items-center">
             <a class="product-primary" href="#workspace">试一张参考盘 <Icon name="arrow-down-right" /></a>
-            <a class="product-link" href="/download/" data-download hidden>下载知几 <Icon name="arrow-down" /></a>
+            <a class="product-link" href="/download/" data-download data-recommended-download hidden><span data-download-label>查看下载</span> <Icon name="arrow-down" /></a>
           </div>
         </div>
         <div class="cover-stage" data-centered-scene><SceneArt /></div>
@@ -103,7 +103,7 @@ const topics = [
         <p data-release-summary role="status">版本信息见 GitHub</p>
       </div>
       <div class="home-release-actions">
-        <a class="product-primary" href="/download/" data-download hidden>下载知几 <Icon name="arrow-down" /></a>
+        <a class="product-primary" href="/download/" data-download data-recommended-download hidden><span data-download-label>查看下载</span> <Icon name="arrow-down" /></a>
         <a class="product-link" href={`${repository}/releases`}>GitHub 发布页 <Icon name="arrow-up-right" /></a>
       </div>
     </section>
