@@ -79,6 +79,53 @@ fn signed_metadata_compares_versions_without_build_precedence() {
 }
 
 #[test]
+/// 正常镜像无需请求备用源，过期或失效时从 GitHub 取得同一签名协议的新版。
+fn mirror_prefers_a_signed_offer_and_falls_back_when_stale() {
+    let make_offer = || {
+        let (bytes, key) = envelope("2.0.0");
+        transport::parse(
+            &bytes,
+            &key,
+            &cargo_packager_updater::target().unwrap(),
+            "1.0.0",
+            std::path::Path::new("/test"),
+        )
+    };
+    let Ok(Outcome::Checked(Some(offer))) = transport::check_with_fallback(make_offer(), || {
+        panic!("verified mirror must not query GitHub")
+    }) else {
+        panic!("expected a verified mirror offer");
+    };
+    assert_eq!(
+        transport::mirror_asset_url(&offer),
+        "https://zhiji.0x219.com/updates/v2.0.0/update.bin"
+    );
+    for mirror in [
+        Ok(Outcome::Unpublished),
+        Ok(Outcome::Checked(None)),
+        Err(UpdateError::Network),
+        Err(UpdateError::Signature),
+    ] {
+        assert!(matches!(
+            transport::check_with_fallback(mirror, make_offer),
+            Ok(Outcome::Checked(Some(_)))
+        ));
+    }
+    assert!(matches!(
+        transport::check_with_fallback(Ok(Outcome::Checked(None)), || Err(UpdateError::Network)),
+        Ok(Outcome::Checked(None))
+    ));
+    assert!(matches!(
+        transport::check_with_fallback(Err(UpdateError::Signature), || Ok(Outcome::Unpublished)),
+        Err(UpdateError::Signature)
+    ));
+    assert!(matches!(
+        transport::check_with_fallback(Err(UpdateError::Cancelled), || panic!("check cancelled")),
+        Err(UpdateError::Cancelled)
+    ));
+}
+
+#[test]
 /// 元数据签名同时约束版本、架构和下载位置，改写版本也不能通过。
 fn metadata_cannot_be_retargeted_or_relabelled() {
     let (bytes, key) = envelope("2.0.0");
@@ -137,6 +184,12 @@ fn signed_metadata_still_obeys_the_release_boundary() {
             "url",
             serde_json::json!(
                 "https://github.com/matharts/zhiji/releases/download/v2.0.0/update.bin?redirect=evil"
+            ),
+        ),
+        (
+            "url",
+            serde_json::json!(
+                "https://github.com/matharts/zhiji/releases/download/v2.0.0/subdir/update.bin"
             ),
         ),
         ("size", serde_json::json!(0)),

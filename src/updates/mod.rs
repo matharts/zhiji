@@ -15,7 +15,8 @@ mod transport;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+// 为镜像和 GitHub 各保留完整下载时段，避免首次连接失败后仓促取消备用源。
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(500);
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) enum UpdateStatus {

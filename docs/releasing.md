@@ -60,6 +60,14 @@ mise exec -- node tools/verify.ts updates
 
 发布 tag 使用 `v<三段正式版本>`，与 Cargo 版本及应用显示版本一致。各目标生成 `latest-<系统>-<架构>.json`、对应更新包、签名和 SHA-256。将全部目标资产上传到同一次正式 Release；源固定为本项目 `releases/latest/download/latest-<系统>-<架构>.json`。签名元数据绑定目标、正式版本、下载 URL、字节数和包签名，签名后不得编辑。生成工具独立验证签名与应用公钥一致。CI 只上传构建产物，不自动公开发布；配置 secret 和正式发布须单独完成。尚无公开源时显示“暂无公开更新”，不误报为最新版。
 
+发布前可从 [Desktop 工作流](https://github.com/matharts/zhiji/actions/workflows/desktop.yml) 在 `main` 上开启 `verify_update_signing`，让四个构建目标实际生成更新包并调用客户端验签。演练结果保留在 CI 日志中，正式签名产物由版本 tag 构建上传。
+
+### 国内更新镜像
+
+应用优先查询广州腾讯云 COS 上的 `https://zhiji.0x219.com/updates/latest-<系统>-<架构>.json`。镜像清单暂未发现新版或不可用时查询 GitHub；镜像更新包无法下载或验签时从 GitHub 下载。镜像使用同一份签名清单和更新包，验签使用客户端原有公钥。
+
+正式 Release 资产齐全后，在 [Website 工作流](https://github.com/matharts/zhiji/actions/workflows/website.yml) 选择 `main`，开启 `mirror_latest_updates` 并运行。任务只同步 GitHub 当前正式最新版，先逐一验证 macOS 两种架构、Windows x64、Linux x64 的清单和更新包签名。版本化安装包上传到 `updates/v<版本>/` 并通过公开地址检查字节数后，才更新并回读 `updates/latest-*.json`。旧版本文件仍可用于已经读到旧清单的客户端。此步骤依赖 `website-production` 已有的 COS 上传凭据及该前缀的公开读取权限。安装包下载会产生 COS 流量，发布后通过国内实际网络检查镜像、更新提示、下载和重启。
+
 首次正式发布后须分别在三端用公开源完成真实升级，检查原路径替换、版本、草稿与偏好保持、取消及错误恢复。隔离源和篡改拒绝测试不能替代公开链路验收，交叉编译不等于 Windows/Linux 安装及重启验收。更新包签名不替代 macOS Developer ID/公证或 Windows 系统分发信任。Unix 安装要求目标目录可写，并保留回滚备份；非常规受保护目录的更新失败须明确报告，不能删除用户数据后重试。
 
 ## 官网部署

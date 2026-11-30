@@ -4,16 +4,22 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_update_signing:
+        description: 在主分支演练四个目标的更新签名和客户端验签
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.verify_update_signing && 'signing' || 'build' }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: ${{ !inputs.verify_update_signing || github.ref == 'refs/heads/main' }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,15 +81,16 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: mise exec -- cargo packager --release --formats appimage,deb
       - name: Sign update package and manifest
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
         env:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: mise exec -- node tools/release/updates.ts prepare
       - name: Verify signed artifacts with the updater client
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
         run: mise exec -- node tools/verify.ts updates
       - name: Upload desktop package
+        if: ${{ !inputs.verify_update_signing }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
@@ -96,6 +103,7 @@ jobs:
           if-no-files-found: error
 
   visual-regression:
+    if: ${{ !inputs.verify_update_signing }}
     # This runner and software Vulkan path are also reproducible without a display server.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30

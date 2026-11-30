@@ -15,6 +15,8 @@ use std::{
 const PUBLIC_KEY: &str = include_str!("../../packaging/updates/public-key.txt");
 const MAX_MANIFEST: u64 = 128 * 1024;
 const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
+const MIRROR: &str = "https://zhiji.0x219.com/updates";
+const GITHUB: &str = "https://github.com/matharts/zhiji/releases";
 
 #[derive(Deserialize)]
 struct SignedManifest {
@@ -48,21 +50,73 @@ pub(super) fn verify(bytes: &[u8], signature: &str, public_key: &str) -> Result<
         .map_err(|_| UpdateError::Signature)
 }
 
-/// 仅查询当前平台的正式签名源，不发送文档、路径或设备标识。
+/// 优先查询国内镜像；镜像不可用或暂未发现新版时仍可读取 GitHub。
 pub(super) fn check(destination: &Path, cancel: &AtomicBool) -> Result<Outcome, UpdateError> {
     let target = cargo_packager_updater::target().ok_or(UpdateError::Unavailable)?;
-    let url =
-        format!("https://github.com/matharts/zhiji/releases/latest/download/latest-{target}.json");
-    let response = match agent(Duration::from_secs(20)).get(&url).call() {
+    let name = format!("latest-{target}.json");
+    let mirror = check_source(
+        &format!("{MIRROR}/{name}"),
+        Duration::from_secs(6),
+        &target,
+        destination,
+        cancel,
+    );
+    check_with_fallback(mirror, || {
+        check_source(
+            &format!("{GITHUB}/latest/download/{name}"),
+            Duration::from_secs(20),
+            &target,
+            destination,
+            cancel,
+        )
+    })
+}
+
+/// 保留已验签的镜像状态，仅在备用源给出有效结果时采用它。
+pub(super) fn check_with_fallback(
+    mirror: Result<Outcome, UpdateError>,
+    github: impl FnOnce() -> Result<Outcome, UpdateError>,
+) -> Result<Outcome, UpdateError> {
+    if matches!(
+        mirror,
+        Ok(Outcome::Checked(Some(_))) | Err(UpdateError::Cancelled)
+    ) {
+        return mirror;
+    }
+    let result = github();
+    match (&mirror, &result) {
+        (
+            Ok(Outcome::Checked(None)) | Err(UpdateError::Signature | UpdateError::InvalidRelease),
+            Ok(Outcome::Unpublished) | Err(UpdateError::Network),
+        ) => mirror,
+        _ => result,
+    }
+}
+
+/// 官网静态站将缺失对象回退到 HTML 首页，按尚无镜像清单处理。
+fn check_source(
+    url: &str,
+    timeout: Duration,
+    target: &str,
+    destination: &Path,
+    cancel: &AtomicBool,
+) -> Result<Outcome, UpdateError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(UpdateError::Cancelled);
+    }
+    let response = match agent(timeout).get(url).call() {
         Ok(response) => response,
         Err(ureq::Error::Status(404, _)) => return Ok(Outcome::Unpublished),
         Err(_) => return Err(UpdateError::Network),
     };
+    if url.starts_with(MIRROR) && response.content_type() == "text/html" {
+        return Ok(Outcome::Unpublished);
+    }
     let bytes = read_bounded(response.into_reader(), MAX_MANIFEST, cancel, |_, _| {})?;
     parse(
         &bytes,
         PUBLIC_KEY,
-        &target,
+        target,
         env!("CARGO_PKG_VERSION"),
         destination,
     )
@@ -98,9 +152,13 @@ pub(super) fn parse(
         .map_err(|_| UpdateError::InvalidRelease)?
         .clone();
     let prefix = format!("/matharts/zhiji/releases/download/v{}/", release.version);
+    let filename = url.path().strip_prefix(&prefix).unwrap_or_default();
     if url.scheme() != "https"
         || url.host_str() != Some("github.com")
-        || !url.path().starts_with(&prefix)
+        || filename.is_empty()
+        || !filename
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
         || !url.username().is_empty()
         || url.password().is_some()
         || url.port().is_some()
@@ -141,6 +199,18 @@ pub(super) fn parse(
     })))
 }
 
+/// 镜像只提供已签名的同一资产，文件路径由已验证的 GitHub URL 派生。
+pub(super) fn mirror_asset_url(offer: &Offer) -> String {
+    let filename = offer
+        .update
+        .download_url
+        .path()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    format!("{MIRROR}/v{}/{filename}", offer.update.version)
+}
+
 /// 下载进度只反映已读取字节；字节数与签名均通过后才能出现重启动作。
 pub(super) fn download(
     offer: &Offer,
@@ -148,8 +218,31 @@ pub(super) fn download(
     progress: &AtomicU64,
     wake: &rune::Waker,
 ) -> Result<Vec<u8>, UpdateError> {
+    let fetch = |url| download_from(url, offer, cancel, progress, wake);
+    match fetch(&mirror_asset_url(offer)) {
+        Ok(bytes) => Ok(bytes),
+        Err(UpdateError::Cancelled) => Err(UpdateError::Cancelled),
+        Err(_) => {
+            progress.store(0, Ordering::Relaxed);
+            wake();
+            fetch(offer.update.download_url.as_str())
+        }
+    }
+}
+
+/// 镜像与 GitHub 使用同一套字节数限制和签名校验。
+fn download_from(
+    url: &str,
+    offer: &Offer,
+    cancel: &AtomicBool,
+    progress: &AtomicU64,
+    wake: &rune::Waker,
+) -> Result<Vec<u8>, UpdateError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(UpdateError::Cancelled);
+    }
     let response = agent(Duration::from_secs(240))
-        .get(offer.update.download_url.as_str())
+        .get(url)
         .call()
         .map_err(|_| UpdateError::Download)?;
     let mut last = 0;

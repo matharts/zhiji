@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      mirror_latest_updates:
+        description: 将 GitHub 最新正式版的签名更新同步到国内镜像
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,7 +42,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.mirror_latest_updates && 30 || 10 }}
     environment:
       name: website-production
       url: ${{ env.WEBSITE_URL }}
@@ -65,6 +70,31 @@ jobs:
         with:
           name: website-dist
           path: dist
+      - uses: actions/checkout@v7
+        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        with:
+          path: source
+      - uses: jdx/mise-action@v5
+        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        with:
+          working_directory: source
+          install_args: node
+      - name: Verify latest signed update assets
+        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # 只选择 GitHub 当前公开正式版，不把草稿、预发布或旧版当作镜像最新版本。
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
+            --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/update-assets" \
+            --pattern 'latest-*.json' --pattern 'zhiji-*.app.tar.gz' \
+            --pattern 'zhiji-*-setup.exe' --pattern 'zhiji-*.AppImage'
+          mise exec -- node tools/release/updates.ts mirror-plan "$tag" "$RUNNER_TEMP/update-assets" \
+            > "$RUNNER_TEMP/update-plan.json"
       - name: Install COSCLI
         if: steps.revision.outputs.current == 'true'
         shell: bash
@@ -81,6 +111,7 @@ jobs:
         env:
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           : "${TENCENT_SECRET_ID:?请在 website-production 环境配置 TENCENT_SECRET_ID}"
@@ -122,6 +153,37 @@ jobs:
             --acl public-read --meta "$html_meta"
           "${coscli[@]}" cp ./dist/ "$destination" --recursive --skip-dir --include '\.html$' \
             --exclude '(^|/)experience/index\.html$' --meta "$html_meta"
+
+          if [[ -s "$RUNNER_TEMP/update-plan.json" ]]; then
+            tag="$(jq -r '.tag' "$RUNNER_TEMP/update-plan.json")"
+            # 先上架并回读所有版本化安装包，最后更新各平台的最新清单。
+            while IFS=$'\t' read -r filename size; do
+              # 签名包最大 256 MiB，使用单次 PutObject，复用官网的上传权限。
+              "${coscli[@]}" cp "$RUNNER_TEMP/update-assets/$filename" "${destination}updates/$tag/$filename" \
+                --part-size 512 --acl public-read \
+                --meta 'Cache-Control:public, max-age=3600#Content-Type:application/octet-stream'
+              headers="$(curl --fail --silent --show-error --head --retry 2 --max-time 20 \
+                --proto '=https' "$WEBSITE_URL/updates/$tag/$filename")"
+              actual_size="$(awk 'tolower($1) == "content-length:" { sub(/\r$/, "", $2); print $2 }' <<< "$headers")"
+              if [[ "$actual_size" != "$size" ]]; then
+                echo "::error::镜像 $filename 的公开字节数与签名清单不一致。"
+                exit 1
+              fi
+            done < <(jq -r '.assets[] | [.filename, .size] | @tsv' "$RUNNER_TEMP/update-plan.json")
+
+            latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
+              --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')"
+            [[ "$latest" == "$tag" ]]
+            while IFS= read -r manifest; do
+              file="$RUNNER_TEMP/update-assets/$manifest"
+              "${coscli[@]}" cp "$file" "${destination}updates/$manifest" \
+                --acl public-read --meta 'Cache-Control:no-cache#Content-Type:application/json; charset=utf-8'
+              curl --fail --silent --show-error --retry 2 --max-time 20 --proto '=https' \
+                --header 'Cache-Control: no-cache' --output "$RUNNER_TEMP/update-mirror.json" \
+                "$WEBSITE_URL/updates/$manifest"
+              cmp -s "$file" "$RUNNER_TEMP/update-mirror.json"
+            done < <(jq -r '.assets[].manifestName' "$RUNNER_TEMP/update-plan.json")
+          fi
       - name: Verify public website
         if: steps.revision.outputs.current == 'true'
         shell: bash

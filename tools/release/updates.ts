@@ -1,6 +1,6 @@
 // 三端共用的 cargo-packager 签名、更新资产和发布元数据工具；不自动发布。
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { runCli } from '../cli.ts';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const localKey = join(homedir(), '.config/zhiji-updater/updater.key');
 const publicKeyFile = join(root, 'packaging/updates/public-key.txt');
+const mirrorTargets = ['macos-aarch64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64'];
 
 interface ReleaseInput {
   version: string;
@@ -91,6 +92,36 @@ export function manifest(input: ReleaseInput): ReleaseManifest {
   return { version, target, format, size, signature, url: `https://github.com/matharts/zhiji/releases/download/v${version}/${filename}` };
 }
 
+/** 仅在四个构建目标的清单和包全部验签后返回镜像上传清单。 */
+export function mirrorPlan(tag: string, directory: string, key = readFileSync(publicKeyFile, 'utf8')) {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw Error('镜像只接受正式版本 tag');
+  const version = tag.slice(1);
+  const assets = mirrorTargets.map(target => {
+    const manifestName = `latest-${target}.json`;
+    const manifestPath = join(directory, manifestName);
+    if (statSync(manifestPath).size > 128 * 1024) throw Error(`${manifestName} 大小超限`);
+    const { payload, signature } = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    if (typeof payload !== 'string' || typeof signature !== 'string' || !verifySignature(Buffer.from(payload), signature, key)) {
+      throw Error(`${manifestName} 验签失败`);
+    }
+    const release: ReleaseManifest = JSON.parse(payload);
+    if (release.version !== version || release.target !== target || typeof release.url !== 'string' || typeof release.signature !== 'string') {
+      throw Error(`${manifestName} 与发布版本或目标不匹配`);
+    }
+    const filename = release.url.split('/').at(-1) ?? '';
+    const expected = manifest({ ...release, filename });
+    if (expected.url !== release.url || filename === '.' || filename === '..') throw Error(`${manifestName} 下载地址不匹配`);
+    const path = join(directory, filename);
+    const entry = statSync(path);
+    if (!entry.isFile() || entry.size !== release.size || !verifySignature(readFileSync(path), release.signature, key)) {
+      throw Error(`${filename} 大小不符或验签失败`);
+    }
+    return { filename, size: release.size, manifestName };
+  });
+  if (new Set(assets.map(asset => asset.filename)).size !== assets.length) throw Error('不同更新目标复用了相同文件名');
+  return { tag, assets };
+}
+
 /** 只创建新密钥，不覆盖现有密钥；私钥文件位于仓库外且仅当前用户可读。 */
 function keygen(): void {
   mkdirSync(dirname(localKey), { recursive: true, mode: 0o700 });
@@ -158,5 +189,7 @@ runCli(() => {
   const command = process.argv[2];
   if (command === 'keygen') keygen();
   else if (command === 'prepare') prepare();
-  else throw Error('用法：node tools/release/updates.ts keygen | prepare');
+  else if (command === 'mirror-plan' && process.argv[3] && process.argv[4]) {
+    console.log(JSON.stringify(mirrorPlan(process.argv[3], process.argv[4])));
+  } else throw Error('用法：node tools/release/updates.ts keygen | prepare | mirror-plan <tag> <目录>');
 }, import.meta.url);
