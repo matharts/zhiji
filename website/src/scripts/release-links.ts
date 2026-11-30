@@ -1,5 +1,5 @@
 import { isPlatform } from "./download-data.ts";
-import { fetchLatestRelease, type ReleaseResult } from "./release.ts";
+import { fetchDownloadRelease, releaseLabel, type ReleaseResult } from "./release.ts";
 
 /** 根据查询结果显示发布状态及实际可用的下载入口。 */
 export function updateReleaseLinks(release: ReleaseResult): void {
@@ -11,6 +11,13 @@ export function updateReleaseLinks(release: ReleaseResult): void {
     });
     const unpublished = document.querySelector<HTMLElement>("[data-release-unpublished]");
     if (unpublished) unpublished.hidden = release.state !== "unpublished";
+    const beta = document.querySelector<HTMLElement>("[data-release-beta]");
+    if (beta && release.state === "published" && release.channel === "beta") {
+        beta.textContent = releaseLabel(release);
+        beta.hidden = false;
+    } else if (beta) {
+        beta.hidden = true;
+    }
 
     const summary = document.querySelector("[data-release-summary]");
     if (!summary) return;
@@ -19,7 +26,7 @@ export function updateReleaseLinks(release: ReleaseResult): void {
         case "unavailable": summary.textContent = "暂时无法获取版本信息"; break;
         case "published":
             summary.textContent = hasDownloads
-                ? `最新正式版 ${release.tag}`
+                ? releaseLabel(release)
                 : `正式版 ${release.tag} 暂无可用安装包`;
             break;
     }
@@ -28,5 +35,5 @@ export function updateReleaseLinks(release: ReleaseResult): void {
 /** 下载页由安装包面板负责查询，其余页面共用一次发布查询。 */
 export async function loadReleaseLinks(): Promise<void> {
     if (document.querySelector("[data-release-status]")) return;
-    updateReleaseLinks(await fetchLatestRelease());
+    updateReleaseLinks(await fetchDownloadRelease());
 }

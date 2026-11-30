@@ -1,4 +1,4 @@
-import { fetchLatestRelease } from "./release.ts";
+import { fetchDownloadRelease, releaseLabel } from "./release.ts";
 import { updateReleaseLinks } from "./release-links.ts";
 import { isPlatform, type Platform } from "./download-data.ts";
 
@@ -42,7 +42,7 @@ function selectPlatform(platform: Platform, animate: boolean): void {
 async function loadRelease(status: HTMLElement): Promise<void> {
     if (retry) { retry.hidden = true; retry.disabled = true; }
     status.textContent = "正在查询最新版本…";
-    const release = await fetchLatestRelease();
+    const release = await fetchDownloadRelease();
     updateReleaseLinks(release);
     if (release.state === "unpublished") {
         status.textContent = "知几正式版尚未发布。";
@@ -81,8 +81,10 @@ async function loadRelease(status: HTMLElement): Promise<void> {
         });
         target.replaceChildren(list);
     });
+    const macosBetaNote = document.querySelector<HTMLElement>("[data-macos-beta-note]");
+    if (macosBetaNote) macosBetaNote.hidden = release.channel !== "beta";
     if (title) title.textContent = "选择桌面系统";
-    status.textContent = `最新正式版 ${release.tag}`;
+    status.textContent = releaseLabel(release);
     selectFromLocation();
     if (options) options.hidden = false;
     if (fallback) fallback.hidden = true;
