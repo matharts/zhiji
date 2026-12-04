@@ -15,6 +15,7 @@ fn preferences_round_trip_and_fill_new_fields() {
                 ui_scale: UiScale::Large,
                 chinese_variant: ChineseVariant::Traditional,
                 chart_chinese_variant: ChineseVariant::Simplified,
+                inward_label_position: InwardLabelPosition::Inline,
                 restore_layout: false,
                 remember_display: true,
                 export_scale: ExportScale::Ultra,
@@ -38,6 +39,10 @@ fn preferences_round_trip_and_fill_new_fields() {
     let partial = read(&path).unwrap();
     assert_eq!(partial.values.workspace.appearance, AppearanceMode::Dark);
     assert_eq!(partial.values.workspace.motion, MotionMode::System);
+    assert_eq!(
+        partial.values.workspace.inward_label_position,
+        InwardLabelPosition::BesideTip
+    );
     assert!(partial.values.workspace.restore_layout);
     assert!(!partial.values.workspace.remember_display);
     assert_eq!(partial.values.workspace.export_scale, ExportScale::High);

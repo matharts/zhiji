@@ -3,6 +3,7 @@
 mod coordinates;
 mod geometry;
 mod grid;
+mod inward;
 mod motion;
 mod palace;
 
@@ -10,11 +11,24 @@ pub(crate) use coordinates::SIZE;
 pub(crate) use geometry::{Layout, palace_rect};
 
 use rune::{Color, El, Image, LineCap, Shape, TextStyle, canvas, el, text};
+#[cfg(test)]
 use zhiji_core::Chart;
 use zhiji_ui::ColorToken;
 
+#[cfg(test)]
 use crate::color::Palette;
-use crate::session::{ChartView, Display, Flying};
+use crate::session::ChartView;
+#[cfg(test)]
+use crate::session::{Display, Flying};
+
+/// 用户选择的向心自化字母相对箭线的位置。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum InwardLabelPosition {
+    #[default]
+    BesideTip,
+    Inline,
+}
 
 const FONT: f32 = 16.0;
 const TRANSFORM_INK: ColorToken = ColorToken::ChartTransform;
@@ -150,13 +164,14 @@ impl Drawing {
         &mut self.labels[index]
     }
 
-    /// 按边界对齐规则绘制飞化箭头，动画模式保留独立路径元素。
+    /// 按宫界绘制箭尖和箭身，线身标记只在对应路径上留缺口。
     fn arrow(
         &mut self,
         key: String,
         points: &[[f32; 2]],
         kind: geometry::ArrowKind,
         paired: Option<bool>,
+        gaps: [Option<inward::ShaftGap>; 2],
     ) {
         let Some(head) = geometry::arrowhead(points, kind) else {
             return;
@@ -196,19 +211,20 @@ impl Drawing {
                 } else {
                     half
                 };
-                shape = shape.stroke_with(
-                    vec![
-                        [
-                            start[0] - ux * start_extension,
-                            start[1] - uy * start_extension,
-                        ],
-                        [target[0] + ux * extension, target[1] + uy * extension],
-                    ],
-                    false,
-                    geometry::ARROW_WIDTH,
-                    LineCap::Butt,
-                    TRANSFORM_INK.resolve(self.night),
-                );
+                let start = [
+                    start[0] - ux * start_extension,
+                    start[1] - uy * start_extension,
+                ];
+                let end = [target[0] + ux * extension, target[1] + uy * extension];
+                for segment in inward::shaft_segments(start, end, gaps) {
+                    shape = shape.stroke_with(
+                        segment.to_vec(),
+                        false,
+                        geometry::ARROW_WIDTH,
+                        LineCap::Butt,
+                        TRANSFORM_INK.resolve(self.night),
+                    );
+                }
             }
         }
         shape = shape.stroke_with(
@@ -220,7 +236,7 @@ impl Drawing {
         );
         if self.animated {
             self.arrows
-                .push((format!("{key}-{points:?}-{paired:?}"), shape));
+                .push((format!("{key}-{points:?}-{paired:?}-{gaps:?}"), shape));
         } else {
             self.shape = shape;
         }
@@ -249,18 +265,27 @@ fn chart_drawing_with_mode(
     scale: f32,
     night: bool,
 ) -> Drawing {
-    chart_drawing_with_motion(chart, flying, display, palette, scale, night, false)
+    chart_drawing_with_motion(
+        ChartView {
+            chart,
+            display,
+            palette,
+            flying,
+        },
+        scale,
+        night,
+        false,
+        InwardLabelPosition::default(),
+    )
 }
 
 /// 分层生成背景、宫格和内容，统一处理 DPI 基线及双向向心箭头。
 fn chart_drawing_with_motion(
-    chart: &Chart,
-    flying: Option<Flying>,
-    display: &Display,
-    palette: &Palette,
+    view: ChartView<'_>,
     scale: f32,
     night: bool,
     animated: bool,
+    inward_label_position: InwardLabelPosition,
 ) -> Drawing {
     let mut out = Drawing {
         night,
@@ -280,26 +305,38 @@ fn chart_drawing_with_motion(
         Some(PAPER),
         geometry::FRAME_WIDTH,
     );
-    let mut painter = palace::Painter::new(&mut out, display, palette, flying, baseline_offset);
-    for (index, palace) in chart.palaces.iter().enumerate() {
-        painter.frame(index, palace, chart.decade);
+    let marks = inward::marks(view, inward_label_position);
+    let mut painter = palace::Painter::new(
+        &mut out,
+        view.display,
+        view.palette,
+        view.flying,
+        baseline_offset,
+    );
+    for (index, palace) in view.chart.palaces.iter().enumerate() {
+        painter.frame(index, palace, view.chart.decade);
     }
     painter.grid();
-    for (index, palace) in chart.palaces.iter().enumerate() {
-        let opposite = &chart.palaces[(index + 6) % 12];
-        let opposite_inward = opposite.stars.iter().any(|star| {
-            star.inward.is_some_and(|t| {
-                display.self_direction.inward() && Display::includes(&display.self_transform, t)
-            })
-        });
-        painter.contents(index, palace, opposite_inward);
+    for (index, palace) in view.chart.palaces.iter().enumerate() {
+        painter.contents(
+            index,
+            palace,
+            marks[index].as_ref(),
+            marks[(index + 6) % 12].as_ref(),
+        );
     }
     out
 }
 
 /// 绘制无动画命盘，供离屏输出等固定快照场景使用。
-pub(crate) fn render(view: ChartView<'_>, seal: Option<&Image>, scale: f32, night: bool) -> El {
-    render_with_motion(view, seal, scale, night, false)
+pub(crate) fn render(
+    view: ChartView<'_>,
+    seal: Option<&Image>,
+    scale: f32,
+    night: bool,
+    inward_label_position: InwardLabelPosition,
+) -> El {
+    render_with_motion(view, seal, scale, night, false, inward_label_position)
 }
 
 /// 将绘制数据组合为 Rune 元素，按参数选择静态标签或独立动画轨道。
@@ -309,16 +346,9 @@ pub(crate) fn render_with_motion(
     scale: f32,
     night: bool,
     animated: bool,
+    inward_label_position: InwardLabelPosition,
 ) -> El {
-    let drawing = chart_drawing_with_motion(
-        view.chart,
-        view.flying,
-        view.display,
-        view.palette,
-        scale,
-        night,
-        animated,
-    );
+    let drawing = chart_drawing_with_motion(view, scale, night, animated, inward_label_position);
     let mut content = el()
         .key("chart-content")
         // 稳定后缓存绘制结果，子动画运行期间由 Rune 实时绘制。

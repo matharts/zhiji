@@ -20,6 +20,27 @@ fn image_capture_freezes_night_mode() {
 }
 
 #[test]
+/// 向心标记位置是图片快照中的偏好，切换时草稿内容不变。
+fn image_capture_freezes_inward_label_position() {
+    let mut workspace = Workspace::with_input(crate::scenes::sample_input(false));
+    let draft = workspace.draft_snapshot();
+    workspace.set_inward_label_position(InwardLabelPosition::Inline);
+    let exported = workspace.capture_export_image();
+    let copied = workspace.capture_copy_image();
+    workspace.set_inward_label_position(InwardLabelPosition::BesideTip);
+    assert_eq!(
+        exported.inward_label_position(),
+        InwardLabelPosition::Inline
+    );
+    assert_eq!(copied.inward_label_position(), InwardLabelPosition::Inline);
+    assert_eq!(
+        workspace.capture_export_image().inward_label_position(),
+        InwardLabelPosition::BesideTip,
+    );
+    assert!(workspace.matches_draft(&draft));
+}
+
+#[test]
 /// 验证导出和复制独立冻结命盘用字，界面切换不联动图片内容。
 fn image_capture_freezes_chinese_variant() {
     use crate::preferences::settings::ChineseVariant;

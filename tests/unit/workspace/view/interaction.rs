@@ -1373,6 +1373,53 @@ fn chinese_variant_setting_converts_interface_text() {
 }
 
 #[test]
+/// 验证小窗口可切换两种向心标记，盘面即时更新且草稿保持原内容。
+fn inward_label_position_changes_from_appearance_settings() {
+    use crate::chart::InwardLabelPosition;
+
+    let mut runtime = Runtime::new(
+        AppState::with_input(sample_input(false)),
+        view,
+        (900.0, 600.0),
+        Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    tap(&mut runtime, "open-settings");
+    tap(&mut runtime, "settings-category-appearance");
+    runtime.frame(0.5);
+    let draft = runtime.state.workspace.draft_snapshot();
+    let before = runtime
+        .elements()
+        .into_iter()
+        .find(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("inward-code-"))
+        })
+        .unwrap();
+    tap(&mut runtime, "setting-inward-label-position-inline");
+    runtime.frame(1.0);
+    let after = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key == before.key)
+        .unwrap();
+    assert_ne!(&before.rect[..2], &after.rect[..2]);
+    assert_eq!(
+        runtime.state.workspace.preferences().inward_label_position,
+        InwardLabelPosition::Inline
+    );
+    assert!(runtime.state.workspace.matches_draft(&draft));
+
+    tap(&mut runtime, "setting-inward-label-position-beside-tip");
+    assert_eq!(
+        runtime.state.workspace.preferences().inward_label_position,
+        InwardLabelPosition::BesideTip
+    );
+}
+
+#[test]
 /// 验证界面与命盘简繁体独立切换，混用状态不会互相覆盖。
 fn interface_and_chart_variants_are_independent() {
     use crate::preferences::settings::ChineseVariant;

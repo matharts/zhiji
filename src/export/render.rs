@@ -22,6 +22,7 @@ fn view(state: &ExportView, cx: &mut Cx<ExportView>) -> El {
             Some(&state.seal),
             cx.env().scale,
             state.snapshot.night_mode(),
+            state.snapshot.inward_label_position(),
         )
     };
     crate::annotation::annotate(

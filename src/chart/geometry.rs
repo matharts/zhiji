@@ -11,9 +11,9 @@ pub(super) const GRID_WIDTH: f32 = 2.0;
 pub(super) const DETAIL_WIDTH: f32 = 2.0;
 pub(super) const ARROW_WIDTH: f32 = GRID_WIDTH;
 
-const CENTER_MIN: f32 = GRID_MIN + PALACE;
-const CENTER_MAX: f32 = GRID_MAX - PALACE;
-const ARROW_LENGTH: f32 = 8.0;
+pub(super) const CENTER_MIN: f32 = GRID_MIN + PALACE;
+pub(super) const CENTER_MAX: f32 = GRID_MAX - PALACE;
+pub(super) const ARROW_LENGTH: f32 = 8.0;
 const ARROW_HALF_SPAN: f32 = 4.0;
 // 额外内收四分之一点，避免圆端点抗锯齿侵入外部留白。
 const OUTER_TIP_INSET: f32 = ARROW_WIDTH / 2.0 + 0.25;
@@ -268,28 +268,8 @@ impl Default for Layout {
     }
 }
 
-/// 将局部点偏移到指定原点。
-pub(super) fn add(origin: [f32; 2], point: [f32; 2]) -> [f32; 2] {
-    [origin[0] + point[0], origin[1] + point[1]]
-}
-
-/// 连接对宫内边缘并返回局部路径，文字位置保持参考几何。
-pub(super) fn inward(index: usize) -> ([[f32; 2]; 2], [f32; 2]) {
-    const LABELS: [[f32; 2]; 12] = [
-        [178.0, -9.333333],
-        [172.0, 55.0],
-        [178.0, 78.333336],
-        [178.0, 170.0],
-        [98.2, 170.0],
-        [53.0, 170.0],
-        [-28.0, 170.0],
-        [-28.0, 79.0],
-        [-17.2, 57.0],
-        [-12.0, -22.0],
-        [51.0, -9.333333],
-        [99.0, -9.333333],
-    ];
-    let [x, y, _, _] = palace_rect(index);
+/// 返回盘面基准坐标上的向心中轴，交由箭头绘制确定实际尖端与箭尾。
+pub(super) fn inward(index: usize) -> [[f32; 2]; 2] {
     let anchor = |i| {
         let [px, py, _, _] = palace_rect(i);
         [
@@ -301,11 +281,11 @@ pub(super) fn inward(index: usize) -> ([[f32; 2]; 2], [f32; 2]) {
     let end = anchor(index);
     let between = |t: f32| {
         [
-            start[0] + (end[0] - start[0]) * t - x,
-            start[1] + (end[1] - start[1]) * t - y,
+            start[0] + (end[0] - start[0]) * t,
+            start[1] + (end[1] - start[1]) * t,
         ]
     };
-    ([between(0.25), between(0.75)], LABELS[index])
+    [between(0.25), between(0.75)]
 }
 
 /// 按宫位方向和四化占位生成离心路径及文字位置。

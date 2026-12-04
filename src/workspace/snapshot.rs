@@ -5,6 +5,7 @@ use zhiji_core::Input;
 
 use super::comments::{self, Comment, Entry};
 use crate::annotation::{Mark, Marking, ValidatedMarks, ValidationError};
+use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
 use crate::preferences::settings::ChineseVariant;
 use crate::session::{ChartSnapshot, ChartView, Display, Flying, Session};
@@ -123,6 +124,7 @@ pub(crate) struct ImageSnapshot {
     night: bool,
     chinese_variant: ChineseVariant,
     chart_chinese_variant: ChineseVariant,
+    inward_label_position: InwardLabelPosition,
 }
 
 #[cfg(test)]
@@ -135,18 +137,20 @@ impl From<ChartSnapshot> for ImageSnapshot {
             night: false,
             chinese_variant: ChineseVariant::default(),
             chart_chinese_variant: ChineseVariant::default(),
+            inward_label_position: InwardLabelPosition::default(),
         }
     }
 }
 
 impl ImageSnapshot {
-    /// 冻结命盘、可见标注、主题和两套用字，图片字体沿用窗口的界面语言。
+    /// 冻结命盘、可见标注、主题、用字和向心标记位置。
     pub(super) fn new(
         chart: ChartSnapshot,
         annotations: Vec<Mark>,
         night: bool,
         chinese_variant: ChineseVariant,
         chart_chinese_variant: ChineseVariant,
+        inward_label_position: InwardLabelPosition,
     ) -> Self {
         Self {
             chart,
@@ -154,6 +158,7 @@ impl ImageSnapshot {
             night,
             chinese_variant,
             chart_chinese_variant,
+            inward_label_position,
         }
     }
 
@@ -170,6 +175,11 @@ impl ImageSnapshot {
     /// 返回发起任务时冻结的命盘用字标准。
     pub(crate) fn chart_chinese_variant(&self) -> ChineseVariant {
         self.chart_chinese_variant
+    }
+
+    /// 返回图片任务开始时选定的向心标记位置。
+    pub(crate) fn inward_label_position(&self) -> InwardLabelPosition {
+        self.inward_label_position
     }
 
     #[cfg(test)]

@@ -3,6 +3,7 @@
 use zhiji_core::{Branch, Input};
 
 use crate::annotation::Marking;
+use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
 use crate::preferences::color_editor::{ColorEdit, ColorEditor};
 use crate::preferences::settings::{
@@ -196,6 +197,11 @@ impl Workspace {
         self.preferences.chart_chinese_variant = variant;
     }
 
+    /// 更新屏幕、复制和导出共用的向心标记位置。
+    pub(crate) fn set_inward_label_position(&mut self, position: InwardLabelPosition) {
+        self.preferences.inward_label_position = position;
+    }
+
     #[cfg(test)]
     /// 判断启动时是否恢复上次布局，供测试核对持久化结果。
     pub(crate) fn restore_layout(&self) -> bool {
@@ -317,6 +323,7 @@ impl Workspace {
             self.ui.night.get(),
             self.preferences.chinese_variant,
             self.preferences.chart_chinese_variant,
+            self.preferences.inward_label_position,
         )
     }
 

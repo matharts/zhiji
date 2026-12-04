@@ -146,6 +146,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
             ui_scale: UiScale::Large,
             chinese_variant: crate::preferences::settings::ChineseVariant::Traditional,
             chart_chinese_variant: crate::preferences::settings::ChineseVariant::Traditional,
+            inward_label_position: crate::chart::InwardLabelPosition::Inline,
             restore_layout: false,
             remember_display: true,
             export_scale: crate::preferences::settings::ExportScale::Ultra,
@@ -171,6 +172,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
     assert_eq!(json["ui_scale"], "large");
     assert_eq!(json["chinese_variant"], "traditional");
     assert_eq!(json["chart_chinese_variant"], "traditional");
+    assert_eq!(json["inward_label_position"], "inline");
     state.reset_preferences();
     settle_preferences(&mut state);
     assert_eq!(
