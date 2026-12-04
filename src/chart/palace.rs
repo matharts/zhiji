@@ -187,7 +187,7 @@ impl<'a> Painter<'a> {
             .iter()
             .filter(|star| star.outward.is_some())
             .count();
-        let mut outward_ordinal = 0;
+        let mut remaining_outward = outward_total;
         for (star_index, star) in palace.stars.iter().enumerate() {
             let local_x = 127.0 - 19.0 * star_index as f32;
             let star_origin = [x + local_x, y + 4.0];
@@ -248,11 +248,13 @@ impl<'a> Painter<'a> {
                 );
             }
             if let Some(outward_transform) = star.outward {
+                // 星曜从右往左绘制，侧边箭头的占位从左侧星曜开始计数。
+                remaining_outward -= 1;
                 if display.self_direction.outward()
                     && Display::includes(&display.self_transform, outward_transform)
                 {
                     let spacing = OutwardSpacing {
-                        ordinal: outward_ordinal,
+                        ordinal: remaining_outward,
                         total: outward_total,
                         has_birth: star.birth.is_some(),
                     };
@@ -276,7 +278,6 @@ impl<'a> Painter<'a> {
                         LabelMotion::Mark,
                     );
                 }
-                outward_ordinal += 1;
             }
         }
     }
@@ -314,9 +315,11 @@ impl<'a> Painter<'a> {
                 label.identify(format!("yearly-age-{age}"), LabelMotion::Travel);
             }
         }
+        // 组合标签从左往右读取，与星曜下的生年标记对齐。
         let inward_codes: String = palace
             .stars
             .iter()
+            .rev()
             .filter_map(|star| {
                 star.inward.filter(|t| {
                     display.self_direction.inward()

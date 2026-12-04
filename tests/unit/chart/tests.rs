@@ -385,7 +385,7 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
     let combined = both
         .labels
         .iter()
-        .find(|label| label.value == "AB")
+        .find(|label| label.value == "BA")
         .unwrap();
     let position = [combined.x, combined.y];
 
@@ -393,5 +393,88 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
     let one = chart_drawing(&chart, None, &display, &palette, 1.0);
     assert_eq!(both.shape, one.shape);
     assert!(contains(&one, "B", position[0], position[1]));
-    assert!(!one.labels.iter().any(|label| label.value == "AB"));
+    assert!(!one.labels.iter().any(|label| label.value == "BA"));
+}
+
+#[test]
+/// 验证丁丑盘交友宫的向心标记与巨门、天同下的生年标记同序。
+fn ding_chou_inward_label_matches_the_birth_marks() {
+    let input = zhiji_core::Input {
+        gender: zhiji_core::Gender::Female,
+        stem: Some("丁".parse().unwrap()),
+        branch: Some("丑".parse().unwrap()),
+        ziwei: Some("午".parse().unwrap()),
+        main: Some("申".parse().unwrap()),
+        ..Default::default()
+    };
+    let chart = zhiji_core::calculate(&input);
+    let index = chart
+        .palaces
+        .iter()
+        .position(|palace| Some(palace.branch) == input.branch)
+        .unwrap();
+    let display = Display::default();
+    let palette = Palette::default();
+    for animated in [false, true] {
+        let drawing =
+            chart_drawing_with_motion(&chart, None, &display, &palette, 2.0, false, animated);
+        let label = |key: &str| {
+            drawing
+                .labels
+                .iter()
+                .find(|label| label.key == key)
+                .unwrap()
+        };
+        assert!(label("birth-巨門-D").x < label("birth-天同-B").x);
+        assert_eq!(label(&format!("inward-code-{index}-DB")).value, "DB");
+    }
+}
+
+#[test]
+/// 验证离心标记沿星曜从左到右排列，侧边箭头按同一顺序从上到下堆叠。
+fn outward_labels_follow_the_visible_star_order() {
+    use zhiji_core::{Star, Transformation};
+
+    let mut chart = zhiji_core::calculate(&zhiji_core::Input::default());
+    let palette = Palette::default();
+    for index in [1, 2, 4, 7, 8, 11] {
+        chart.palaces[index].stars = vec![
+            Star {
+                name: "天同",
+                birth: Some(Transformation::B),
+                outward: Some(Transformation::B),
+                inward: None,
+            },
+            Star {
+                name: "巨門",
+                birth: Some(Transformation::D),
+                outward: Some(Transformation::D),
+                inward: None,
+            },
+        ];
+        let mut display = Display::default();
+        let drawing = chart_drawing(&chart, None, &display, &palette, 2.0);
+        let label = |key: &str| {
+            drawing
+                .labels
+                .iter()
+                .find(|label| label.key == key)
+                .unwrap()
+        };
+        let left = label("outward-code-巨門-D");
+        let right = label("outward-code-天同-B");
+        if matches!(index, 1 | 2 | 7 | 8) {
+            assert!(left.y < right.y, "palace {index}");
+        } else {
+            assert_eq!(left.x, label("birth-巨門-D").x);
+            assert_eq!(right.x, label("birth-天同-B").x);
+            assert!(left.x < right.x, "palace {index}");
+        }
+
+        display.self_transform[3] = false;
+        let filtered = chart_drawing(&chart, None, &display, &palette, 2.0);
+        assert!(contains(&filtered, "B", right.x, right.y));
+        assert!(!filtered.labels.iter().any(|label| label.key == left.key));
+        chart.palaces[index].stars.clear();
+    }
 }

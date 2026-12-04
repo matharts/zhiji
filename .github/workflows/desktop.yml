@@ -79,7 +79,16 @@ jobs:
         if: runner.os == 'Linux'
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
-        run: mise exec -- cargo packager --release --formats appimage,deb
+        run: |
+          # cargo-packager 0.11.8 下载的 AppRun 缺少组和其他用户的执行权限。
+          apprun="$RUNNER_TEMP/zhiji-AppRun-x86_64"
+          curl --fail --location --retry 3 --output "$apprun" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          printf '%s  %s\n' 'f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f' "$apprun" | sha256sum --check -
+          appimage_tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          mkdir -p "$appimage_tools"
+          install -m 0755 "$apprun" "$appimage_tools/AppRun-x86_64"
+          mise exec -- cargo packager --release --formats appimage,deb
       - name: Sign update package and manifest
         if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
         env:
