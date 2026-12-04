@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-28T15:17:49Z",
-  "updated_at": "2026-12-04T17:34:29Z",
+  "updated_at": "2026-12-04T23:01:26Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -701,9 +701,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "a8ebe687557a5f1d2ce52bbb9b8235aef1a98127ab1a11e5cb2dc32f2a2e07c9",
-      "size": 108643,
-      "normalized_sha256": "a8ebe687557a5f1d2ce52bbb9b8235aef1a98127ab1a11e5cb2dc32f2a2e07c9"
+      "sha256": "328d8c5b6f727dc904387485f673039e94ec7d07b120740dc8b95074227185e2",
+      "size": 109160,
+      "normalized_sha256": "328d8c5b6f727dc904387485f673039e94ec7d07b120740dc8b95074227185e2"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -795,9 +795,9 @@
     },
     "assets/icons/README.md": {
       "role": "index",
-      "sha256": "e9256b332e4d1c3def070afdd1b41d521dd3c515128a6c8965b83e9f9387a2b1",
-      "size": 464,
-      "normalized_sha256": "e9256b332e4d1c3def070afdd1b41d521dd3c515128a6c8965b83e9f9387a2b1"
+      "sha256": "824bceae3e79e01a25e2b32e3331289c232457b99cbb6b631250b2edc2bd0568",
+      "size": 543,
+      "normalized_sha256": "824bceae3e79e01a25e2b32e3331289c232457b99cbb6b631250b2edc2bd0568"
     },
     "assets/icons/app.icns": {
       "role": "index",
@@ -816,9 +816,9 @@
     },
     "assets/icons/laiyin.svg": {
       "role": "observe",
-      "sha256": "219165c5217932c7a8f805911ae5dc94a9e2433bbf224c180962f5dffaf2b5ee",
-      "size": 2143,
-      "normalized_sha256": "219165c5217932c7a8f805911ae5dc94a9e2433bbf224c180962f5dffaf2b5ee"
+      "sha256": "8a8252f78607d0da79b98b9ebc12c45a0fb224d5253153fffd41e55cc0b4da37",
+      "size": 2098,
+      "normalized_sha256": "8a8252f78607d0da79b98b9ebc12c45a0fb224d5253153fffd41e55cc0b4da37"
     },
     "assets/macos/Info.plist": {
       "role": "index",
@@ -834,9 +834,9 @@
     },
     "assets/manifest.json": {
       "role": "index",
-      "sha256": "17e48cbf4d33593b2f00d553b4f26fa654ad6be0374d84087224fee910b92e25",
+      "sha256": "794b66e826b9fa85d8893aabc015c67ef06bf2d651b947584dc55517967ef632",
       "size": 1726,
-      "normalized_sha256": "17e48cbf4d33593b2f00d553b4f26fa654ad6be0374d84087224fee910b92e25"
+      "normalized_sha256": "794b66e826b9fa85d8893aabc015c67ef06bf2d651b947584dc55517967ef632"
     },
     "build.rs": {
       "role": "index",
@@ -1026,9 +1026,9 @@
     },
     "crates/zhiji_ui/src/tokens.rs": {
       "role": "index",
-      "sha256": "4a044c6888acd828650d396f4d5c9cc09f78fd3e10dccda717974101f51147ba",
-      "size": 7113,
-      "normalized_sha256": "4a044c6888acd828650d396f4d5c9cc09f78fd3e10dccda717974101f51147ba"
+      "sha256": "684f78d6aecbf44e581f6f6876f97fd7e477cadcc882974920887578901191a4",
+      "size": 7222,
+      "normalized_sha256": "684f78d6aecbf44e581f6f6876f97fd7e477cadcc882974920887578901191a4"
     },
     "crates/zhiji_ui/tests/color_picker.rs": {
       "role": "observe",
@@ -1422,9 +1422,9 @@
     },
     "src/assets.rs": {
       "role": "index",
-      "sha256": "c40a5df43837c3c7839042bc2384735becc350ed597062deff3a26d63ed95c1d",
-      "size": 1205,
-      "normalized_sha256": "c40a5df43837c3c7839042bc2384735becc350ed597062deff3a26d63ed95c1d"
+      "sha256": "b9c34724fd1a78735b0572f202bbbe6d7a145c05f4f188abb1a7fb8ee6bc57b3",
+      "size": 1529,
+      "normalized_sha256": "b9c34724fd1a78735b0572f202bbbe6d7a145c05f4f188abb1a7fb8ee6bc57b3"
     },
     "src/chart/coordinates.rs": {
       "role": "index",
@@ -1452,9 +1452,9 @@
     },
     "src/chart/mod.rs": {
       "role": "index",
-      "sha256": "de9859f642c691ce615003585d7c4b5fd87365e949b61b2af470f45bc3e56b49",
-      "size": 13977,
-      "normalized_sha256": "de9859f642c691ce615003585d7c4b5fd87365e949b61b2af470f45bc3e56b49"
+      "sha256": "a7be478c842b7e12b6a8fdeacad7a9fa6a925d84c16850da8e898147e2adad7b",
+      "size": 14036,
+      "normalized_sha256": "a7be478c842b7e12b6a8fdeacad7a9fa6a925d84c16850da8e898147e2adad7b"
     },
     "src/chart/motion.rs": {
       "role": "index",
@@ -1464,9 +1464,9 @@
     },
     "src/chart/palace.rs": {
       "role": "index",
-      "sha256": "5d71c28553ace92ff75c48f18c97eca60bdb415cc970f8893cf2a2cc15cb9746",
-      "size": 11828,
-      "normalized_sha256": "5d71c28553ace92ff75c48f18c97eca60bdb415cc970f8893cf2a2cc15cb9746"
+      "sha256": "a5b879df4bdca010099ef66bfe9b100bb4378a7ccf3a68a623bc7053fb3ff21d",
+      "size": 11818,
+      "normalized_sha256": "a5b879df4bdca010099ef66bfe9b100bb4378a7ccf3a68a623bc7053fb3ff21d"
     },
     "src/color.rs": {
       "role": "index",

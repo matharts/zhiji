@@ -219,7 +219,7 @@ birthplace-countries.json[PL5T]: F:提供 CLDR 派生的国家地区简体中文
 birthplace-major-cities.json[PD5T]: F:保存海外地点选择器及搜索使用的主要城市 ID 集合 | R:code:assets/data/README.md,code:tools/birthplaces/sources/README.md | A:ids | S:历史草稿中的地点允许通过完整目录解析
 
 ===/<repository>/assets/icons/===
-README.md[SV3T]: F:记录应用图标的三平台格式、来因印章字形来源与细框淡底样式，以及代码绘制的界面图标位置 | R:code:src/assets.rs,code:crates/zhiji_ui/src/icons.rs,code:Cargo.toml | A:- | S:来因印章的夜间墨色由应用换色生成
+README.md[SV3T]: F:说明应用图标的三平台格式、来因印章字形来源与贴边朱底米白字样式，以及代码绘制的界面图标位置 | R:code:src/assets.rs,code:crates/zhiji_ui/src/icons.rs,code:Cargo.toml | A:- | S:来因印面为21×38点，夜间沿用字形和尺寸，由应用为印文和底色换色
 
 ===/<repository>/assets/macos/===
 Info.plist[FI6T]: F:声明 macOS 草稿类型、Editor 角色、扩展名、MIME 类型和图标 | R:code:Cargo.toml,code:assets/macos/README.md | A:CFBundleDocumentTypes,UTExportedTypeDeclarations,com.matharts.zhiji.draft | S:导出类型继承 public.json，使用包内 app.icns
@@ -263,7 +263,7 @@ picker.rs[LU6L]: F:提供日期及地点选择器的受控选项、图例、等�
 segmented.rs[LU6M]: F:提供受控分段组、单选项和共享选中背景的布局与动效 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/README.md | A:Segmented,SegmentedOption,selection_indicator,optional_selection_indicator,sized_selection_indicator | S:选中底色宽度可独立于点击区；减少动态效果时指示器立即定位
 switch.rs[LU5S]: F:根据调用方提供的状态渲染开关并绑定激活动作 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/README.md | A:Switch | S:标准样式仅开关本体可激活，紧凑样式整行可激活
 text.rs[LU6T]: F:提供界面字体作用域、固定字号、输入框光标和共享文本标签 | R:code:crates/zhiji_ui/src/tokens.rs,code:docs/architecture.md | A:font_scope,font,fixed_font,input,label,regular_label | S:线程局部倍率限于 0.75–2 倍，离开作用域恢复；命盘固定字样不随倍率缩放
-tokens.rs[CU6S]: F:定义浅色和夜间模式下统一的界面语义颜色 | R:code:crates/zhiji_ui/src/lib.rs,code:docs/architecture.md | A:ColorToken,color,theme_scope,is_night | S:主题是线程局部视图构建作用域，提前返回也恢复旧值
+tokens.rs[CU6S]: F:定义浅色和夜间模式下供控件和命盘绘制使用的语义颜色 | R:code:crates/zhiji_ui/src/lib.rs,code:docs/architecture.md,code:src/assets.rs | A:ColorToken,ColorToken::hex,ColorToken::resolve,color,theme_scope,is_night | S:主题是线程局部视图构建作用域，提前返回也恢复旧值。来因印文与朱底分别维护各自的昼夜色值
 
 ===/<repository>/docs/===
 README.md[SG4T]: F:按用户操作、开发维护与专项参考导航到唯一主题文档 | R:code:docs/user-guide.md,code:docs/architecture.md,code:docs/testing.md | A:- | S:-
@@ -347,7 +347,7 @@ mod.rs[EU8L]: F:组装窗口标题栏、命盘与侧栏、标注和所有跨功�
 titlebar.rs[EU5M]: F:按原生安全区布置应用身份、日期取数、紫占、侧栏和设置按钮 | R:code:src/app/view/mod.rs,code:src/app/view/menu.rs | A:render,DIVINATION_TRIGGER | S:无头截图采用统一 macOS 控件占位
 
 ===/<repository>/src/===
-assets.rs[CP5T]: F:加载内嵌应用图标与供屏幕和离屏共用的日夜来因印章 | R:code:assets/manifest.json,code:src/chart/mod.rs | A:seal,night_seal,app_icon | S:夜间替换墨色而不改 SVG 几何
+assets.rs[CP5T]: F:加载内嵌应用图标与供窗口和离屏绘制共用的昼夜来因印章 | R:code:assets/manifest.json,code:src/chart/mod.rs,code:crates/zhiji_ui/src/tokens.rs | A:SEAL_SIZE,seal,night_seal,app_icon | S:来因印解码高度和布局尺寸由同一常量提供，须与 SVG 画布一致。夜间按令牌的日间字色、底色替换同一 SVG 的对应颜色，修改 SVG 色值须同步令牌
 color.rs[CB6S]: F:统一四化色板、RGB 与 HSV 转换及颜色输入值 | R:code:src/annotation/custom_color.rs,code:src/chart/mod.rs | A:Rgb,HsvHue,Palette,DEFAULT_COLORS | S:HSV 面板复用预计算色相中间量
 diagnostics.rs[IO7M]: F:记录有界脱敏本地日志并在后台打开诊断目录 | R:code:src/app/state.rs,code:src/app/links.rs,code:docs/architecture.md | A:enable,DiagnosticStatus | S:正常桌面才自动启用，单日志限 512 KiB；panic 只记录固定标记并保留原 hook，不读取载荷
 fonts.rs[CL6S]: F:加载窗口与离屏共用的思源宋体字体资产并协调区域字形语言 | R:code:src/i18n.rs,code:src/export/render.rs,code:docs/architecture.md | A:FONTS,DEFAULT_LANGUAGE,FontAssets | S:资产顺序参与字体回退，帧级语言作用域必须保护窗口和离屏并发
@@ -362,9 +362,9 @@ coordinates.rs[CU6T]: F:定义命盘、标注和图片共用的 660 点未缩放
 geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位与向心离心箭头几何 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead | S:向心中轴直接用基准盘面坐标，实际箭尖按内框和线宽计算。缩放不能改变标注与命中共享的基准坐标
 grid.rs[CU5S]: F:枚举十二宫主边界和宫内细分线，生成绘制与定位用线段 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main | S:共边只绘一次，避免交点叠色
 inward.rs[KU7M]: F:根据向心箭尖安放横排自化字母，计算嵌入缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，先给含筛掉项的完整组合占位，再绘制可见内容。侧标朝落点所在边中间，四角朝盘心的竖向侧，等距换边后才后退。双向共线只画一根箭身，两端按各自可见字宽留缺口
-mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态；嵌入字母通过分段箭身留缺口，避免盖住其他路径
+mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs,code:src/assets.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态。来因印的布局尺寸与 SVG 解码共用资产尺寸。嵌入向心字母通过分段箭身留缺口，避免盖住其他路径
 motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs,code:docs/interface.md | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
-palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印向宫内偏移，大限宫名低 DPI 基线补偿只用于 Windows
+palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印绘制原点抵消 SVG 左上留白，使朱底贴宫格内沿。大限宫名低 DPI 基线补偿只用于 Windows
 
 ===/<repository>/src/draft/===
 confirm.rs[EU5T]: F:按草稿冲突类型呈现覆盖、替换后果及可用操作 | R:code:src/app/files.rs,code:src/draft/document.rs | A:render | S:外部修改冲突提供另存为动作
