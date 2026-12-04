@@ -28,7 +28,7 @@
 | 历法接口、计算范围和时区限制 | [zhiji_calendar](../crates/zhiji_calendar/README.md) |
 | Rune 通用控件接口 | [zhiji_ui](../crates/zhiji_ui/README.md) |
 | 工具命令、地点资源重建 | [开发工具](../tools/README.md) |
-| 第三方资源来源与许可 | [字体](../assets/fonts/README.md) · [图标](../assets/icons/README.md) · [地区数据](../assets/data/README.md) · [依赖补丁](../vendor/README.md) |
+| 第三方资源来源与许可 | [字体](../assets/fonts/README.md) · [图标](../assets/icons/README.md) · [地区数据](../assets/data/README.md) · [Rune 补丁许可证](../packaging/licenses/rune-patches/README.md) |
 | 官网开发、下载逻辑和设计 | [开发说明](../website/README.md) · [页面与动效](../website/DESIGN.md) |
 | 历法与地区数据的研究依据 | [历法库评估](research/date-library-candidates.md) · [历法验证](research/tyme4rs-calendar-validation.md) · [海外地点覆盖](research/overseas-place-coverage.md) |
 

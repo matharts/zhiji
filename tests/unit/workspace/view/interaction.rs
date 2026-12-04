@@ -742,24 +742,21 @@ fn date_mode_hover_has_visible_animated_feedback() {
     tap(&mut runtime, "date-source-toggle");
     runtime.frame(1.0);
     let (x, y) = runtime.find("date-mode-lunar").unwrap();
-    let glyph_red = |runtime: &Runtime<AppState>| {
-        runtime
-            .instances
+    // 从元素树读取悬停后的文字颜色，避免依赖字形栅格化的绘制实例。
+    let text_red = |runtime: &Runtime<AppState>| {
+        let elements = runtime.elements();
+        let option = elements
             .iter()
-            .find(|i| {
-                i.rect[0] >= x - 20.0
-                    && i.rect[0] <= x + 20.0
-                    && i.rect[1] >= y - 12.0
-                    && i.rect[1] <= y + 12.0
-                    && i.rect[2] < 24.0
-                    && i.rect[3] < 24.0
-                    && i.fill[3] > 0.9
-                    && i.fill[0] < 0.1
-            })
-            .unwrap()
-            .fill[0]
+            .position(|element| element.key.as_deref() == Some("date-mode-lunar"))
+            .expect("lunar date mode option");
+        elements
+            .iter()
+            .find(|element| element.parent == Some(option) && element.text.is_some())
+            .and_then(|element| element.text_color)
+            .expect("lunar date mode label color")
+            .r
     };
-    let text_before = glyph_red(&runtime);
+    let text_before = text_red(&runtime);
     runtime.pointer_move(x, y);
     runtime.frame(0.15);
     let item = runtime
@@ -783,7 +780,7 @@ fn date_mode_hover_has_visible_animated_feedback() {
         "hover overlay must be drawn"
     );
     assert!(
-        glyph_red(&runtime) < text_before,
+        text_red(&runtime) < text_before,
         "hover must also darken the label"
     );
     let hover_before_exit = item.hover;

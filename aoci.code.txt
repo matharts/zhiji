@@ -6,7 +6,7 @@
 .gitignore[FV4T]: F:排除构建产物、工具状态、本地评审截图及机器绑定的 Codex 配置 | R:- | A:- | S:-
 AGENTS.md[SG8S]: F:约束代理开发边界、核验要求、GitHub 任务管理和 AOCI 使用与维护 | R:code:CONTRIBUTING.md,code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:修改边界,按任务阅读,完成条件,AOCI 仓库认知 | S:固定回归依据的变化须有行为说明和差异审阅；上下文压缩后完整重载并只认证一次；语义只能由模型依据当前真实证据创作
 CONTRIBUTING.md[SV6T]: F:规定开发环境、验证流程、Conventional Commits 与主题文档的单一归属 | R:code:mise.toml,code:docs/testing.md,code:tools/verify.ts,code:docs/user-guide.md | A:环境,修改流程,Git 提交规范,文档维护 | S:应用编译内嵌帮助，并依赖二级标题和快捷键表格的结构
-Cargo.toml[FV9S]: F:定义桌面包、内部 crate、Rune 固定版本、平台依赖、资源打包及功能门控 | R:code:crates/zhiji_core/Cargo.toml,code:crates/zhiji_calendar/Cargo.toml,code:crates/zhiji_ui/Cargo.toml,code:assets/macos/Info.plist,code:packaging/windows/installer.nsi,code:packaging/linux/zhiji.desktop | A:visual-test,perf-probe,package.metadata.packager,patch.crates-io | S:视觉测试目标只在 visual-test 启用时构建；升级 Rune 时按 vendor 与 CI 的补丁边界一起验收
+Cargo.toml[FV9S]: F:定义桌面包、内部 crate、Rune 与配套 Git 补丁、平台依赖、打包资源及功能门控 | R:code:crates/zhiji_core/Cargo.toml,code:crates/zhiji_calendar/Cargo.toml,code:crates/zhiji_ui/Cargo.toml,code:assets/macos/Info.plist,code:packaging/windows/installer.nsi,code:packaging/linux/zhiji.desktop,code:packaging/licenses/rune-patches/README.md | A:visual-test,perf-probe,package.metadata.packager,patch.crates-io | S:视觉测试目标只在 visual-test 启用时构建；Cargo 不继承 Rune 声明的补丁表，根清单将 Rune 与各补丁锁定在上游同一 Git 提交；Linux 需显式启用 x11 以保留 X11 窗口支持
 LICENSE[SG3T]: F:保留 MathArts 项目源码的 MIT 许可和版权声明 | R:code:README.md | A:- | S:-
 README.md[SG6T]: F:介绍知几桌面应用的排盘、飞化、标注、草稿与图片能力及运行入口 | R:code:CONTRIBUTING.md,code:docs/user-guide.md,code:docs/README.md,code:LICENSE | A:mise run desktop:run | S:三平台首发以里程碑为准，开发阶段从源码运行
 build.rs[XV5T]: F:跟踪 Windows 图标资源，按目标操作系统嵌入资源脚本 | R:code:windows.rc,code:Cargo.toml | A:main | S:使用 Cargo 目标系统，交叉编译不按宿主系统判断
@@ -16,7 +16,7 @@ tsconfig.json[FV4T]: F:定义根级工具和测试 TypeScript 的严格 NodeNext
 windows.rc[FV4T]: F:将应用 ICO 声明为 Windows 可执行文件资源 ID 1 | R:code:build.rs,code:src/platform/window_icon.rs | A:1 ICON | S:-
 
 ===/<repository>/.github/===
-renovate.json[FV4T]: F:限制 Renovate 更新频率，并按历法、开发工具、官网和工作流分组升级 | R:code:Cargo.toml,code:tools/calendar-validation/Cargo.toml,code:website/package.json | A:- | S:Rune 与 vendor 补丁同步升级，交由人工处理
+renovate.json[FV4T]: F:限制 Renovate 更新频率，并按历法、开发工具、官网和工作流分组升级 | R:code:Cargo.toml,code:tools/calendar-validation/Cargo.toml,code:website/package.json | A:- | S:Rune 与配套 Git 补丁固定在同一提交，由人工同步升级
 
 ===/<repository>/.github/workflows/===
 desktop.yml[OV7S]: F:在三端构建、测试与打包应用，提供更新签名演练，用 Linux 软件 Vulkan 验证视觉与无障碍 | R:code:tools/verify.ts,code:tools/release/updates.ts,code:tests/linux_accessibility.c,code:docs/releasing.md | A:build,visual-regression,verify_update_signing | S:Linux 打包前校验上游 AppRun 并以 0755 预置 cargo-packager 工具缓存；版本标签生成签名资产，主分支手动验签单独调度且结果只进日志；Linux 无障碍用隔离配置并预置首次启动标记
@@ -266,12 +266,12 @@ text.rs[LU6T]: F:提供界面字体作用域、固定字号、输入框光标和
 tokens.rs[CU6S]: F:定义浅色和夜间模式下供控件和命盘绘制使用的语义颜色 | R:code:crates/zhiji_ui/src/lib.rs,code:docs/architecture.md,code:src/assets.rs | A:ColorToken,ColorToken::hex,ColorToken::resolve,color,theme_scope,is_night | S:主题是线程局部视图构建作用域，提前返回也恢复旧值。来因印文与朱底分别维护各自的昼夜色值
 
 ===/<repository>/docs/===
-README.md[SG4T]: F:按用户操作、开发维护与专项参考导航到唯一主题文档 | R:code:docs/user-guide.md,code:docs/architecture.md,code:docs/testing.md | A:- | S:-
+README.md[SG4T]: F:按用户操作、开发维护与专项参考导航到对应主题文档及第三方许可说明 | R:code:docs/user-guide.md,code:docs/architecture.md,code:docs/testing.md,code:packaging/licenses/rune-patches/README.md | A:- | S:-
 architecture.md[SG9S]: F:规定内部 crate 和应用层依赖、窗口根状态、领域会话、工作区事务与后台任务的分工 | R:code:docs/domain.md,code:src/session/mod.rs,code:src/workspace/mod.rs,code:src/app/state.rs,code:crates/zhiji_calendar/README.md | A:工作区与依赖方向,状态与事务,后台任务与关闭 | S:日期输入确认前独立于 Session；导出与草稿捕获独立快照；所有文件校验在安装内容前完成，恢复后的实际内容建立基线；平台关闭语义不同
 coding.md[SG6T]: F:制定 Rust 类型可见性、输入校验、错误分类、平台协作与中文注释规则 | R:code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:- | S:不完整手动排盘输入属于正常状态；外部数据校验失败保留当前会话
 domain.md[SB9T]: F:规定部分排盘输入、四化联动、日期取数、标注、图像输出和草稿协议 | R:code:src/session/mod.rs,code:crates/zhiji_core/src/lib.rs,code:crates/zhiji_calendar/README.md,code:docs/interface.md | A:手动输入与显示,日期取数规则,标注与图片,草稿格式 | S:日期确认只一次性应用排盘参数，原始出生日期、地点和中间结果不入草稿；历史模拟器样本用于手动排盘回归
 interface.md[SU8T]: F:规定桌面命盘布局、动效、外观、窗口与无障碍行为 | R:code:docs/domain.md,code:docs/testing.md,code:crates/zhiji_ui/README.md | A:布局与交互,视觉与平台验收 | S:向心标记默认在箭尖旁，侧标朝落点所在边中间放置，四角朝盘心的竖向侧，也可切换为线身内。按完整字母组预留位置，复制和导出使用发起时偏好。侧边离心按星曜从左到右对应从上到下。减少动效时立即更新，图片绘制终态。右键命中标注优先打开标注菜单，未定命宫禁用设为大命
-releasing.md[SV7T]: F:规定三端打包验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；AppImage 打包先按 Desktop 工作流校验 AppRun 并安装为 0755；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
+releasing.md[SV7T]: F:规定三端打包与许可验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml,code:packaging/licenses/rune-patches/README.md | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；AppImage 打包先按 Desktop 工作流校验 AppRun 并安装为 0755；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
 testing.md[SQ7S]: F:给出资源、Rust、官网、GPU 及原生检查入口与独立固定样例的使用方法 | R:code:tools/verify.ts,code:tests/fixtures/visual/README.md,code:tests/fixtures/simulator/README.md,code:.github/workflows/desktop.yml | A:检查入口,基准与样例 | S:固定参考图和样例只随经审阅的行为变更更新；平台实机范围与自动化结果分开记录
 user-guide.md[SU7T]: F:解释排盘、取数、紫占、文件、标注、图片和快捷键 | R:code:docs/domain.md,code:docs/interface.md,code:CONTRIBUTING.md | A:开始排盘,保存与打开草稿,快捷键 | S:应用编译内嵌本文件并从二级标题和按平台分列的快捷键表生成帮助
 
@@ -588,3 +588,25 @@ product-home.css[CU5S]: F:定义完整版的三盘封面、参考盘体验、产
 product-site.css[CU5T]: F:统一产品子页的字号配色、导航、页脚和可访问焦点 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/styles/zhiji.css | A:- | S:滚动锚点留出固定导航空间
 scene.css[CU5T]: F:设定 WebGPU 场景画布与静态参考盘海报的层叠和过渡 | R:code:website/src/components/site/SceneArt.astro,code:website/src/scripts/scene.ts | A:.hero-art,.hero-canvas,.hero-poster | S:仅场景进入 is-ready 后才隐藏静态盘
 zhiji.css[CU5T]: F:注册知几官网字标和展示字体，设置全局深色、文本及星空基础 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/layouts/SingleScreenLayout.astro | A:--display-font | S:仅两个字标字形使用更小的专用字体子集
+
+===/<repository>/packaging/licenses/rune-patches/===
+LICENSE-AccessKit-MIT[SV3T]: F:保留四个随 Rune 引入的 AccessKit 平台补丁共用的 MIT 许可正文 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+README.md[SV5T]: F:说明 Rune 补丁的 Git 锁定方式和随应用分发的许可证来源 | R:code:Cargo.toml,code:docs/releasing.md,code:packaging/licenses/rune-patches/LICENSE-AccessKit-MIT | A:- | S:升级时按固定提交的 Rune 补丁表同步根清单与锁文件；四个 AccessKit 补丁共用从其发布包记录的源码提交取得的 MIT 许可
+
+===/<repository>/packaging/licenses/rune-patches/naga/===
+LICENSE.APACHE[SV3S]: F:随应用分发 Naga 补丁的 Apache-2.0 许可条款 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+LICENSE.MIT[SV3T]: F:随应用分发 Naga 补丁的 MIT 许可与 gfx-rs 开发者版权声明 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+
+===/<repository>/packaging/licenses/rune-patches/parley_engine/===
+LICENSE-APACHE[SV3S]: F:保存随应用分发的 Parley 排版引擎补丁的 Apache-2.0 许可条款 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+LICENSE-MIT[SV3T]: F:保存 Parley 补丁采用的 MIT 许可与 Parley 作者版权声明 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+
+===/<repository>/packaging/licenses/rune-patches/sctk-adwaita/===
+LICENSE[SV3T]: F:保存 Wayland 客户端窗口装饰补丁的 MIT 许可与作者版权声明 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+
+===/<repository>/packaging/licenses/rune-patches/wgpu-hal/===
+LICENSE.APACHE[SV3S]: F:随应用附带 wgpu-hal 图形后端补丁的 Apache-2.0 许可条款 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+LICENSE.MIT[SV3T]: F:随应用附带 wgpu-hal 补丁的 MIT 许可与 gfx-rs 开发者版权声明 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
+
+===/<repository>/packaging/licenses/rune-patches/winit/===
+LICENSE[SV3M]: F:保存窗口与输入依赖 winit 补丁的 Apache-2.0 许可及其附录 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-
