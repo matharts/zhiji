@@ -19,7 +19,7 @@ windows.rc[FV4T]: F:将应用 ICO 声明为 Windows 可执行文件资源 ID 1 |
 renovate.json[FV4T]: F:限制 Renovate 更新频率，并按历法、开发工具、官网和工作流分组升级 | R:code:Cargo.toml,code:tools/calendar-validation/Cargo.toml,code:website/package.json | A:- | S:Rune 与 vendor 补丁同步升级，交由人工处理
 
 ===/<repository>/.github/workflows/===
-desktop.yml[OV7S]: F:在三端构建、测试与打包应用，提供更新签名演练，并以 Linux 软件 Vulkan 验证视觉与无障碍 | R:code:tools/verify.ts,code:tools/release/updates.ts,code:tests/linux_accessibility.c,code:docs/releasing.md | A:build,visual-regression,verify_update_signing | S:版本标签生成签名资产并上传；主分支手动验签与普通构建分开调度，结果只进日志；Linux 无障碍用隔离配置并预置首次启动标记
+desktop.yml[OV7S]: F:在三端构建、测试与打包应用，提供更新签名演练，用 Linux 软件 Vulkan 验证视觉与无障碍 | R:code:tools/verify.ts,code:tools/release/updates.ts,code:tests/linux_accessibility.c,code:docs/releasing.md | A:build,visual-regression,verify_update_signing | S:Linux 打包前校验上游 AppRun 并以 0755 预置 cargo-packager 工具缓存；版本标签生成签名资产，主分支手动验签单独调度且结果只进日志；Linux 无障碍用隔离配置并预置首次启动标记
 website.yml[OV7M]: F:验证并部署官网至腾讯云 COS，可手动同步 GitHub 最新正式发布的签名更新资产 | R:code:tools/checks/website.ts,code:tools/release/updates.ts,code:docs/releasing.md | A:verify,deploy,mirror_latest_updates | S:仅主分支头可部署且运行不中途取消；参考盘页先于首页上传；镜像先验四个目标的包及清单并确认版本化包公开可读，再复核最新 tag 并上传各平台清单
 
 ===/<repository>/.scratch/architecture-boundaries/issues/===
@@ -271,7 +271,7 @@ architecture.md[SG9S]: F:规定内部 crate 和应用层依赖、窗口根状态
 coding.md[SG6T]: F:制定 Rust 类型可见性、输入校验、错误分类、平台协作与中文注释规则 | R:code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:- | S:不完整手动排盘输入属于正常状态；外部数据校验失败保留当前会话
 domain.md[SB9T]: F:规定部分排盘输入、四化联动、日期取数、标注、图像输出和草稿协议 | R:code:src/session/mod.rs,code:crates/zhiji_core/src/lib.rs,code:crates/zhiji_calendar/README.md,code:docs/interface.md | A:手动输入与显示,日期取数规则,标注与图片,草稿格式 | S:日期确认只一次性应用排盘参数，原始出生日期、地点和中间结果不入草稿；历史模拟器样本用于手动排盘回归
 interface.md[SU8T]: F:规定桌面盘面几何、布局与交互、动效、窗口设置、文案与无障碍约束 | R:code:docs/domain.md,code:docs/testing.md,code:crates/zhiji_ui/README.md | A:布局与交互,视觉与平台验收 | S:同宫向心组合按星曜由左到右读，侧边离心按同一顺序由上到下排；减少动态效果时盘内立即更新，导出复制始终绘制终态；右键命中标注优先打开标注菜单，未定命宫禁用设为大命
-releasing.md[SV7T]: F:规定三端打包验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
+releasing.md[SV7T]: F:规定三端打包验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；AppImage 打包先按 Desktop 工作流校验 AppRun 并安装为 0755；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
 testing.md[SQ7S]: F:给出资源、Rust、官网、GPU 及原生检查入口与独立固定样例的使用方法 | R:code:tools/verify.ts,code:tests/fixtures/visual/README.md,code:tests/fixtures/simulator/README.md,code:.github/workflows/desktop.yml | A:检查入口,基准与样例 | S:固定参考图和样例只随经审阅的行为变更更新；平台实机范围与自动化结果分开记录
 user-guide.md[SU7T]: F:解释排盘、取数、紫占、文件、标注、图片和快捷键 | R:code:docs/domain.md,code:docs/interface.md,code:CONTRIBUTING.md | A:开始排盘,保存与打开草稿,快捷键 | S:应用编译内嵌本文件并从二级标题和按平台分列的快捷键表生成帮助
 

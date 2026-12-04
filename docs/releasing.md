@@ -21,6 +21,8 @@ codesign --verify --deep --strict 'target/release/知几.app'
 
 当前 macOS 配置使用临时签名；正式外部分发前须配置适当的签名和公证。Linux CI 基于 Ubuntu 24.04 打包，声明 glibc 最低版本 2.39；发布目标必须与这些依赖相符。
 
+Linux x86_64 使用 cargo-packager 0.11.8 打包 AppImage 前，需要以 `0755` 把通过 SHA-256 校验的 `AppRun-x86_64` 写入工具缓存。下载来源、摘要和命令见 [Desktop 工作流](../.github/workflows/desktop.yml)的 `Package Linux apps` 步骤。
+
 macOS 文档类型声明来自 [Info.plist](../assets/macos/Info.plist)，打包时合并到最终配置，资源约定见[说明](../assets/macos/README.md)。Windows 使用[自定义 NSIS 模板](../packaging/windows/README.md)注册 `OpenWithProgids`、专属 ProgID、文档图标及单选打开命令；卸载先核对打开命令是否仍属于当前安装位置。Linux DEB 使用 [desktop 模板](../packaging/linux/zhiji.desktop)及 [MIME 声明](../packaging/linux/zhiji.xml)，通过 `%F` 传入文件。Windows/Linux 使用进程锁和本机通道把后续打开交给已有实例；Linux 的启动失败系统提示由 DEB 依赖 `zenity` 提供。安装包不主动覆盖用户默认应用。
 
 分别验收三平台的安装、覆盖安装、卸载、文件管理器发现与双击。Linux 还需在安装和卸载后检查 `shared-mime-info`、`desktop-file-utils` 的数据库触发器是否更新系统缓存。已有实现和当时的验收缺口见[跨平台文件集成记录](../.scratch/file-integration/issues/03-windows-linux.md)。
