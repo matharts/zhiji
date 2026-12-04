@@ -223,6 +223,9 @@ impl AppState {
             PreferenceChange::ChartChineseVariant(value) => {
                 self.workspace.set_chart_chinese_variant(value);
             }
+            PreferenceChange::InwardLabelPosition(value) => {
+                self.workspace.set_inward_label_position(value);
+            }
             PreferenceChange::RestoreLayout(value) => self.workspace.set_restore_layout(value),
             PreferenceChange::RememberDisplay(value) => self.workspace.set_remember_display(value),
             PreferenceChange::ExportScale(value) => self.workspace.set_export_scale(value),

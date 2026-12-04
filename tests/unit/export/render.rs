@@ -15,6 +15,45 @@ fn night_export_uses_the_captured_chart_background() {
 
 #[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
+/// 验证线身样式冻结到复制与导出中，绘制差异仅落在内框范围。
+fn image_renders_the_captured_inward_label_position() {
+    use crate::chart::InwardLabelPosition;
+
+    let mut state = AppState::with_input(crate::scenes::sample_input(false));
+    state
+        .workspace
+        .set_inward_label_position(InwardLabelPosition::Inline);
+    let exported = state.workspace.capture_export_image();
+    let copied = state.workspace.capture_copy_image();
+    state
+        .workspace
+        .set_inward_label_position(InwardLabelPosition::BesideTip);
+    let beside = rasterize(state.workspace.capture_export_image(), 1).unwrap();
+    let inline = rasterize(exported, 1).unwrap();
+    let copy = rasterize(copied, 1).unwrap();
+    assert!(inline.rgba == copy.rgba);
+
+    let width = beside.width as usize;
+    let mut changed = false;
+    for (index, (a, b)) in beside
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(inline.rgba.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if a != b {
+            changed = true;
+            assert!((180..480).contains(&(index % width)));
+            assert!((180..480).contains(&(index / width)));
+        }
+    }
+    assert!(changed, "两种样式应绘制出不同的向心字母和箭线");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter for offscreen rendering"]
 /// 验证离屏输出使用命盘用字，而界面语言只负责字体区域字形。
 fn export_uses_chart_variant_independently_of_interface() {
     let mut traditional_chart = AppState::with_input(crate::scenes::sample_input(false));

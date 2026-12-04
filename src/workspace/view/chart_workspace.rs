@@ -132,6 +132,7 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
             scale,
             workspace.night_mode(),
             !cx.is_reduced_motion(),
+            workspace.preferences().inward_label_position,
         )
     };
     board = board.child(

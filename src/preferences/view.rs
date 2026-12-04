@@ -10,6 +10,7 @@ use super::settings::{
     UiScale,
 };
 use super::{AboutHost, Category, ColorEditorHost, PreferencesHost};
+use crate::chart::InwardLabelPosition;
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, color};
 
@@ -189,7 +190,7 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
     )
 }
 
-/// 组合外观、动效、字号和盘面配色设置。
+/// 组合外观、动效、字号、向心标记和盘面配色设置。
 fn appearance_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
     let preferences = state.preferences();
     col()
@@ -255,6 +256,19 @@ fn appearance_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             preferences.workspace.chart_chinese_variant.index(),
             |state: &mut S, value| {
                 state.change_preference(PreferenceChange::ChartChineseVariant(value))
+            },
+        ))
+        .child(option_row(
+            "向心标记位置",
+            "setting-inward-label-position",
+            &[
+                ("beside-tip", "箭尖旁", InwardLabelPosition::BesideTip),
+                ("inline", "线身内", InwardLabelPosition::Inline),
+            ],
+            preferences.workspace.inward_label_position,
+            usize::from(preferences.workspace.inward_label_position == InwardLabelPosition::Inline),
+            |state: &mut S, value| {
+                state.change_preference(PreferenceChange::InwardLabelPosition(value))
             },
         ))
         .child(

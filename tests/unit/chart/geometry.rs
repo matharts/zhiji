@@ -61,8 +61,7 @@ fn inward_centerlines_connect_palace_edge_midpoints_and_inner_corners() {
         [255.0, 480.0],
     ];
     for index in 0..12 {
-        let [x, y, _, _] = palace_rect(index);
-        let points = inward(index).0.map(|point| add([x, y], point));
+        let points = inward(index);
         let tail = inward_tail(&points).unwrap();
         let opposite = anchors[(index + 6) % 12];
         assert!(
@@ -86,12 +85,8 @@ fn inward_centerlines_connect_palace_edge_midpoints_and_inner_corners() {
 /// 验证对宫向心箭头共享同一中轴线。
 fn opposite_inward_arrows_share_the_same_centerline() {
     for index in 0..6 {
-        let line = |i| {
-            let [x, y, _, _] = palace_rect(i);
-            inward(i).0.map(|point| add([x, y], point))
-        };
-        let [a, b] = line(index);
-        let [c, d] = line(index + 6);
+        let [a, b] = inward(index);
+        let [c, d] = inward(index + 6);
         let direction = [b[0] - a[0], b[1] - a[1]];
         let distance = |p: [f32; 2]| {
             (direction[0] * (p[1] - a[1]) - direction[1] * (p[0] - a[0])).abs()
@@ -116,9 +111,7 @@ fn inward_tips_meet_the_target_border_for_every_palace() {
     let high = CENTER_MAX - GRID_WIDTH / 2.0;
     let radius = ARROW_WIDTH / 2.0;
     for index in 0..12 {
-        let [x, y, _, _] = palace_rect(index);
-        let (points, _) = inward(index);
-        let points = points.map(|point| add([x, y], point));
+        let points = inward(index);
         let head = arrowhead(&points, ArrowKind::Inward).unwrap();
         let [tx, ty] = head.tip;
         assert!(tx - radius >= low - 0.001 && tx + radius <= high + 0.001);
@@ -146,9 +139,7 @@ fn inward_tails_overlap_the_opposite_border_for_every_palace() {
     let low = CENTER_MIN - GRID_WIDTH / 2.0;
     let high = CENTER_MAX + GRID_WIDTH / 2.0;
     for index in 0..12 {
-        let [x, y, _, _] = palace_rect(index);
-        let (points, _) = inward(index);
-        let [start, end] = points.map(|point| add([x, y], point));
+        let [start, end] = inward(index);
         let tail = inward_tail(&[start, end]).unwrap();
         let dx = end[0] - start[0];
         let dy = end[1] - start[1];
@@ -174,9 +165,7 @@ fn inward_tail_covers_the_full_border_without_crossing_it() {
     let low = CENTER_MIN - GRID_WIDTH / 2.0;
     let high = CENTER_MAX + GRID_WIDTH / 2.0;
     for index in 0..12 {
-        let [x, y, _, _] = palace_rect(index);
-        let (points, _) = inward(index);
-        let [start, end] = points.map(|point| add([x, y], point));
+        let [start, end] = inward(index);
         let tail = inward_tail(&[start, end]).unwrap();
         let cover = inward_tail_cover(&[start, end]).unwrap();
         assert!(cover.len() >= 3, "palace {index}: {cover:?}");

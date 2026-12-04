@@ -14,6 +14,7 @@ fn decade_labels_match_static_output_at_desktop_scales() {
             cx.env().scale,
             false,
             state.1,
+            InwardLabelPosition::default(),
         )
     }
     for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
@@ -416,8 +417,18 @@ fn ding_chou_inward_label_matches_the_birth_marks() {
     let display = Display::default();
     let palette = Palette::default();
     for animated in [false, true] {
-        let drawing =
-            chart_drawing_with_motion(&chart, None, &display, &palette, 2.0, false, animated);
+        let drawing = chart_drawing_with_motion(
+            ChartView {
+                chart: &chart,
+                display: &display,
+                palette: &palette,
+                flying: None,
+            },
+            2.0,
+            false,
+            animated,
+            InwardLabelPosition::default(),
+        );
         let label = |key: &str| {
             drawing
                 .labels

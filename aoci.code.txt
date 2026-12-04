@@ -270,7 +270,7 @@ README.md[SG4T]: F:按用户操作、开发维护与专项参考导航到唯一�
 architecture.md[SG9S]: F:规定内部 crate 和应用层依赖、窗口根状态、领域会话、工作区事务与后台任务的分工 | R:code:docs/domain.md,code:src/session/mod.rs,code:src/workspace/mod.rs,code:src/app/state.rs,code:crates/zhiji_calendar/README.md | A:工作区与依赖方向,状态与事务,后台任务与关闭 | S:日期输入确认前独立于 Session；导出与草稿捕获独立快照；所有文件校验在安装内容前完成，恢复后的实际内容建立基线；平台关闭语义不同
 coding.md[SG6T]: F:制定 Rust 类型可见性、输入校验、错误分类、平台协作与中文注释规则 | R:code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:- | S:不完整手动排盘输入属于正常状态；外部数据校验失败保留当前会话
 domain.md[SB9T]: F:规定部分排盘输入、四化联动、日期取数、标注、图像输出和草稿协议 | R:code:src/session/mod.rs,code:crates/zhiji_core/src/lib.rs,code:crates/zhiji_calendar/README.md,code:docs/interface.md | A:手动输入与显示,日期取数规则,标注与图片,草稿格式 | S:日期确认只一次性应用排盘参数，原始出生日期、地点和中间结果不入草稿；历史模拟器样本用于手动排盘回归
-interface.md[SU8T]: F:规定桌面盘面几何、布局与交互、动效、窗口设置、文案与无障碍约束 | R:code:docs/domain.md,code:docs/testing.md,code:crates/zhiji_ui/README.md | A:布局与交互,视觉与平台验收 | S:同宫向心组合按星曜由左到右读，侧边离心按同一顺序由上到下排；减少动态效果时盘内立即更新，导出复制始终绘制终态；右键命中标注优先打开标注菜单，未定命宫禁用设为大命
+interface.md[SU8T]: F:规定桌面命盘布局、动效、外观、窗口与无障碍行为 | R:code:docs/domain.md,code:docs/testing.md,code:crates/zhiji_ui/README.md | A:布局与交互,视觉与平台验收 | S:向心标记默认在箭尖旁，侧标朝落点所在边中间放置，四角朝盘心的竖向侧，也可切换为线身内。按完整字母组预留位置，复制和导出使用发起时偏好。侧边离心按星曜从左到右对应从上到下。减少动效时立即更新，图片绘制终态。右键命中标注优先打开标注菜单，未定命宫禁用设为大命
 releasing.md[SV7T]: F:规定三端打包验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；AppImage 打包先按 Desktop 工作流校验 AppRun 并安装为 0755；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
 testing.md[SQ7S]: F:给出资源、Rust、官网、GPU 及原生检查入口与独立固定样例的使用方法 | R:code:tools/verify.ts,code:tests/fixtures/visual/README.md,code:tests/fixtures/simulator/README.md,code:.github/workflows/desktop.yml | A:检查入口,基准与样例 | S:固定参考图和样例只随经审阅的行为变更更新；平台实机范围与自动化结果分开记录
 user-guide.md[SU7T]: F:解释排盘、取数、紫占、文件、标注、图片和快捷键 | R:code:docs/domain.md,code:docs/interface.md,code:CONTRIBUTING.md | A:开始排盘,保存与打开草稿,快捷键 | S:应用编译内嵌本文件并从二级标题和按平台分列的快捷键表生成帮助
@@ -328,7 +328,7 @@ links.rs[IO4T]: F:生成反馈和复制共用的应用版本与运行环境，�
 menu.rs[AU6M]: F:注册 macOS 原生菜单并同步文件、工作区、设置和帮助动作 | R:code:src/app/keyboard.rs,code:src/app/files.rs,code:src/app/help.rs | A:install,MenuState,sync_menu | S:除退出外快捷键先经应用路由；其他平台保持原应用配置
 mod.rs[AG6T]: F:声明桌面应用根状态、视图、生命周期及文件和独立能力的绑定模块 | R:code:src/app/state.rs,code:src/app/view/mod.rs,code:src/app/lifecycle.rs | A:AppState,setup | S:业务模块通过宿主接口由应用层组合
 preferences.rs[AR6S]: F:呈现设置读取故障或关闭失败，并绑定重试和恢复选择 | R:code:src/app/lifecycle.rs,code:src/preferences/settings.rs,code:src/app/state.rs | A:Recovery,dialog,retry_preferences,dismiss_preferences_prompt | S:关闭提示不隐式覆盖设置；恢复与普通重新读取分开
-state.rs[AG9L]: F:组合 Rune 窗口根状态、工作区、文档、后台任务、设置保存和更新协调 | R:code:src/workspace/mod.rs,code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/view/mod.rs,code:docs/architecture.md | A:AppState,setup,AppState::with_handle,request_export,request_copy_image,persist_preferences | S:文档身份和保存基线独立于图片任务，导出复制先冻结快照；配置故障时保护原文件并暂停自动更新
+state.rs[AG9L]: F:组合窗口根状态并协调工作区、文档、后台任务、设置和更新 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs,code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/view/mod.rs,code:docs/architecture.md | A:AppState,setup,AppState::with_handle,request_export,request_copy_image,persist_preferences | S:加载、恢复默认和设置动作走同一应用入口。文档身份与保存基线独立于图片任务，导出复制先冻结快照；配置故障时保护原文件并暂停自动更新
 text_copy.rs[AU4T]: F:在关于页最近一次文本复制入口旁显示短暂结果反馈 | R:code:src/app/links.rs,code:src/app/state.rs | A:TextCopyTarget,TextCopyFeedback | S:剪贴板接口不回传系统写入结果
 updates.rs[AV6T]: F:把更新检查、重启选择和安装交互遮罩接入应用 | R:code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/state.rs | A:check_updates,advance_update,overlay | S:后台检查不弹对话框，安装期间覆盖交互
 
@@ -359,11 +359,12 @@ transformation.rs[CB5T]: F:统一四化标签及禄权科忌的稳定数组索�
 
 ===/<repository>/src/chart/===
 coordinates.rs[CU6T]: F:定义命盘、标注和图片共用的 660 点未缩放坐标边长 | R:code:src/chart/geometry.rs,code:src/annotation/geometry.rs | A:SIZE | S:二维基准坐标与窗口缩放分离
-geometry.rs[KU7M]: F:定义参考盘面宫位、框线、基础尺寸与可用区域适配 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect | S:布局缩放不能改变标注和命中共享的盘面坐标
+geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位与向心离心箭头几何 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead | S:向心中轴直接用基准盘面坐标，实际箭尖按内框和线宽计算。缩放不能改变标注与命中共享的基准坐标
 grid.rs[CU5S]: F:枚举十二宫主边界和宫内细分线，生成绘制与定位用线段 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main | S:共边只绘一次，避免交点叠色
-mod.rs[EU8L]: F:把领域命盘和显示配置组合成 Rune 画板、宫格、文字和四化箭头 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/session/mod.rs,code:src/export/render.rs | A:render,render_with_motion,Layout,palace_rect,SIZE | S:屏幕过渡和静态输出共享几何，离屏输出画终态
+inward.rs[KU7M]: F:根据向心箭尖安放横排自化字母，计算嵌入缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，先给含筛掉项的完整组合占位，再绘制可见内容。侧标朝落点所在边中间，四角朝盘心的竖向侧，等距换边后才后退。双向共线只画一根箭身，两端按各自可见字宽留缺口
+mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态；嵌入字母通过分段箭身留缺口，避免盖住其他路径
 motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs,code:docs/interface.md | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
-palace.rs[CU6M]: F:绘制单宫背景和细格线，按显示选项绘制宫干支、宫职年龄、来因印、星曜和四化箭头 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右向左放置，向心组合先反转星列；侧边离心占位按星曜从左到右，隐藏的离心仍占位，隐藏生年标记仍保留对应的避让。来因印向宫内偏移，大限宫名的低 DPI 基线补偿仅用于 Windows
+palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印向宫内偏移，大限宫名低 DPI 基线补偿只用于 Windows
 
 ===/<repository>/src/draft/===
 confirm.rs[EU5T]: F:按草稿冲突类型呈现覆盖、替换后果及可用操作 | R:code:src/app/files.rs,code:src/draft/document.rs | A:render | S:外部修改冲突提供另存为动作
@@ -379,7 +380,7 @@ copy.rs[IU6S]: F:后台把冻结命盘渲染编码为 PNG，窗口线程请求�
 diagnostics.rs[IO4T]: F:后台报告导出失败阶段，区分默认摘要和显式详细日志 | R:code:src/export/mod.rs,code:src/diagnostics.rs | A:- | S:默认日志排除底层错误文本，日志失败不改变任务状态
 file.rs[PD6S]: F:在目标目录编码 PNG 临时文件，按权限新建或覆盖目标 | R:code:src/export/mod.rs,code:src/export/render.rs | A:Pending,Outcome,encode_png,write_new | S:丢弃待提交对象清理临时文件；原子取得提交资格后不再接受取消
 mod.rs[AW8L]: F:管理图片导出请求、系统文件选择、后台完成和覆盖冲突状态 | R:code:src/export/confirm.rs,code:src/export/file.rs,code:src/export/render.rs,code:src/app/state.rs | A:RequestId,Status,ExportError | S:按请求 ID 丢弃迟到的交互；关闭时只取消仍可取消的阶段，已开始的提交需安全收尾
-render.rs[IU7S]: F:把冻结快照组合为离屏 Rune 视图，渲染并导出 PNG | R:code:src/chart/mod.rs,code:src/annotation/render.rs,code:src/workspace/mod.rs,code:src/fonts.rs | A:Raster | S:只用冻结的主题、语言与数据，输出盘面终态，离屏排版后恢复前台语言
+render.rs[IU7S]: F:从冻结的工作区快照组合 Rune 离屏视图、渲染像素并写入图片 | R:code:src/chart/mod.rs,code:src/annotation/render.rs,code:src/workspace/snapshot.rs,code:src/fonts.rs | A:Raster,rasterize,save | S:主题、两套用字、向心标记位置和数据皆取自冻结快照；只在排版阶段持有语言作用域并绘制终态
 
 ===/<repository>/src/platform/===
 documents.rs[IU7S]: F:在 macOS 事件循环前接收 Finder 草稿请求并恢复原生窗口 | R:code:src/main.rs,code:src/app/files.rs,code:assets/macos/Info.plist | A:window_created,reveal | S:冷启动请求必须在事件循环前登记；回调只保留弱窗口引用
@@ -393,8 +394,8 @@ window_icon.rs[IU4T]: F:把可执行文件嵌入的大小图标应用于 Windows
 appearance.rs[PD4T]: F:读取迁移使用的旧版单值外观文件 | R:code:src/preferences/settings.rs | A:path,read | S:仅精确旧夜间标记解释为夜间
 mod.rs[CU6T]: F:定义设置分类及常规、关于和颜色编辑视图的三类宿主契约 | R:code:src/preferences/view.rs,code:src/app/state.rs | A:Category,AboutHost,PreferencesHost,ColorEditorHost | S:功能视图通过契约束缚读写范围
 persistence.rs[PD7S]: F:后台串行保存设置并合并为最新候写快照，支持明确恢复 | R:code:src/preferences/settings.rs,code:src/app/state.rs,code:src/task.rs | A:PreferenceWriter,request,recover,poll,is_busy | S:最多一个运行任务和一个最新快照；失败仅显式重试，不逐帧重发
-settings.rs[PD8M]: F:定义偏好协议及类型、默认值、受限读取和设置恢复 | R:code:src/preferences/persistence.rs,code:src/preferences/appearance.rs,code:src/app/state.rs,code:docs/architecture.md | A:ReadError,Preferences,AppearanceMode,ChineseVariant | S:上限 64 KiB；只有缺失才迁移旧外观，其他读错保护原始文件；旧统一用字向独立命盘用字迁移
-view.rs[EU6L]: F:呈现排盘信息旁的四类设置，通过只读投影和宿主操作修改 | R:code:src/preferences/mod.rs,code:src/preferences/settings.rs,code:src/preferences/color_editor/view.rs | A:render,close_button | S:减少动态效果控制切换动效，退出设置由宿主结束临时编辑
+settings.rs[PD8M]: F:定义扁平 JSON 偏好、默认值、有界读取及配置恢复 | R:code:src/preferences/persistence.rs,code:src/preferences/appearance.rs,code:src/app/state.rs,code:src/chart/mod.rs,code:docs/architecture.md | A:ReadError,Preferences,PreferenceValues,WorkspacePreferences,PreferenceChange | S:读取上限 64 KiB；只有缺失才迁移旧外观，其他错误保留原文件。旧统一用字迁移到独立命盘用字，缺失向心标记位置时默认箭尖旁
+view.rs[EU6L]: F:在工作区侧栏呈现四类设置，通过宿主操作更新偏好 | R:code:src/preferences/mod.rs,code:src/preferences/settings.rs,code:src/preferences/color_editor/view.rs,code:src/chart/mod.rs | A:render,close_button | S:向心标记位置归外观页并用分段控件绑定。减少动效控制切换动画，退出设置由宿主结束临时编辑
 
 ===/<repository>/src/preferences/color_editor/===
 mod.rs[AU6L]: F:管理飞宫配色临时编辑、通道字段提交及可取消拖动 | R:code:src/preferences/color_editor/picker.rs,code:src/preferences/color_editor/view.rs,code:src/color.rs | A:ColorField,ColorEdit,ColorEditor,Format | S:拖动可恢复初始快照，暂存字段与已生效色值分开
@@ -414,8 +415,8 @@ transport.rs[IV8M]: F:用有界 HTTPS 从国内镜像或 GitHub 查找、下载�
 actions.rs[AU7M]: F:协调工作区菜单、紫占、排盘选择、标注动作及布局交互 | R:code:src/workspace/mod.rs,code:src/session/mod.rs,code:src/annotation/toolbar.rs,code:src/workspace/input/divination.rs | A:WorkspaceMenu,cast_divination | S:排盘变更先收尾临时标注与颜色编辑；紫占沿用当前性别
 comments.rs[AD7M]: F:定义持久批注和主题、查看、暂存编辑及标注层切换 | R:code:src/annotation/mod.rs,code:src/draft/document.rs,code:src/workspace/mod.rs | A:Comment | S:位置使用未缩放命盘坐标；限制 256 个批注及标题、正文长度，切换前提交文字
 keyboard.rs[AU5S]: F:处理工作区内部的分层取消、标注快捷键与撤销和重做 | R:code:src/app/keyboard.rs,code:src/annotation/edit.rs,code:src/workspace/mod.rs | A:Workspace::on_key | S:-
-mod.rs[AG9L]: F:协调当前工作区的会话、标注、批注、日期输入、偏好和文件快照 | R:code:src/session/mod.rs,code:src/workspace/snapshot.rs,code:src/workspace/actions.rs,code:src/workspace/comments.rs,code:docs/architecture.md | A:Workspace,WorkspacePresentation,capture_draft,capture_export_image,capture_copy_image,restore | S:恢复只接受已校验数据并一次性安装工作区内容；草稿捕获含各组标注，图像快照仅含当前可见标注；结合不同入口结束暂存编辑
-snapshot.rs[CD7S]: F:定义草稿、图像独立快照和校验后的可安装工作区内容 | R:code:src/workspace/mod.rs,code:src/draft/document.rs,code:src/session/snapshot.rs,code:src/annotation/validation.rs | A:DraftSnapshot,ImageSnapshot,WorkspaceContent,ValidatedWorkspaceContent,RestoreError | S:保存任务与未保存基线共享只读快照，恢复要求 ValidatedMarks
+mod.rs[AG9L]: F:协调工作区会话、标注、批注、日期输入、偏好及草稿和图片快照 | R:code:src/session/mod.rs,code:src/workspace/snapshot.rs,code:src/workspace/actions.rs,code:src/workspace/comments.rs,code:docs/architecture.md | A:Workspace,WorkspacePresentation,capture_draft,capture_export_image,capture_copy_image,restore | S:恢复只接受校验通过的数据并一次安装；草稿含各组标注，图片仅含当前可见标注并冻结向心标记外观；图片和草稿入口结束暂存编辑的范围不同
+snapshot.rs[CD7M]: F:定义独立的草稿、图片快照及可安装的校验工作区内容 | R:code:src/workspace/mod.rs,code:src/draft/document.rs,code:src/session/snapshot.rs,code:src/annotation/validation.rs,code:src/chart/mod.rs | A:DraftSnapshot,ImageSnapshot,WorkspaceContent,ValidatedWorkspaceContent,RestoreError | S:保存任务与未保存基线共享只读草稿，恢复要求 ValidatedMarks。主题、两套用字和向心标记位置仅由图片快照冻结
 state.rs[CD5T]: F:单独表达可恢复的侧栏布局及当前视图交互状态 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs | A:WorkspaceLayout,WorkspaceUi | S:窗口坐标和尺寸归应用；临时交互不进草稿或配置
 
 ===/<repository>/src/workspace/input/===
@@ -439,7 +440,7 @@ tests.rs[TU5L]: F:用独立宿主的 Rune Runtime 验证日期取数、候选、
 
 ===/<repository>/src/workspace/view/===
 chart_controls.rs[EU6L]: F:呈现排盘参数、显示开关、自化与重置入口，通过工作区宿主提交动作 | R:code:src/workspace/view/mod.rs,code:src/session/mod.rs,code:src/session/display.rs | A:- | S:参数和可选性由会话决定，视图不自行排盘
-chart_workspace.rs[EU7M]: F:连接屏幕命盘、宫位操作、标注指针事件及文字编辑覆盖层 | R:code:src/chart/mod.rs,code:src/annotation/interaction.rs,code:src/workspace/view/mod.rs,code:docs/interface.md | A:- | S:把屏幕指针还原到基准盘面坐标；宫位设为大命受当前命宫限制
+chart_workspace.rs[EU7M]: F:把工作区偏好、命盘、宫位操作和标注编辑组合成屏幕视图 | R:code:src/chart/mod.rs,code:src/annotation/interaction.rs,code:src/workspace/view/mod.rs,code:docs/interface.md | A:render_interactive,chart_context | S:向心标记位置从当前工作区传给盘面渲染。屏幕指针换算到基准盘面坐标，设为大命受当前命宫限制
 comments.rs[EU6L]: F:显示批注索引、悬停预览及创建、编辑和删除对话框 | R:code:src/workspace/comments.rs,code:src/workspace/view/chart_workspace.rs,code:docs/interface.md | A:TOGGLE | S:窄侧边留白时索引移到盘面下方，不占用盘面布局
 mod.rs[CU6T]: F:定义可复用工作区视图及其通往工作区和日期提交的宿主协议 | R:code:src/workspace/mod.rs,code:src/workspace/input/mod.rs,code:src/app/view/mod.rs | A:WorkspaceHost,SIDEBAR_MOTION | S:同一宿主的可变与只读访问须指向同一工作区
 
@@ -516,7 +517,7 @@ main.rs[TB6M]: F:输出固定 tyme4rs 后端的往返日期、节气及全域边
 ===/<repository>/tools/checks/===
 arguments.ts[XQ4T]: F:解析统一检查模式、离线开关和指定应用包参数 | R:code:tools/verify.ts | A:MODES,USAGE,parseArguments,VerifyOptions | S:需正好一个模式；重复模式或未知参数直接失败
 context.ts[XQ5T]: F:共享运行环境、文件枚举、命令输出和精确测试计数工具 | R:code:tools/checks/gpu.ts,code:tools/checks/updates.ts | A:root,files,run,runIn,selected | S:测试先列举再执行，零项、数量不一致或忽略项均失败
-gpu.ts[TQ5T]: F:选择运行真实导出、复制和离屏视觉回归并核对执行计数 | R:code:tools/checks/context.ts,code:docs/testing.md | A:verifyGpu | S:独立导出样例逐项精确选择，忽略型 GPU 样例显式启用
+gpu.ts[TQ5T]: F:运行有图形适配器的导出、复制、向心标记与视觉回归测试并核对执行计数 | R:code:tools/checks/context.ts,code:docs/testing.md | A:verifyGpu | S:离屏输出样例按完整名字逐项选择，显式启用忽略型 GPU 测试
 native.ts[TQ5T]: F:定位 macOS 应用包可执行文件并编译运行原生辅助功能检查 | R:code:tests/macos_accessibility.swift,code:tests/macos_test_application.swift,code:tools/checks/context.ts | A:verifyNative | S:非 macOS 失败；可由调用者指定应用包
 resources.ts[TQ6T]: F:校验嵌入资源、SHA-256、工具链和生产 Rust 颜色规则 | R:code:assets/manifest.json,code:.gitattributes,code:tools/verify.ts | A:verifyResources | S:禁止引入 Python 运行环境；十六进制颜色定义按语义 token 归口
 rust.ts[TQ5T]: F:执行 Node 工具、Rust 格式、Clippy、场景和全工作区测试 | R:code:tools/checks/context.ts,code:tools/verify.ts | A:verifyRust | S:全套测试零项即失败

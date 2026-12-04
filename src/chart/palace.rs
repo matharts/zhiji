@@ -1,12 +1,12 @@
 //! 单宫背景、文字、星曜及四化标记的绘制。
 
-use zhiji_core::{Branch, Palace, Transformation};
+use zhiji_core::{Branch, Palace};
 use zhiji_ui::ColorToken;
 
 use super::motion::LabelMotion;
 use super::{
     BIRTH_WEIGHT, BLACK, DETAIL_INK, Drawing, FONT, PAPER, SELF_WEIGHT, TRANSFORM_INK, WHITE,
-    geometry, grid,
+    geometry, grid, inward,
 };
 use crate::color::Palette;
 use crate::session::{Display, Flying};
@@ -51,11 +51,20 @@ impl<'a> Painter<'a> {
         });
     }
 
-    /// 组合单宫星曜、大限流年和向心信息。
-    pub(super) fn contents(&mut self, index: usize, palace: &Palace, opposite_inward: bool) {
+    /// 组合单宫星曜、流年和预先安放的向心标记。
+    pub(super) fn contents(
+        &mut self,
+        index: usize,
+        palace: &Palace,
+        mark: Option<&inward::Mark>,
+        opposite: Option<&inward::Mark>,
+    ) {
         let bounds = geometry::palace_rect(index);
         self.stars(index, palace, [bounds[0], bounds[1]]);
-        self.period_and_inward(index, palace, [bounds[0], bounds[1]], opposite_inward);
+        self.period(palace, [bounds[0], bounds[1]]);
+        if let Some(mark) = mark {
+            mark.draw(self.out, index, opposite);
+        }
     }
 
     /// 按显示开关绘制宫干支、宫名、来因印及必要的内部细分线。
@@ -264,6 +273,7 @@ impl<'a> Painter<'a> {
                         &points,
                         ArrowKind::Outward,
                         None,
+                        [None, None],
                     );
                     out.label(
                         outward_transform.code(),
@@ -282,17 +292,9 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// 绘制流年信息及向心四化，并协调对宫是否同时显示向心箭头。
-    fn period_and_inward(
-        &mut self,
-        index: usize,
-        palace: &Palace,
-        origin: [f32; 2],
-        opposite_inward: bool,
-    ) {
-        let [x, y] = origin;
+    /// 绘制流年宫职或年龄，单独标记流命。
+    fn period(&mut self, palace: &Palace, [x, y]: [f32; 2]) {
         let Self { out, display, .. } = self;
-        use geometry::{ArrowKind, add, inward};
         let yearly = palace.yearly_name.map(crate::i18n::chart_t).or_else(|| {
             palace
                 .yearly_age
@@ -314,41 +316,6 @@ impl<'a> Painter<'a> {
             } else if let Some(age) = palace.yearly_age {
                 label.identify(format!("yearly-age-{age}"), LabelMotion::Travel);
             }
-        }
-        // 组合标签从左往右读取，与星曜下的生年标记对齐。
-        let inward_codes: String = palace
-            .stars
-            .iter()
-            .rev()
-            .filter_map(|star| {
-                star.inward.filter(|t| {
-                    display.self_direction.inward()
-                        && Display::includes(&display.self_transform, *t)
-                })
-            })
-            .map(Transformation::code)
-            .collect();
-        if !inward_codes.is_empty() {
-            let (points, label) = inward(index);
-            out.arrow(
-                format!("inward-{index}-{inward_codes}"),
-                &points.map(|point| add([x, y], point)),
-                ArrowKind::Inward,
-                opposite_inward.then_some(index < 6),
-            );
-            let position = add([x, y], label);
-            out.label(
-                &inward_codes,
-                [position[0], position[1] - 13.0],
-                14.0,
-                SELF_WEIGHT,
-                TRANSFORM_INK,
-                true,
-            )
-            .identify(
-                format!("inward-code-{index}-{inward_codes}"),
-                LabelMotion::Mark,
-            );
         }
     }
 }

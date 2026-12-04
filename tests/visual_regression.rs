@@ -568,7 +568,7 @@ fn reference_chart_preserves_border_widths_and_aligned_tails() {
         ("birth B", 1210, 738, 1255, 772, 60),
         ("birth C", 909, 1038, 956, 1070, 60),
         ("birth D", 610, 1038, 655, 1070, 60),
-        ("inward B", 400, 370, 435, 400, 40),
+        ("inward B", 367, 405, 394, 434, 40),
         ("outward C", 315, 0, 345, 30, 40),
         ("outward A", 570, 1290, 614, 1320, 40),
     ] {
