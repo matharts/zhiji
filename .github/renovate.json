@@ -11,13 +11,12 @@
   "prHourlyLimit": 2,
   "rebaseWhen": "conflicted",
   "rangeStrategy": "bump",
-  "ignorePaths": ["vendor/**"],
   "lockFileMaintenance": {
     "enabled": true
   },
   "packageRules": [
     {
-      "description": "Rune 与 vendor 补丁必须同步升级，交由人工处理。",
+      "description": "Rune 与配套 Git 补丁须固定在同一提交，交由人工同步升级。",
       "matchManagers": ["cargo"],
       "matchSourceUrls": ["https://github.com/anomalyco/rune"],
       "enabled": false

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-28T15:17:49Z",
-  "updated_at": "2026-12-04T23:01:26Z",
+  "updated_at": "2026-12-04T23:17:18Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -17,9 +17,9 @@
     },
     ".github/renovate.json": {
       "role": "index",
-      "sha256": "5c4055ef9e17072b5f5b63f681d2736357267685f458731d70bc17ea34e3f8fd",
-      "size": 2101,
-      "normalized_sha256": "5c4055ef9e17072b5f5b63f681d2736357267685f458731d70bc17ea34e3f8fd"
+      "sha256": "50e3b2d3df4c35f0f2abd35bf8189115d71f40bd32ef93e5c7f0f733b5f445d4",
+      "size": 2084,
+      "normalized_sha256": "50e3b2d3df4c35f0f2abd35bf8189115d71f40bd32ef93e5c7f0f733b5f445d4"
     },
     ".github/workflows/desktop.yml": {
       "role": "index",
@@ -677,15 +677,15 @@
     },
     "Cargo.lock": {
       "role": "observe",
-      "sha256": "cf9db8627ad72ee3c0c9626644207218b16ffbd7a5bd669164bc293a363b6de9",
-      "size": 147698,
-      "normalized_sha256": "cf9db8627ad72ee3c0c9626644207218b16ffbd7a5bd669164bc293a363b6de9"
+      "sha256": "d46e63b94f6a267b43b1bd6ecfebc88b3adc78bb191215e3020bc0d030c84103",
+      "size": 153101,
+      "normalized_sha256": "d46e63b94f6a267b43b1bd6ecfebc88b3adc78bb191215e3020bc0d030c84103"
     },
     "Cargo.toml": {
       "role": "index",
-      "sha256": "6bcd96c9446a173dc09a68557fde946ac8e487af5c6afe98b3e9f0db1cd74a19",
-      "size": 5868,
-      "normalized_sha256": "6bcd96c9446a173dc09a68557fde946ac8e487af5c6afe98b3e9f0db1cd74a19"
+      "sha256": "a0d4e481cfff50068d45ef4fce38cdf5694976822df9986cbb1cc02a17922ed8",
+      "size": 6207,
+      "normalized_sha256": "a0d4e481cfff50068d45ef4fce38cdf5694976822df9986cbb1cc02a17922ed8"
     },
     "LICENSE": {
       "role": "index",
@@ -701,9 +701,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "328d8c5b6f727dc904387485f673039e94ec7d07b120740dc8b95074227185e2",
-      "size": 109160,
-      "normalized_sha256": "328d8c5b6f727dc904387485f673039e94ec7d07b120740dc8b95074227185e2"
+      "sha256": "ddee802dd92189fac3fcd015b2a0dd4cd1b9c41f36c7a9b1c8276c78ec37f0d8",
+      "size": 111616,
+      "normalized_sha256": "ddee802dd92189fac3fcd015b2a0dd4cd1b9c41f36c7a9b1c8276c78ec37f0d8"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1062,9 +1062,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "bbc70a98ecce64f5b438406cf2c105d3690acd1b613d0e6206c7366195f825b4",
-      "size": 2265,
-      "normalized_sha256": "bbc70a98ecce64f5b438406cf2c105d3690acd1b613d0e6206c7366195f825b4"
+      "sha256": "c1481891a3318b09b3726dfa5eb9364395953599125f0d74e791af24ecba277f",
+      "size": 2298,
+      "normalized_sha256": "c1481891a3318b09b3726dfa5eb9364395953599125f0d74e791af24ecba277f"
     },
     "docs/agents/domain.md": {
       "role": "index",
@@ -1110,9 +1110,9 @@
     },
     "docs/releasing.md": {
       "role": "index",
-      "sha256": "61ccab20edebb77942eba1a03a6832c2ebac9283bf0e81f561d1a0e2fd3a37de",
-      "size": 11919,
-      "normalized_sha256": "61ccab20edebb77942eba1a03a6832c2ebac9283bf0e81f561d1a0e2fd3a37de"
+      "sha256": "1c462e210bfb941d7021ed246fff63d6b9e41e2fbb8c0ba8f9f6927c5b17e4a1",
+      "size": 11930,
+      "normalized_sha256": "1c462e210bfb941d7021ed246fff63d6b9e41e2fbb8c0ba8f9f6927c5b17e4a1"
     },
     "docs/research/axiomatic-design.md": {
       "role": "index",
@@ -1161,6 +1161,66 @@
       "sha256": "f7efec2c65aa1246a393b0744486e8a82acaac127b30824e09b23379d9aefce6",
       "size": 216,
       "normalized_sha256": "f7efec2c65aa1246a393b0744486e8a82acaac127b30824e09b23379d9aefce6"
+    },
+    "packaging/licenses/rune-patches/LICENSE-AccessKit-MIT": {
+      "role": "index",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+      "size": 1023,
+      "normalized_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "packaging/licenses/rune-patches/README.md": {
+      "role": "index",
+      "sha256": "97a475c6379729e7295c74ea4e8bcec651c9b1379d4c77957a88d91eb1936f34",
+      "size": 1268,
+      "normalized_sha256": "97a475c6379729e7295c74ea4e8bcec651c9b1379d4c77957a88d91eb1936f34"
+    },
+    "packaging/licenses/rune-patches/naga/LICENSE.APACHE": {
+      "role": "index",
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+      "size": 10173,
+      "normalized_sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    "packaging/licenses/rune-patches/naga/LICENSE.MIT": {
+      "role": "index",
+      "sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21",
+      "size": 1078,
+      "normalized_sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
+    },
+    "packaging/licenses/rune-patches/parley_engine/LICENSE-APACHE": {
+      "role": "index",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "size": 9723,
+      "normalized_sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    "packaging/licenses/rune-patches/parley_engine/LICENSE-MIT": {
+      "role": "index",
+      "sha256": "90add54c7f70850e6b573b0e74bf6f03bc0f19b3e8d6e1ddc4b5483d26d6133a",
+      "size": 1058,
+      "normalized_sha256": "90add54c7f70850e6b573b0e74bf6f03bc0f19b3e8d6e1ddc4b5483d26d6133a"
+    },
+    "packaging/licenses/rune-patches/sctk-adwaita/LICENSE": {
+      "role": "index",
+      "sha256": "65fc947f4bac882a2cd104ef73c246b1b037059df9f2b3a58b7f77f0b9e56071",
+      "size": 1079,
+      "normalized_sha256": "65fc947f4bac882a2cd104ef73c246b1b037059df9f2b3a58b7f77f0b9e56071"
+    },
+    "packaging/licenses/rune-patches/wgpu-hal/LICENSE.APACHE": {
+      "role": "index",
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+      "size": 10173,
+      "normalized_sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    "packaging/licenses/rune-patches/wgpu-hal/LICENSE.MIT": {
+      "role": "index",
+      "sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21",
+      "size": 1078,
+      "normalized_sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
+    },
+    "packaging/licenses/rune-patches/winit/LICENSE": {
+      "role": "index",
+      "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+      "size": 11323,
+      "normalized_sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
     },
     "packaging/linux/README.md": {
       "role": "index",
@@ -2262,9 +2322,9 @@
     },
     "tests/unit/workspace/view/interaction.rs": {
       "role": "observe",
-      "sha256": "dcff91b74a5b24054bc3e5b36669f237ecf27d9785c52774664fe5882d714810",
-      "size": 102770,
-      "normalized_sha256": "dcff91b74a5b24054bc3e5b36669f237ecf27d9785c52774664fe5882d714810"
+      "sha256": "a16a80fbd9a7f16b48c113dde06f8618a01d709cb3146389bdf7b2f3eaa27521",
+      "size": 102857,
+      "normalized_sha256": "a16a80fbd9a7f16b48c113dde06f8618a01d709cb3146389bdf7b2f3eaa27521"
     },
     "tests/unit/workspace/view/marking.rs": {
       "role": "observe",
