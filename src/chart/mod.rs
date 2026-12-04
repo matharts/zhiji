@@ -371,10 +371,11 @@ pub(crate) fn render_with_motion(
         );
     }
     if let Some(seal) = seal {
+        let (width, height) = crate::assets::SEAL_SIZE;
         for [x, y] in drawing.seals {
             content = content.child(
                 el().key(format!("seal-{x}-{y}"))
-                    .size(22.0, 38.0)
+                    .size(width, height)
                     .pixels(seal.pixels())
                     .absolute(x, y)
                     .transition(rune::Transition::scale(0.94).springs(motion::CHANGE)),

@@ -144,7 +144,8 @@ tokens! {
     ChartNeutralStar => ("#808080", "#b6b0bd"),
     ChartLiteraryStar => ("#806d9e", "#c2b2dc"),
     ChartOnStrong => ("#ffffff", "#ffffff"),
-    SealInk => ("#c3272b", "#d98b8a"),
+    SealInk => ("#fff4df", "#fff1da"),
+    SealSurface => ("#98382b", "#934333"),
 }
 
 impl ColorToken {
@@ -185,6 +186,7 @@ mod tests {
         assert_eq!(ColorToken::StatusSuccess.hex(true), "#8dcf77");
         assert_eq!(ColorToken::ChartInk.hex(true), "#e8e3ed");
         assert_eq!(ColorToken::ChartGrid.hex(true), "#aaa1ad");
-        assert_eq!(ColorToken::SealInk.hex(true), "#d98b8a");
+        assert_eq!(ColorToken::SealInk.hex(true), "#fff1da");
+        assert_eq!(ColorToken::SealSurface.hex(true), "#934333");
     }
 }
