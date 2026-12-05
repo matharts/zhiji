@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { parseArguments } from '../tools/checks/arguments.ts';
-import { selected } from '../tools/checks/context.ts';
+import { root, selected } from '../tools/checks/context.ts';
+
+test('检查入口在不运行任何检查的情况下列出可用模式', () => {
+  const help = execFileSync(process.execPath, ['tools/verify.ts', '--help'], { cwd: root, encoding: 'utf8' });
+  const commands = help.split('\n').flatMap(line => /^ {2}([a-z]+) +\S/u.exec(line)?.[1] ?? []);
+  assert.ok(commands.includes('rust') && commands.includes('website'));
+  for (const command of commands) assert.equal(parseArguments([command]).mode, command);
+});
 
 test('检查参数只接受一个模式及完整的可选值', () => {
   assert.deepEqual(parseArguments(['rust']), { mode: 'rust', offline: false });

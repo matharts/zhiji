@@ -28,6 +28,12 @@ jobs:
           install_args: "node pnpm"
       - name: Verify website
         run: mise exec -- node tools/verify.ts website
+      - name: Install Chromium for browser checks
+        working-directory: website
+        run: mise exec -- pnpm exec playwright install --with-deps chromium
+      - name: Verify download behavior in Chromium
+        working-directory: website
+        run: mise exec -- pnpm test:browser
       - name: Save verified website
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7

@@ -48,7 +48,7 @@ pub(crate) fn reveal() {
                 let raw_window_handle::RawWindowHandle::AppKit(raw) = handle.as_raw() else {
                     return false;
                 };
-                // 安全：Rune 限定该回调中的原生句柄有效；全部 AppKit 操作均在主线程，
+                // SAFETY: Rune 限定该回调中的原生句柄有效；全部 AppKit 操作均在主线程，
                 // NSView/NSWindow 指针仅在本回调内使用，关闭后仍由 Rune 决定是否重建。
                 unsafe {
                     let view = raw.ns_view.cast::<NSView>().as_ref();
@@ -78,6 +78,7 @@ pub(crate) fn reveal() {
 declare_class!(
     struct DocumentEvents;
 
+    // SAFETY: 类只在主线程构造，NSObject 是声明与注册使用的同一个超类。
     unsafe impl ClassType for DocumentEvents {
         type Super = NSObject;
         type Mutability = mutability::MainThreadOnly;
@@ -86,8 +87,10 @@ declare_class!(
     impl DeclaredClass for DocumentEvents {
         type Ivars = ();
     }
+    // SAFETY: NSObject 超类已经实现 NSObjectProtocol。
     unsafe impl NSObjectProtocol for DocumentEvents {}
 
+    // SAFETY: 两个方法的选择器与 AppKit 回调的参数和返回值一致。
     unsafe impl DocumentEvents {
         #[method(willFinishLaunching:)]
         fn will_finish_launching(&self, _notification: &NSNotification) {
@@ -120,7 +123,7 @@ pub(crate) fn install(
 ) -> Result<(), &'static str> {
     let mtm = MainThreadMarker::new().ok_or("文件打开处理必须在主线程安装")?;
     let _application = NSApplication::sharedApplication(mtm);
-    // 安全：目标存活至进程结束，选择器采用 AppKit 规定的两个描述符参数；
+    // SAFETY: 目标存活至进程结束，选择器采用 AppKit 规定的两个描述符参数；
     // 事件类及 ID 为 Apple Event 的固定四字符代码，仅在主线程注册。
     unsafe {
         let allocated = mtm.alloc::<DocumentEvents>().set_ivars(());
@@ -140,7 +143,7 @@ pub(crate) fn install(
 
 /// 将进程存活期内的目标注册为系统文档打开事件处理器。
 fn register(target: &DocumentEvents) {
-    // 安全：调用仅发生在主线程，目标由 TARGET 强引用到进程结束。
+    // SAFETY: 调用仅发生在主线程，目标由 TARGET 强引用到进程结束。
     unsafe {
         let manager = NSAppleEventManager::sharedAppleEventManager();
         let _: () = msg_send![&manager,
@@ -155,7 +158,7 @@ fn register(target: &DocumentEvents) {
 /// 仅接受单个本地文件 URL，将文件系统字节复制为拥有所有权的路径。
 fn paths_from_event(event: &NSAppleEventDescriptor) -> Result<Vec<PathBuf>, String> {
     let invalid = || "无法读取系统文件地址，请从“打开草稿”选择文件。".to_string();
-    // 安全：AppKit 提供有效描述符；返回的对象保持强引用。路径只在 NSURL
+    // SAFETY: AppKit 提供有效描述符；返回的对象保持强引用。路径只在 NSURL
     // 存活期间读取并复制为拥有所有权的 PathBuf，不对 URL 文本手工解码。
     unsafe {
         let list: Option<Retained<NSAppleEventDescriptor>> =

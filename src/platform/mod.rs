@@ -20,7 +20,7 @@ pub(crate) fn startup_failed(error: &std::io::Error) -> ! {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         let title: Vec<u16> = "知几\0".encode_utf16().collect();
         let text: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
-        // 同步调用期间两个以零结尾的缓冲区保持有效；错误框不借用应用窗口。
+        // SAFETY: 同步调用期间两个以零结尾的缓冲区保持有效；错误框不借用应用窗口。
         unsafe {
             MessageBoxW(
                 std::ptr::null_mut(),

@@ -1366,6 +1366,7 @@ fn new_draft_shortcut_waits_for_the_unsaved_decision() {
 }
 
 #[test]
+/// 冷启动已经收到草稿请求时直接恢复文档并跳过开场。
 fn startup_document_request_opens_without_running_the_launch_animation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("启动文档.ziwei");

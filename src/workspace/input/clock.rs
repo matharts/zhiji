@@ -53,7 +53,7 @@ pub(super) fn local_time() -> Option<(CivilDate, u8, u8)> {
 /// 通过 Windows 系统本地时间一次读取日期、小时和分钟。
 pub(super) fn local_time() -> Option<(CivilDate, u8, u8)> {
     let mut time = std::mem::MaybeUninit::zeroed();
-    // GetLocalTime 同步填充调用方拥有的 SYSTEMTIME，且没有失败返回值。
+    // SAFETY: GetLocalTime 同步填充调用方拥有的 SYSTEMTIME，且没有失败返回值。
     let time = unsafe {
         windows_sys::Win32::System::SystemInformation::GetLocalTime(time.as_mut_ptr());
         time.assume_init()
