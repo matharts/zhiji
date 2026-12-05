@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs, {
-  cpSync, existsSync, mkdirSync, mkdtempSync, type PathLike, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, type PathLike, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
@@ -10,6 +11,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import {
   MAJOR_CITIES_PATH, MANIFEST_PATH, WORLD_PATH, ZONES_PATH, type WorldCatalog, json, readJson, sha256, writeCatalog,
+  writeFilesAtomically,
 } from '../tools/birthplaces/catalog.ts';
 import { nameCoverage } from '../tools/birthplaces/report-name-coverage.ts';
 import { rebuild } from '../tools/birthplaces/rebuild-catalog.ts';
@@ -99,6 +101,82 @@ test('failed rebuild leaves every resource unchanged', () => {
     assert.throws(() => rebuild(directory, { quiet: true }), /failed|JSON|Unexpected/);
     assert.deepEqual(hashes(directory), before);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('catalog writes reject absolute and escaping paths without touching the destination', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-catalog-boundary-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const catalog = join(directory, 'catalog');
+  const outside = join(directory, 'outside.txt');
+  mkdirSync(catalog);
+  writeFileSync(outside, 'before');
+
+  assert.throws(
+    () => writeFilesAtomically(catalog, new Map([['../outside.txt', 'relative escape']])),
+    /Catalog path escapes root/,
+  );
+  assert.throws(
+    () => writeFilesAtomically(catalog, new Map([[outside, 'absolute escape']])),
+    /Catalog path must be relative/,
+  );
+  assert.throws(
+    () => writeFilesAtomically(catalog, new Map([['assets/../../outside.txt', 'nested escape']])),
+    /Catalog path escapes root/,
+  );
+  assert.equal(readFileSync(outside, 'utf8'), 'before');
+});
+
+test('catalog writes reject symbolic links below the root and keep outside files intact', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-catalog-symlink-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const catalog = join(directory, 'catalog');
+  const outside = join(directory, 'outside');
+  mkdirSync(catalog);
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'marker.txt'), 'before');
+  symlinkSync(outside, join(catalog, 'assets'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  assert.throws(
+    () => writeFilesAtomically(catalog, new Map([['assets/marker.txt', 'after']])),
+    /Catalog path contains a symbolic link/,
+  );
+  assert.equal(readFileSync(join(outside, 'marker.txt'), 'utf8'), 'before');
+  assert.deepEqual(readdirSync(outside), ['marker.txt']);
+});
+
+test('catalog writes reject a symbolic link at the target file', {
+  skip: process.platform === 'win32',
+}, t => {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-catalog-target-link-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const catalog = join(directory, 'catalog');
+  const target = join(catalog, 'assets/data/place.json');
+  const outside = join(directory, 'outside.json');
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(outside, 'before');
+  symlinkSync(outside, target, 'file');
+
+  assert.throws(
+    () => writeFilesAtomically(catalog, new Map([['assets/data/place.json', 'after']])),
+    /Catalog path contains a symbolic link/,
+  );
+  assert.equal(readFileSync(outside, 'utf8'), 'before');
+});
+
+test('catalog writes allow a symbolic-link root and safely create nested directories', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-catalog-root-link-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const catalog = join(directory, 'catalog');
+  const linkedRoot = join(directory, 'linked-catalog');
+  mkdirSync(catalog);
+  symlinkSync(catalog, linkedRoot, process.platform === 'win32' ? 'junction' : 'dir');
+
+  writeFilesAtomically(linkedRoot, new Map([
+    ['assets/data/places.json', 'first'],
+    ['assets/data/nested/places.json', 'second'],
+  ]));
+  assert.equal(readFileSync(join(catalog, 'assets/data/places.json'), 'utf8'), 'first');
+  assert.equal(readFileSync(join(catalog, 'assets/data/nested/places.json'), 'utf8'), 'second');
 });
 
 for (const rollbackFails of [false, true]) {
