@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
+import { MAJOR_CITIES_PATH, WORLD_PATH, type WorldCatalog, json, readJson, writeCatalog } from '../tools/birthplaces/catalog.ts';
 import { nameCoverage } from '../tools/birthplaces/report-name-coverage.ts';
 import { rebuild } from '../tools/birthplaces/rebuild-catalog.ts';
 import {
@@ -92,4 +94,60 @@ test('failed rebuild leaves every resource unchanged', () => {
     assert.throws(() => rebuild(directory, { quiet: true }), /failed|JSON|Unexpected/);
     assert.deepEqual(hashes(directory), before);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('repository resource validation uses its own place catalog and snapshots', t => {
+  const checkout = realpathSync(mkdtempSync(join(tmpdir(), 'zhiji-resource-root-')));
+  t.after(() => rmSync(checkout, { recursive: true, force: true }));
+  const inputs = [
+    'assets',
+    'crates/zhiji_ui/src/tokens.rs',
+    'tools/birthplaces',
+    'tools/checks',
+    'tools/cli.ts',
+    'tools/verify.ts',
+  ];
+  for (const path of inputs) {
+    const target = join(checkout, path);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(join(root, path), target, { recursive: true });
+  }
+  mkdirSync(join(checkout, 'src'));
+
+  const env = { ...process.env, ZHIJI_PLACES_ROOT: root };
+  const verify = () => spawnSync(process.execPath, ['tools/verify.ts', 'resources'], {
+    cwd: checkout, encoding: 'utf8', env,
+  });
+
+  const baseline = verify();
+  assert.ifError(baseline.error);
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.match(baseline.stdout, /distinct name assignments/);
+  assert.match(baseline.stdout, /selectable overseas cities/);
+
+  const snapshot = readJson<{ places: { id: string }[] }>(checkout, nameAuditSnapshots()[0]);
+  const catalog = readJson<WorldCatalog>(checkout, WORLD_PATH);
+  const assigned = catalog.places.find(place => place[0] === snapshot.places[0].id);
+  assert.ok(assigned);
+  const originalCatalog = readFileSync(join(checkout, WORLD_PATH), 'utf8');
+  assigned[1] += '测试';
+  writeCatalog(checkout, new Map([[WORLD_PATH, json(catalog)]]));
+
+  const changedName = verify();
+  assert.ifError(changedName.error);
+  assert.equal(changedName.status, 1, changedName.stdout);
+  assert.match(changedName.stderr, /Changed or duplicate name assignment/);
+
+  writeCatalog(checkout, new Map([[WORLD_PATH, originalCatalog], [MAJOR_CITIES_PATH, json({ ids: [] })]]));
+  const staleCities = verify();
+  assert.ifError(staleCities.error);
+  assert.equal(staleCities.status, 1, staleCities.stdout);
+  assert.match(staleCities.stderr, /Selectable overseas city list is stale/);
+
+  const standalone = spawnSync(process.execPath, ['tools/birthplaces/generate-major-cities.ts', '--check'], {
+    cwd: checkout, encoding: 'utf8', env,
+  });
+  assert.ifError(standalone.error);
+  assert.equal(standalone.status, 0, standalone.stderr);
+  assert.match(standalone.stdout, /selectable overseas cities/);
 });
