@@ -32,7 +32,7 @@ node tools/birthplaces/audit-candidates.ts
 node tools/birthplaces/audit-candidates.ts tools/birthplaces/sources/overseas-candidates-2026-11-11.json /tmp/overseas-candidate-audit.json
 ```
 
-第二条命令输出每条候选及国家、名称冲突；所有候选均标注行政层级和时区尚未核验。不要把结果替换到 `assets/data`：尚未补齐国家和地区入口、校验地名和层级、去重、匹配时区，也没有独立的自动生成验证。上述快照筛选 SQL、样本和限制见 [海外覆盖调研](../../../docs/research/overseas-place-coverage.md)。
+第二条命令输出每条候选及国家、名称冲突；所有候选均标注行政层级和时区尚未核验。不要把结果替换到 `assets/data`：尚未补齐国家和地区入口、校验地名和层级、去重、匹配时区，也没有独立的自动生成验证。上述快照筛选 SQL、样本和限制见 [海外覆盖调研记录](../../../.scratch/research/overseas-place-coverage.md)。
 
 为辅助发现国家声明冲突，候选快照另记录 `geographicCountries`：使用 [Natural Earth 1:10m Admin 0 Map Units](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/) 5.1.1 面与候选坐标做点面相交，原始 ZIP SHA-256 为 `45bebe2aaf8bf42b9daf4428594925bcb11eabd32fe9dc6e0acf681438053eb5`。Natural Earth 数据为公有领域，其边界为制图概括且存在不同地区观点；点落不到面内或跨境不代表实际归属错误，亦不能用作单独的国家认定。审计工具只报告地理候选及冲突，不自动修正 Wikidata 的国家声明。
 
