@@ -26,14 +26,13 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           install_args: "node pnpm"
-      - name: Verify website
+      - name: Check website unit tests, types and build
         run: mise exec -- node tools/verify.ts website
-      - name: Install Chromium for browser checks
+      - name: Install Linux libraries for Chromium
         working-directory: website
-        run: mise exec -- pnpm exec playwright install --with-deps chromium
-      - name: Verify download behavior in Chromium
-        working-directory: website
-        run: mise exec -- pnpm test:browser
+        run: mise exec -- pnpm exec playwright install-deps chromium
+      - name: Check the built website in Chromium
+        run: mise exec -- node tools/verify.ts website-browser
       - name: Save verified website
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7

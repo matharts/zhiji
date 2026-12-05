@@ -41,27 +41,10 @@ jobs:
         run: mise exec -- pnpm --dir tools install --frozen-lockfile
       - name: Check TypeScript tooling
         run: mise exec -- node tools/verify.ts types
-      - name: Verify embedded resources
-        run: mise exec -- node tools/verify.ts resources
-      - name: Check font tooling
-        run: mise exec -- node --test tests/font_tools.test.ts
-      - name: Check updater release metadata
-        run: mise exec -- node --test tests/updates.test.ts
-      - name: Check architecture and verification guards
-        run: mise exec -- node --test tests/architecture.test.ts tests/verify.test.ts
-      - name: Check overseas data tooling
-        run: mise exec -- node --test tests/overseas_candidate_audit.test.ts tests/overseas_priority_migration.test.ts tests/china_divisions.test.ts tests/places_pipeline.test.ts tests/name_assignments.test.ts
       - name: Install Rust check components
         run: mise exec -- rustup component add rustfmt clippy
-      - name: Check formatting
-        if: runner.os == 'macOS' && matrix.os == 'macos-15'
-        run: mise exec -- cargo fmt --all -- --check
-      - name: Run Clippy
-        run: mise exec -- cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-      - name: Run tests
-        run: mise exec -- cargo test --locked --workspace --all-targets --all-features -- --test-threads=1
-      - name: Check release scene configuration
-        run: mise exec -- cargo test --locked -p zhiji --test scene_configuration
+      - name: Check resources, tooling tests, formatting, Clippy and Rust tests
+        run: mise exec -- node tools/verify.ts rust
       - name: Build release binary
         if: github.event_name != 'pull_request'
         run: mise exec -- cargo build --locked --release -p zhiji
