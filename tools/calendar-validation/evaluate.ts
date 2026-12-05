@@ -8,7 +8,7 @@ import { runCli } from '../cli.ts';
 
 const resultDir = join(output, 'results');
 const manifest = join(root, 'tools/calendar-validation/Cargo.toml');
-const binary = join(root, 'tools/calendar-validation/target/release', process.platform === 'win32' ? 'zhiji-calendar-validation.exe' : 'zhiji-calendar-validation');
+const target = 'zhiji-calendar-validation';
 
 interface CalendarOutput {
   date: number[];
@@ -76,8 +76,31 @@ export function compareCalendar(rows: DayRow[], actual: CalendarOutput[]): Calen
   return { differences, roundtripIssues };
 }
 
+/** 读取本次构建报告的可执行文件，遵循 Cargo 的实际目标目录与平台。 */
+export function buildValidationExecutable(manifestPath: string, cwd: string, env: NodeJS.ProcessEnv = process.env): string {
+  const messages = execFileSync('cargo', [
+    'build', '--locked', '--offline', '--release', '--manifest-path', manifestPath,
+    '--bin', target, '--message-format=json-render-diagnostics',
+  ], { cwd, env, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
+
+  const executables = messages.split(/\r?\n/u).flatMap(line => {
+    if (!line.startsWith('{')) return [];
+    const artifact = JSON.parse(line) as {
+      reason: string;
+      target?: { name: string };
+      executable?: string | null;
+    };
+    return artifact.reason === 'compiler-artifact' && artifact.target?.name === target && artifact.executable
+      ? [artifact.executable] : [];
+  });
+  if (executables.length !== 1) {
+    throw Error(`Expected one executable for ${target} from ${manifestPath}. Cargo reported ${executables.join(', ') || 'none'}.`);
+  }
+  return executables[0];
+}
+
 /** 用独立输入输出文件调用验证二进制，设置超时并读取结构化结果。 */
-function invoke<T>(mode: string, input?: unknown): T {
+function invoke<T>(binary: string, mode: string, input?: unknown): T {
   const inPath = join(resultDir, `${mode}-input.json`), outPath = join(resultDir, `${mode}-actual.json`);
   if (input) writeFileSync(inPath, JSON.stringify(input) ?? '');
   execFileSync(binary, [mode, input ? inPath : '-', outPath], { cwd: root, stdio: 'inherit', timeout: 600000 });
@@ -88,8 +111,8 @@ function invoke<T>(mode: string, input?: unknown): T {
 export function evaluate() {
   mkdirSync(resultDir, { recursive: true });
   const { data, summary: reference } = prepare();
-  execFileSync('cargo', ['build', '--locked', '--offline', '--release', '--manifest-path', manifest], { cwd: root, stdio: 'inherit' });
-  const actual = invoke<CalendarOutput[]>('calendar', data.days);
+  const binary = buildValidationExecutable(manifest, root);
+  const actual = invoke<CalendarOutput[]>(binary, 'calendar', data.days);
   const calendar = compareCalendar(data.days, actual);
   const altered = structuredClone(actual);
   altered[0].lunar[2] += 1;
@@ -98,7 +121,7 @@ export function evaluate() {
   console.log(`Calendar comparison: ${data.days.length} dates, ${calendar.differences.length} disagreements, ${calendar.roundtripIssues.length} round-trip issues`);
 
   const termKeys: [number, number][] = data.terms.map(([y, i]) => [y, i]);
-  const termActual = invoke<TermOutput[]>('terms', termKeys);
+  const termActual = invoke<TermOutput[]>(binary, 'terms', termKeys);
   assert.equal(termActual.length, termKeys.length);
   const termsByKey = new Map<string, TermOutput>(termActual.map(x => [`${x.year}/${x.index}`, x]));
   assert.equal(termsByKey.size, termKeys.length, 'duplicate term output');
@@ -126,7 +149,7 @@ export function evaluate() {
   console.log(`Solar terms: ${termKeys.length} date references, ${calendarTermDates.length} calendar-date and ${termDates.length} instant-projected-date disagreements; ${minutes.length} minute references, maximum ${Math.abs(minuteMax.difference_seconds)} seconds from printed minute`);
 
   console.log('Scanning every representable solar and lunar date in the numerical year range...');
-  const bounds = invoke<BoundaryReport>('boundaries');
+  const bounds = invoke<BoundaryReport>(binary, 'boundaries');
   assert.equal(bounds.solar_month_boundary_checks, 9999 * 12 * 2, 'incomplete solar boundary scan');
   assert(bounds.lunar_month_boundary_checks > 9999 * 12 * 2, 'incomplete lunar boundary scan');
   const gregorianDays = 9999 * 365 + Math.floor(9999 / 4) - Math.floor(9999 / 100) + Math.floor(9999 / 400);
