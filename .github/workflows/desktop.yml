@@ -65,17 +65,27 @@ jobs:
       - name: Build release binary
         if: github.event_name != 'pull_request'
         run: mise exec -- cargo build --locked --release -p zhiji
+      - name: Create package output directory
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          mkdir -p target
+          packages_dir="$(mktemp -d target/desktop-packages-XXXXXX)"
+          printf 'ZHIJI_PACKAGES_DIR=%s\n' "$packages_dir" >> "$GITHUB_ENV"
       - name: Package macOS app
         if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        shell: bash
         run: |
-          mise exec -- cargo packager --release --formats app
-          codesign --verify --deep --strict 'target/release/知几.app'
-          ditto -c -k --keepParent 'target/release/知几.app' target/release/zhiji-macos.zip
+          mise exec -- cargo packager --release --formats app --out-dir "$ZHIJI_PACKAGES_DIR"
+          codesign --verify --deep --strict "$ZHIJI_PACKAGES_DIR/知几.app"
+          ditto -c -k --keepParent "$ZHIJI_PACKAGES_DIR/知几.app" "$ZHIJI_PACKAGES_DIR/zhiji-macos.zip"
       - name: Package Windows installer
         if: github.event_name != 'pull_request' && runner.os == 'Windows'
-        run: mise exec -- cargo packager --release --formats nsis
+        shell: bash
+        run: mise exec -- cargo packager --release --formats nsis --out-dir "$ZHIJI_PACKAGES_DIR"
       - name: Package Linux apps
         if: github.event_name != 'pull_request' && runner.os == 'Linux'
+        shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
@@ -87,13 +97,14 @@ jobs:
           appimage_tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
           mkdir -p "$appimage_tools"
           install -m 0755 "$apprun" "$appimage_tools/AppRun-x86_64"
-          mise exec -- cargo packager --release --formats appimage,deb
+          mise exec -- cargo packager --release --formats appimage,deb --out-dir "$ZHIJI_PACKAGES_DIR"
       - name: Sign update package and manifest
         if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
+        shell: bash
         env:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
-        run: mise exec -- node tools/release/updates.ts prepare
+        run: mise exec -- node tools/release/updates.ts prepare "$ZHIJI_PACKAGES_DIR"
       - name: Verify signed artifacts with the updater client
         if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
         run: mise exec -- node tools/verify.ts updates
@@ -103,10 +114,10 @@ jobs:
         with:
           name: desktop-${{ matrix.os }}
           path: |
-            target/release/zhiji-macos.zip
-            target/release/*-setup.exe
-            target/release/*.deb
-            target/release/*.AppImage
+            ${{ env.ZHIJI_PACKAGES_DIR }}/zhiji-macos.zip
+            ${{ env.ZHIJI_PACKAGES_DIR }}/*-setup.exe
+            ${{ env.ZHIJI_PACKAGES_DIR }}/*.deb
+            ${{ env.ZHIJI_PACKAGES_DIR }}/*.AppImage
             target/updates/*
           if-no-files-found: error
 

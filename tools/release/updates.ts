@@ -1,8 +1,8 @@
 // 三端共用的 cargo-packager 签名、更新资产和发布元数据工具；不自动发布。
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { runCli } from '../cli.ts';
@@ -44,7 +44,7 @@ function run(command: string, args: string[], options: RunOptions = {}): string 
   if (result.status !== 0) throw Error(args.includes('signer')
     ? '签名工具执行失败，请检查密钥配置'
     : `${command} 执行失败：${result.stderr || '请检查工具输出'}`);
-  return result.stdout.trim();
+  return result.stdout;
 }
 
 /** 校验 Minisign 的内容签名及可信注释，确保 CI 私钥与应用公钥配套。 */
@@ -81,6 +81,16 @@ export function targetInfo(
   const format = formats[system];
   if (!format) throw Error('不支持的更新格式');
   return { target: `${system}-${arch}`, format };
+}
+
+/** 选择 cargo-packager 为该版本和目标生成的确切文件名。 */
+export function packagedFilename(version: string, target: string): string {
+  const [system, arch] = target.split('-');
+  if (system === 'macos') return '知几.app';
+  if (system === 'linux') return `zhiji_${version}_${arch}.AppImage`;
+  const windowsArches: Partial<Record<string, string>> = { x86_64: 'x64', i686: 'x86', aarch64: 'arm64' };
+  if (system === 'windows' && windowsArches[arch]) return `zhiji_${version}_${windowsArches[arch]}-setup.exe`;
+  throw Error(`不支持的打包目标：${target}`);
 }
 
 /** 发布版本、文件名及来源严格对应，不能生成跨项目或预发布更新。 */
@@ -155,31 +165,38 @@ function sign(path: string, key: string): string {
 }
 
 /** 构建产物转换为三端更新包，签名元数据将版本、架构和包签名绑定。 */
-function prepare(): void {
+function prepare(packageDirectory: string): void {
   const { target, format } = targetInfo();
   const version = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(root, 'Cargo.toml'), 'utf8'))?.[1];
   if (!version || !/^\d+\.\d+\.\d+$/.test(version)) throw Error('Cargo 版本不是正式三段版本');
   if (process.env.GITHUB_REF_NAME?.startsWith('v') && process.env.GITHUB_REF_NAME !== `v${version}`) throw Error('发布 tag 与应用版本不一致');
+  const source = resolve(packageDirectory, packagedFilename(version, target));
+  const sourceInfo = statSync(source, { throwIfNoEntry: false });
+  const isApp = format === 'app';
+  if (!(isApp ? sourceInfo?.isDirectory() : sourceInfo?.isFile())) {
+    throw Error(`找不到本次打包产物：${source}`);
+  }
+  if (isApp) {
+    const info = join(source, 'Contents/Info.plist');
+    const bundledVersion = run('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-expect', 'string', '-n', '-o', '-', info]);
+    if (bundledVersion !== version) {
+      throw Error(`macOS 安装包版本 ${JSON.stringify(bundledVersion)} 与发布版本 ${version} 不一致`);
+    }
+    run('/usr/bin/codesign', ['--verify', '--deep', '--strict', source]);
+  }
   const notesFile = join(root, 'packaging/updates/notes', `${version}.txt`);
   const notes = existsSync(notesFile) ? readFileSync(notesFile, 'utf8') : undefined;
   const output = join(root, 'target/updates');
-  const build = join(root, 'target/release');
   const key = readFileSync(publicKeyFile, 'utf8').trim();
-  mkdirSync(output, { recursive: true });
-  let filename: string;
-  if (format === 'app') {
-    const app = join(build, '知几.app');
-    run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
-    filename = `zhiji-${version}-${target}.app.tar.gz`;
-    run('/usr/bin/tar', ['--no-xattrs', '-czf', join(output, filename), '-C', build, '知几.app'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
-  } else {
-    const extension = format === 'nsis' ? '-setup.exe' : '.AppImage';
-    const candidates = readdirSync(build).filter(name => name.endsWith(extension));
-    if (candidates.length !== 1) throw Error(`预期一个 ${extension} 安装包，实际 ${candidates.length}`);
-    filename = `zhiji-${version}-${target}${format === 'nsis' ? '-setup.exe' : '.AppImage'}`;
-    copyFileSync(join(build, candidates[0]), join(output, filename));
-  }
+  const suffix = isApp ? '.app.tar.gz' : format === 'nsis' ? '-setup.exe' : '.AppImage';
+  const filename = `zhiji-${version}-${target}${suffix}`;
   const artifact = join(output, filename);
+  mkdirSync(output, { recursive: true });
+  if (isApp) {
+    run('/usr/bin/tar', ['--no-xattrs', '-czf', artifact, '-C', dirname(source), basename(source)], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  } else {
+    copyFileSync(source, artifact);
+  }
   const signature = sign(artifact, key);
   const bytes = readFileSync(artifact);
   const payload = JSON.stringify(manifest({ version, target, format, filename, signature, size: bytes.length, notes }));
@@ -199,8 +216,8 @@ function prepare(): void {
 runCli(() => {
   const command = process.argv[2];
   if (command === 'keygen') keygen();
-  else if (command === 'prepare') prepare();
+  else if (command === 'prepare' && process.argv[3]) prepare(process.argv[3]);
   else if (command === 'mirror-plan' && process.argv[3] && process.argv[4]) {
     console.log(JSON.stringify(mirrorPlan(process.argv[3], process.argv[4])));
-  } else throw Error('用法：node tools/release/updates.ts keygen | prepare | mirror-plan <tag> <目录>');
+  } else throw Error('用法：node tools/release/updates.ts keygen | prepare <打包目录> | mirror-plan <tag> <目录>');
 }, import.meta.url);
