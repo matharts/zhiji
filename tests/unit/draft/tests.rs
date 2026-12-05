@@ -1,6 +1,6 @@
 use super::document::VERSION;
 use super::*;
-use crate::annotation::{Ink, Marking, Tool, ValidationError};
+use crate::annotation::{Ink, Mark, MarkKind, Marking, Tool, ValidationError, Weight};
 use crate::color::Rgb;
 use crate::session::{Action, Session, Visibility};
 use crate::workspace::{ValidatedWorkspaceContent, Workspace};
@@ -425,11 +425,20 @@ fn saving_unreadable_annotations_fails_without_touching_the_target() {
     let directory = tempfile::tempdir().unwrap();
     let session = Session::with_input(Default::default());
     let mut marking = Marking::default();
-    marking.select(Tool::Text);
-    marking.gesture(Phase::Down, false, [200.0, 200.0]);
-    marking.gesture(Phase::Up, false, [200.0, 200.0]);
-    marking.text_edit().replace_text("中".repeat(33_334));
-    marking.commit_text();
+    // 绕过编辑入口验证写盘仍会拒绝无效标注。
+    marking.restore(
+        vec![Mark {
+            ink: Ink::Indigo,
+            weight: Weight::Medium,
+            stroke_width: 2.5,
+            kind: MarkKind::Text {
+                origin: [200.0, 200.0],
+                value: "中".repeat(33_334),
+                size: 18.0,
+            },
+        }],
+        true,
+    );
     let original = marking.marks().to_vec();
     assert_eq!(original.len(), 1);
 

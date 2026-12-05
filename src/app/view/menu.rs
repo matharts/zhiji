@@ -1,11 +1,11 @@
 //! 跨功能菜单和操作反馈组合。
 
-use rune::{Align, Color, El, Side, Spring, SpringPair, Transition, el};
+use rune::{Align, Color, El, Side, Spring, SpringPair, Transition, el, row};
 
 use crate::app::AppState;
 use crate::i18n::{LocalizedEl, t};
 use crate::workspace::input::divination::Divination;
-use zhiji_ui::{ColorToken, color, menu_item as entry, menu_panel as panel, regular_label};
+use zhiji_ui::{Button, ColorToken, color, menu_item as entry, menu_panel as panel, regular_label};
 
 /// 紫占菜单锚定标题栏入口，方向键切换选项，关闭后返回入口。
 pub(super) fn divination(state: &AppState) -> Option<El> {
@@ -140,38 +140,39 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
     )
 }
 
-/// 更多菜单关闭时显示复制或历史错误反馈。
+/// 更多菜单关闭时显示标注编辑、复制或历史反馈。
 pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
     if state.workspace.menu_open() {
         return None;
     }
-    let (success, message) = if state.tasks.copy_image.is_busy() {
+    let marking = state.workspace.marking();
+    let (success, message) = if let Some(error) = marking.edit_error() {
+        (false, error.edit_message())
+    } else if state.tasks.copy_image.is_busy() {
         (true, "正在复制图片")
     } else {
-        state.tasks.copy_image.feedback().or_else(|| {
-            state
-                .workspace
-                .marking()
-                .history_error()
-                .map(|error| (false, error))
-        })?
+        state
+            .tasks
+            .copy_image
+            .feedback()
+            .or_else(|| marking.history_error().map(|error| (false, error)))?
     };
-    Some(
-        el().key("marking-feedback")
-            .transition(
-                Transition::offset(0.0, 6.0)
-                    .combined(Transition::opacity())
-                    .springs(SpringPair::new(
-                        Spring::new(0.16, 0.0),
-                        Spring::new(0.14, 0.0),
-                    )),
-            )
-            .padding(8.0)
-            .radius(6.0)
-            .fill(zhiji_ui::color(zhiji_ui::ColorToken::Canvas))
-            .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-            .role(if success { "status" } else { "alert" })
-            .child(regular_label(
+    let feedback = el()
+        .key("marking-feedback")
+        .transition(
+            Transition::offset(0.0, 6.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(
+                    Spring::new(0.16, 0.0),
+                    Spring::new(0.14, 0.0),
+                )),
+        )
+        .padding(8.0)
+        .radius(6.0)
+        .fill(zhiji_ui::color(zhiji_ui::ColorToken::Canvas))
+        .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
+        .child(
+            regular_label(
                 crate::i18n::message(message),
                 13.0,
                 if success {
@@ -179,8 +180,43 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
                 } else {
                     zhiji_ui::ColorToken::StatusDanger
                 },
-            ))
-            .anchored("mark-more", Side::Top, Align::End, 8.0),
+            )
+            .role(if success { "status" } else { "alert" }),
+        )
+        .anchored("mark-more", Side::Top, Align::End, 8.0);
+    if !marking.has_rejected_draw() || marking.text().is_some() {
+        return Some(feedback);
+    }
+    let mut actions = row().gap(6.0).child(
+        Button::new("retry-annotation-draw", t("重试这笔"))
+            .on_press_tx(|state: &mut AppState, tx| {
+                state.workspace.retry_annotation_draw();
+                tx.instant();
+            })
+            .build(),
+    );
+    if marking.can_shorten_draw() && state.workspace.has_annotation_point_room() {
+        actions = actions.child(
+            Button::new("shorten-annotation-draw", t("保留前段"))
+                .on_press_tx(|state: &mut AppState, tx| {
+                    state.workspace.shorten_annotation_draw();
+                    tx.instant();
+                })
+                .build()
+                .local_help("按剩余笔画点数保留前段"),
+        );
+    }
+    Some(
+        feedback.child(
+            actions.child(
+                Button::new("discard-annotation-draw", t("放弃这笔"))
+                    .on_press_tx(|state: &mut AppState, tx| {
+                        state.workspace.discard_annotation_draw();
+                        tx.instant();
+                    })
+                    .build(),
+            ),
+        ),
     )
 }
 

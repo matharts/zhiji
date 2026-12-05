@@ -267,6 +267,7 @@ impl AppState {
                 let Some((intent, _)) = self.file_flow.pending.take() else {
                     return;
                 };
+                self.workspace.discard_pending_annotation_edits();
                 self.complete_file_intent(intent, tx);
             }
             UnsavedChoice::Save => {
@@ -308,7 +309,7 @@ impl AppState {
     }
 
     /// 撤回待执行文件意图，不中断已经发起的后台保存。
-    fn cancel_unsaved(&mut self) {
+    pub(super) fn cancel_unsaved(&mut self) {
         self.file_flow.pending = None;
     }
 

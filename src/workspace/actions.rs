@@ -71,9 +71,9 @@ impl Workspace {
     /// 将无障碍对象动作转为选择、右键菜单或文字编辑。
     pub(super) fn selection_action(&mut self, action: SelectionAction) -> bool {
         match action {
-            SelectionAction::Select(index) => self.marking_mut().select_index(index),
+            SelectionAction::Select(index) => self.marking_edit().select_index(index),
             SelectionAction::Context(index, point) => {
-                if self.marking_mut().select_index(index)
+                if self.marking_edit().select_index(index)
                     && let Some(mark) = self.marking().selected()
                 {
                     let bounds = crate::annotation::geometry::bounds(mark);
@@ -86,7 +86,7 @@ impl Workspace {
                 }
             }
             SelectionAction::Edit(index) => {
-                self.marking_mut().select_index(index) && self.marking_mut().edit_selected_text()
+                self.marking_edit().select_index(index) && self.marking_mut().edit_selected_text()
             }
         }
     }
@@ -133,9 +133,9 @@ impl Workspace {
                 self.marking_mut()
                     .set_ink(crate::annotation::Ink::Custom(r, g, b));
             }
-            ToolbarAction::Undo => self.marking_mut().undo(),
-            ToolbarAction::Redo => self.marking_mut().redo(),
-            ToolbarAction::Clear => self.marking_mut().clear(),
+            ToolbarAction::Undo => self.marking_edit().undo(),
+            ToolbarAction::Redo => self.marking_edit().redo(),
+            ToolbarAction::Clear => self.marking_edit().clear(),
             ToolbarAction::More => self.toggle_marking_menu(),
         }
     }
@@ -144,7 +144,7 @@ impl Workspace {
     pub(crate) fn marking_context_action(&mut self, action: ContextAction) {
         self.dismiss_menus();
         match action {
-            ContextAction::Duplicate => self.marking_mut().duplicate_selected(),
+            ContextAction::Duplicate => self.marking_edit().duplicate_selected(),
             ContextAction::Forward => self.marking_mut().move_layer(true),
             ContextAction::Backward => self.marking_mut().move_layer(false),
             ContextAction::Delete => self.marking_mut().delete_selected(),
@@ -234,7 +234,7 @@ impl Workspace {
     /// 关闭标注菜单后切换标注整体可见性。
     pub(crate) fn toggle_marking_visibility(&mut self) {
         self.dismiss_menus();
-        self.marking_mut().toggle_visibility();
+        self.marking_edit().toggle_visibility();
     }
 
     /// 收尾相关编辑后切换侧栏，并启用此次命盘尺寸过渡。
@@ -242,7 +242,7 @@ impl Workspace {
         if self.divination_menu().is_some() {
             self.dismiss_menus();
         }
-        self.marking_mut().commit_text();
+        self.commit_annotation_text();
         self.marking_mut().close_palette();
         if !self.layout.sidebar_collapsed {
             self.edit_colors().close_color();

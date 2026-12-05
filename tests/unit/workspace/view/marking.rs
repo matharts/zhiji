@@ -1,5 +1,5 @@
 use super::*;
-use crate::annotation::{Ink, MarkKind, Tool, Weight};
+use crate::annotation::{Ink, Mark, MarkKind, Tool, ValidationError, Weight};
 
 /// 创建可驱动标注交互的应用运行时。
 fn runtime() -> Runtime<AppState> {
@@ -131,6 +131,209 @@ pub(super) fn click_chart(runtime: &mut Runtime<AppState>, position: (f32, f32))
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
+}
+
+#[test]
+/// 超长的多字节粘贴保留在输入框，缩短到草稿上限仍可保存、重开和编辑。
+fn oversized_text_paste_can_be_shortened_saved_and_reopened() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("limit.ziwei");
+    let mut runtime = runtime();
+    runtime.poll = Some(AppState::poll);
+    let allowed = format!("{}a", "中".repeat(33_333));
+    let oversized = format!("{allowed}中");
+    tap(&mut runtime, "mark-tool-text");
+    click_chart(&mut runtime, (205.0, 205.0));
+    runtime.paste(oversized.clone());
+    let enter = KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    };
+    runtime.key(enter.clone());
+    runtime.frame(0.0);
+
+    let marking = runtime.state.workspace.marking();
+    assert!(marking.marks().is_empty());
+    assert_eq!(marking.edit_error(), Some(ValidationError::TextTooLong));
+    assert_eq!(marking.text().unwrap().1.text, oversized);
+    assert!(runtime.presented("marking-feedback").is_some());
+
+    runtime.update(AppState::request_save_draft);
+    assert!(runtime.file_dialog().is_none());
+    runtime.update(AppState::request_new_draft);
+    assert!(runtime.state.unsaved_prompt());
+    runtime.frame(0.0);
+    tap(&mut runtime, "document-save");
+    assert!(runtime.file_dialog().is_none());
+    assert!(runtime.presented("document-unsaved").is_none());
+    assert_eq!(
+        runtime.state.workspace.marking().text().unwrap().1.text,
+        oversized
+    );
+
+    runtime.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    runtime.paste(allowed.clone());
+    runtime.key(enter.clone());
+    runtime.frame(0.0);
+    assert!(runtime.state.workspace.marking().text().is_none());
+    assert!(runtime.state.workspace.marking().edit_error().is_none());
+    runtime.update(AppState::request_save_draft);
+    assert_eq!(runtime.file_dialog().unwrap().0, FileDialogKind::Save);
+    runtime.resolve_file_dialog(Some(path.clone())).unwrap();
+    super::draft::wait_draft(&mut runtime);
+    assert!(path.is_file());
+
+    runtime.update(AppState::request_new_draft);
+    assert!(runtime.state.workspace.marking().marks().is_empty());
+    runtime.update(AppState::request_open_draft);
+    runtime.resolve_file_dialog(Some(path)).unwrap();
+    super::draft::wait_draft(&mut runtime);
+    assert!(matches!(
+        &runtime.state.workspace.marking().marks()[0].kind,
+        MarkKind::Text { value, .. } if *value == allowed
+    ));
+
+    runtime.update(|state, tx| {
+        assert!(state.workspace.marking_mut_for_test().begin_edit_text(0));
+        tx.instant();
+    });
+    runtime.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    runtime.paste("继续编辑");
+    runtime.key(enter);
+    runtime.frame(0.0);
+    assert!(matches!(
+        &runtime.state.workspace.marking().marks()[0].kind,
+        MarkKind::Text { value, .. } if value == "继续编辑"
+    ));
+}
+
+#[test]
+/// 因整份草稿超出标注总数被拒的图形，可以腾出额度后原样提交。
+fn rejected_shape_can_be_retried_after_freeing_capacity_in_another_layer() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("limit.ziwei");
+    let mut state = AppState::with_input(sample_input(false));
+    let mark = Mark {
+        ink: Ink::Indigo,
+        weight: Weight::Medium,
+        stroke_width: 2.5,
+        kind: MarkKind::Rectangle([5.0, 5.0], [10.0, 10.0]),
+    };
+    state.workspace.marking.restore(vec![mark; 9_999], false);
+    state.workspace.comments.restore(
+        serde_json::from_value(serde_json::json!([
+            {"position": [20.0, 40.0], "title": "批注一", "body": ""},
+        ]))
+        .unwrap(),
+    );
+    assert!(state.workspace.select_comment(Some(0)));
+    let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+    tap(&mut runtime, "mark-tool-rectangle");
+    draw(&mut runtime, (200.0, 200.0), (300.0, 260.0));
+    draw(&mut runtime, (220.0, 300.0), (320.0, 360.0));
+    assert_eq!(runtime.state.workspace.marking().marks().len(), 1);
+    assert_eq!(
+        runtime.state.workspace.marking().edit_error(),
+        Some(ValidationError::TooManyMarks)
+    );
+    assert!(runtime.find("retry-annotation-draw").is_some());
+    runtime.update(AppState::request_save_draft);
+    runtime.resolve_file_dialog(Some(path.clone())).unwrap();
+    super::draft::wait_draft(&mut runtime);
+    assert!(path.is_file());
+    assert!(runtime.state.workspace.marking().has_rejected_draw());
+    assert!(runtime.state.document_modified());
+
+    runtime.update(|state, tx| {
+        assert!(state.workspace.marking.select_index(0));
+        assert!(state.workspace.marking.delete_selected());
+        tx.instant();
+    });
+    tap(&mut runtime, "retry-annotation-draw");
+    assert!(!runtime.state.workspace.marking().has_rejected_draw());
+    assert!(matches!(
+        runtime.state.workspace.marking().marks()[1].kind,
+        MarkKind::Rectangle([220.0, 300.0], [320.0, 360.0])
+    ));
+}
+
+#[test]
+/// 隐藏批注里的笔画仍需明确处理，保存回到该批注，明确放弃后退出。
+fn rejected_draw_in_hidden_comment_cannot_be_silently_discarded() {
+    let mut state = AppState::with_input(sample_input(false));
+    let mark = Mark {
+        ink: Ink::Indigo,
+        weight: Weight::Medium,
+        stroke_width: 2.5,
+        kind: MarkKind::Pen(vec![[10.0, 10.0]; 1_000_000]),
+    };
+    state.workspace.marking.restore(vec![mark], false);
+    state.workspace.comments.restore(
+        serde_json::from_value(serde_json::json!([
+            {"position": [20.0, 40.0], "title": "未提交的批注", "body": ""},
+        ]))
+        .unwrap(),
+    );
+    assert!(state.workspace.select_comment(Some(0)));
+    state.document.mark_clean(state.workspace.draft_snapshot());
+    let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+    tap(&mut runtime, "mark-tool-pen");
+    draw(&mut runtime, (200.0, 200.0), (300.0, 260.0));
+    assert!(runtime.find("retry-annotation-draw").is_some());
+    assert!(runtime.find("shorten-annotation-draw").is_none());
+
+    runtime.update(|state, tx| {
+        state.workspace.toggle_comments();
+        tx.instant();
+    });
+    assert!(!runtime.state.workspace.marking().has_rejected_draw());
+    assert!(runtime.state.document_modified());
+
+    runtime.update(AppState::request_new_draft);
+    assert!(runtime.state.unsaved_prompt());
+    runtime.frame(0.0);
+    tap(&mut runtime, "document-save");
+    assert!(runtime.file_dialog().is_none());
+    assert!(!runtime.state.unsaved_prompt());
+    assert!(runtime.state.workspace.marking().has_rejected_draw());
+    assert!(runtime.find("retry-annotation-draw").is_some());
+    assert!(runtime.find("discard-annotation-draw").is_some());
+
+    runtime.update(|state, tx| {
+        state.workspace.toggle_comments();
+        tx.instant();
+    });
+    runtime.update(AppState::request_quit);
+    assert!(runtime.state.unsaved_prompt());
+    assert!(runtime.shell_request.is_none());
+    runtime.frame(0.0);
+    tap(&mut runtime, "document-discard");
+    assert!(matches!(runtime.shell_request, Some(rune::Shell::Quit)));
+    assert!(
+        runtime
+            .state
+            .workspace
+            .comments
+            .rejected_draw_index()
+            .is_none()
+    );
+    assert!(!runtime.state.document_modified());
 }
 
 /// 定位缩放柄并按指定窗口位移拖动。

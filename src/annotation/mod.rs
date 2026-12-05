@@ -54,6 +54,9 @@ pub(crate) struct Marking {
     weight: Weight,
     palette_open: bool,
     marks: Vec<Mark>,
+    other_usage: MarkValidation,
+    edit_error: Option<ValidationError>,
+    rejected_draw: Option<(Mark, ValidationError)>,
     selected: Option<usize>,
     undo: history::History,
     redo: history::History,
@@ -86,6 +89,9 @@ impl Default for Marking {
             weight: Weight::Medium,
             palette_open: false,
             marks: Vec::new(),
+            other_usage: MarkValidation::default(),
+            edit_error: None,
+            rejected_draw: None,
             selected: None,
             undo: history::History::default(),
             redo: history::History::default(),
@@ -129,11 +135,14 @@ impl Marking {
     }
 
     /// 离开标注组前提交文字，撤销未完成的拖动并清除指针反馈。
-    pub(crate) fn finish_layer_edit(&mut self) {
-        self.commit_text();
+    pub(crate) fn finish_layer_edit(&mut self) -> bool {
+        if !self.commit_text() {
+            return false;
+        }
         self.cancel_interaction();
         self.close_palette();
         self.hover_cursor = None;
+        true
     }
     /// 借用全部已提交标注，包含当前隐藏的对象。
     pub(crate) fn marks(&self) -> &[Mark] {
@@ -149,7 +158,9 @@ impl Marking {
     }
     /// 提交文字并取消手势后切换可见性，清除选择但保留标注和历史。
     pub(crate) fn toggle_visibility(&mut self) {
-        self.commit_text();
+        if !self.commit_text() {
+            return;
+        }
         self.cancel_interaction();
         self.visible = !self.visible;
         self.selected = None;
@@ -170,6 +181,32 @@ impl Marking {
     /// 保存后台历史任务完成时使用的窗口唤醒器。
     pub(crate) fn set_waker(&mut self, waker: Waker) {
         self.waker = Some(waker);
+    }
+
+    /// 提交前由工作区同步其他标注层的当前用量。
+    pub(crate) fn set_other_usage(&mut self, usage: MarkValidation) {
+        self.other_usage = usage;
+    }
+
+    /// 统计当前文档已使用的标注额度。
+    fn total_usage(&self) -> MarkValidation {
+        self.other_usage.count_layer(&self.marks)
+    }
+
+    /// 后台历史返回时可能在其他组新增了标注，应用前重新计算额度。
+    pub(crate) fn history_pending(&self) -> bool {
+        self.history_request.is_some()
+    }
+
+    /// 提供提交失败反馈，保留尚待确认的笔画错误直到重试或放弃。
+    pub(crate) fn edit_error(&self) -> Option<ValidationError> {
+        self.edit_error
+            .or_else(|| self.rejected_draw.as_ref().map(|(_, error)| *error))
+    }
+
+    /// 返回是否保留了一笔尚未写入文档的绘制。
+    pub(crate) fn has_rejected_draw(&self) -> bool {
+        self.rejected_draw.is_some()
     }
 
     /// 轮询撤销和重做两条历史，不因其中一条变化而跳过另一条。
@@ -261,8 +298,10 @@ impl Marking {
 
     /// 提交文字、取消手势后切换工具，并按对象类型维护选择和配色面板。
     pub(crate) fn select(&mut self, tool: Tool) {
+        if !self.commit_text() {
+            return;
+        }
         self.custom_color.open = false;
-        self.commit_text();
         self.cancel_interaction();
         let matches_selection = self.selected().is_some_and(|mark| {
             matches!(
@@ -297,7 +336,9 @@ impl Marking {
 
     /// 选中有效对象并同步墨色和线宽；越界下标不建立选择。
     pub(crate) fn select_index(&mut self, index: usize) -> bool {
-        self.commit_text();
+        if !self.commit_text() {
+            return false;
+        }
         self.cancel_interaction();
         let Some(mark) = self.marks.get(index) else {
             return false;

@@ -221,7 +221,7 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                 })
                 .on_secondary_press_local(|state: &mut S, pointer, tx| {
                     let position = [pointer.x, pointer.y];
-                    if marking_mut(state).select_at(position) {
+                    if state.workspace_mut().marking_edit().select_at(position) {
                         state
                             .workspace_mut()
                             .open_marking_context_menu(pointer.window(), position);
@@ -231,7 +231,15 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                     }
                 })
                 .on_drag(|state: &mut S, drag, tx| {
-                    if let Some(position) = marking_mut(state).interact(
+                    let workspace = state.workspace_mut();
+                    let marking = match drag.phase {
+                        rune::Phase::Up => workspace.marking_edit(),
+                        rune::Phase::Down if workspace.marking().text().is_some() => {
+                            workspace.marking_edit()
+                        }
+                        _ => workspace.marking_mut(),
+                    };
+                    if let Some(position) = marking.interact(
                         drag.phase,
                         drag.cancelled(),
                         [drag.x, drag.y],
@@ -295,8 +303,11 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                 }
             })
             .on_submit(|state: &mut S, tx| {
-                marking_mut(state).commit_text();
-                tx.blur();
+                if state.workspace_mut().commit_annotation_text() {
+                    tx.blur();
+                } else {
+                    tx.focus("annotation-text", tx.focus_visible());
+                }
                 tx.instant();
             });
         // 保留 Rune 的光标和输入法几何，仅用白色遮罩实现光标脉冲；

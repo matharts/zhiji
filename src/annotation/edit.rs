@@ -3,7 +3,8 @@
 use super::change::{apply_path_delta, path_delta};
 use super::geometry::Handle;
 use super::{
-    HistoryDirection, Ink, Mark, MarkKind, Marking, Point, Undo, Weight, geometry, history::Pop,
+    HistoryDirection, Ink, Mark, MarkKind, Marking, Point, Undo, ValidationError, Weight, geometry,
+    history::Pop,
 };
 
 impl Marking {
@@ -11,6 +12,7 @@ impl Marking {
     pub(super) fn record(&mut self, entry: Undo) {
         self.history_request = None;
         self.history_error = None;
+        self.edit_error = None;
         self.undo.push(entry, self.waker.clone());
         self.redo.clear();
     }
@@ -138,23 +140,23 @@ impl Marking {
 
     /// 提交文字并取消手势后撤销一步，将反向操作放入重做栈。
     pub(crate) fn undo(&mut self) {
-        if self.history_request.is_some() {
+        if self.history_request.is_some() || !self.commit_text() {
             return;
         }
-        self.commit_text();
         self.cancel_interaction();
         self.history_error = None;
+        self.edit_error = None;
         self.apply_history(HistoryDirection::Undo);
     }
 
     /// 提交文字并取消手势后重做一步，将反向操作放回撤销栈。
     pub(crate) fn redo(&mut self) {
-        if self.history_request.is_some() {
+        if self.history_request.is_some() || !self.commit_text() {
             return;
         }
-        self.commit_text();
         self.cancel_interaction();
         self.history_error = None;
+        self.edit_error = None;
         self.apply_history(HistoryDirection::Redo);
     }
 
@@ -166,6 +168,15 @@ impl Marking {
         };
         match result {
             Ok(Pop::Ready(entry)) => {
+                if let Err(error) = self.check_history_usage(&entry) {
+                    // 其他批注层可能已经用完额度。保留原动作，释放额度后可重试。
+                    match direction {
+                        HistoryDirection::Undo => self.undo.push(entry, self.waker.clone()),
+                        HistoryDirection::Redo => self.redo.push(entry, self.waker.clone()),
+                    }
+                    self.edit_error = Some(error);
+                    return true;
+                }
                 if let Some(entry) = self.reverse(entry) {
                     match direction {
                         HistoryDirection::Undo => self.redo.push(entry, self.waker.clone()),
@@ -181,6 +192,15 @@ impl Marking {
             Err(error) => self.history_error = Some(format!("无法读取标注历史：{error}")),
         }
         true
+    }
+
+    /// 跨层编辑后，恢复已删除标注仍须满足当前文档的总额度。
+    fn check_history_usage(&self, entry: &Undo) -> Result<(), ValidationError> {
+        match entry {
+            Undo::Removed { mark, .. } => self.total_usage().check_addition(&mark.kind),
+            Undo::Cleared(marks) => self.other_usage.count_layer(marks).check_budget(),
+            _ => Ok(()),
+        }
     }
 
     /// 执行一条可逆记录并生成其逆操作；失效下标返回空值。
@@ -250,12 +270,16 @@ impl Marking {
 
     /// 复制选择并尝试错开位置，盘面边界阻止正向位移时改向左上。
     pub(crate) fn duplicate_selected(&mut self) -> bool {
-        let Some(mark) = self.selected().cloned() else {
+        let Some(mark) = self.selected() else {
             return false;
         };
-        let copy = geometry::translate(&mark, [12.0, 12.0]);
-        let copy = if copy == mark {
-            geometry::translate(&mark, [-12.0, -12.0])
+        if let Err(error) = self.total_usage().check_addition(&mark.kind) {
+            self.edit_error = Some(error);
+            return false;
+        }
+        let copy = geometry::translate(mark, [12.0, 12.0]);
+        let copy = if copy == *mark {
+            geometry::translate(mark, [-12.0, -12.0])
         } else {
             copy
         };
@@ -289,7 +313,9 @@ impl Marking {
 
     /// 结束文字和手势后清除标注，整组内容作为一步撤销保留。
     pub(crate) fn clear(&mut self) {
-        self.commit_text();
+        if !self.commit_text() {
+            return;
+        }
         self.cancel_interaction();
         if !self.marks.is_empty() {
             let marks = std::mem::take(&mut self.marks);

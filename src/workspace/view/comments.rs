@@ -116,8 +116,12 @@ pub(crate) fn rail<S: WorkspaceHost>(
                 .on_press_tx(move |state: &mut S, tx| {
                     let workspace = state.workspace_mut();
                     let next = (workspace.comments.selected != Some(index)).then_some(index);
-                    workspace.select_comment(next);
-                    tx.focus(row_key(index), tx.focus_visible());
+                    let focus = if workspace.select_comment(next) {
+                        row_key(index)
+                    } else {
+                        "annotation-text".to_owned()
+                    };
+                    tx.focus(focus, tx.focus_visible());
                     tx.instant();
                 })
                 .on_key(move |state: &mut S, event, tx| {
@@ -125,9 +129,12 @@ pub(crate) fn rail<S: WorkspaceHost>(
                         return false;
                     }
                     let workspace = state.workspace_mut();
-                    workspace.select_comment(Some(index));
-                    workspace.comments.preview = Some(Preview::Card(index));
-                    tx.focus(MORE, true);
+                    if workspace.select_comment(Some(index)) {
+                        workspace.comments.preview = Some(Preview::Card(index));
+                        tx.focus(MORE, true);
+                    } else {
+                        tx.focus("annotation-text", true);
+                    }
                     tx.instant();
                     true
                 })
@@ -284,10 +291,13 @@ pub(crate) fn actions_menu<S: WorkspaceHost>(workspace: &Workspace) -> Option<El
             .child(
                 menu_item(EDIT, t("编辑批注"), true, move |state: &mut S, tx| {
                     let workspace = state.workspace_mut();
-                    workspace.finish_transient_edits();
                     workspace.comments.preview = None;
-                    workspace.comments.edit(index, row_key(index));
-                    tx.focus(TITLE, tx.focus_visible());
+                    if workspace.finish_transient_edits() {
+                        workspace.comments.edit(index, row_key(index));
+                        tx.focus(TITLE, tx.focus_visible());
+                    } else {
+                        tx.focus("annotation-text", tx.focus_visible());
+                    }
                     tx.instant();
                 })
                 .role("menuitem"),
@@ -299,10 +309,13 @@ pub(crate) fn actions_menu<S: WorkspaceHost>(workspace: &Workspace) -> Option<El
                     true,
                     move |state: &mut S, tx| {
                         let workspace = state.workspace_mut();
-                        workspace.finish_transient_edits();
                         workspace.comments.preview = None;
-                        workspace.comments.deleting = Some(index);
-                        tx.focus("comment-delete-cancel", tx.focus_visible());
+                        if workspace.finish_transient_edits() {
+                            workspace.comments.deleting = Some(index);
+                            tx.focus("comment-delete-cancel", tx.focus_visible());
+                        } else {
+                            tx.focus("annotation-text", tx.focus_visible());
+                        }
                         tx.instant();
                     },
                 )
@@ -321,9 +334,12 @@ pub(super) fn start<S: WorkspaceHost>(
 ) {
     let workspace = state.workspace_mut();
     workspace.dismiss_menus();
-    workspace.finish_transient_edits();
-    workspace.comments.begin(position, return_focus);
-    tx.focus(TITLE, tx.focus_visible());
+    if workspace.finish_transient_edits() {
+        workspace.comments.begin(position, return_focus);
+        tx.focus(TITLE, tx.focus_visible());
+    } else {
+        tx.focus("annotation-text", tx.focus_visible());
+    }
     tx.instant();
 }
 
