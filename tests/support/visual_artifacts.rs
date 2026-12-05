@@ -67,6 +67,7 @@ pub(crate) fn assert_matches_fixture(
     }
 }
 
+/// 计算非空 RGBA 图片所需的字节数，拒绝溢出的尺寸。
 fn rgba_len(width: u32, height: u32) -> Option<usize> {
     let len = (width as usize)
         .checked_mul(height as usize)?
@@ -74,6 +75,7 @@ fn rgba_len(width: u32, height: u32) -> Option<usize> {
     (len > 0).then_some(len)
 }
 
+/// 用与导出测试相同的 RGBA 编码写入证据图。
 fn write_png(path: &Path, image: &Image) -> io::Result<()> {
     rune::render::write_png(path, image.width, image.height, &image.rgba)
 }
@@ -112,6 +114,7 @@ fn difference_image(expected: &Image, actual: &Image) -> Option<Image> {
     })
 }
 
+/// 按左上原点读取像素，尺寸范围外留空。
 fn pixel_at(image: &Image, x: u32, y: u32) -> Option<&[u8]> {
     if x >= image.width || y >= image.height {
         return None;
