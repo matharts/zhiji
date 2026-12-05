@@ -77,4 +77,4 @@ function main(): void {
     for(const name of targets) console.log(join(out,name));
   } finally {rmSync(temp,{recursive:true,force:true});}
 }
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

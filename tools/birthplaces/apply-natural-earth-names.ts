@@ -47,4 +47,4 @@ function main(): void {
   console.log(`Applied ${applied} Natural Earth Chinese names.`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

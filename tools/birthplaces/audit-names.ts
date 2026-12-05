@@ -68,4 +68,4 @@ function main(): void {
   console.log(`Validated ${count} distinct name assignments and source associations.`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

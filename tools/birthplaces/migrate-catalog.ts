@@ -96,4 +96,4 @@ function main(): void {
   console.log(`Migrated ${result.migrated} places and localized ${result.localized} region names.`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

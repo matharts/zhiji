@@ -64,4 +64,4 @@ function main(): void {
   console.log(`Selected ${result.ids.length} overseas cities across ${result.countries} countries/regions.`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

@@ -152,4 +152,4 @@ export function evaluate() {
   return summary;
 }
 
-runCli(() => { evaluate(); }, import.meta.url);
+runCli(() => { evaluate(); }, import.meta.main);

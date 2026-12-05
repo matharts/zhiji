@@ -49,4 +49,4 @@ function main(): void {
   appendFileSync(outputPath, `desktop=${desktop}\nwebsite=${website}\n`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

@@ -56,4 +56,4 @@ function main(): void {
   console.log(`Grouped ${count} territories by continent.`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);
