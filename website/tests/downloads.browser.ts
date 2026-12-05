@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
-import { publicBetaRelease } from '../src/scripts/release.ts';
+import { publicBetaRelease, releaseLabel } from '../src/scripts/release.ts';
 
 const dist = resolve(import.meta.dirname, '../dist');
 const assets = publicBetaRelease ? Object.values(publicBetaRelease.groups).flat() : [];
@@ -140,5 +140,71 @@ test('旧架构检测结果不能覆盖已到达的正式版直链', {
     } finally {
       pending.resolve();
     }
+  });
+});
+
+test('首页和下载页共同按目标提供正式版或测试版', { timeout: 25000 }, async () => {
+  const beta = publicBetaRelease;
+  assert.ok(beta);
+  const intel = beta.groups.macos.find(asset => asset.name.includes('x86_64'));
+  assert.ok(intel);
+  const betaVersion = releaseLabel(beta.version);
+  const stableVersion = '最新正式版 v99.0.0';
+  await withSite(true, async (page, origin) => {
+    await page.addInitScript(() => {
+      const device = new URLSearchParams(location.search).get('device');
+      const platform = device === 'windows' ? 'Windows' : device === 'linux' ? 'Linux' : 'macOS';
+      Object.defineProperty(navigator, 'userAgentData', {
+        value: {
+          platform,
+          mobile: false,
+          async getHighEntropyValues() {
+            return { architecture: device === 'apple' ? 'arm' : 'x86', bitness: '64' };
+          },
+        },
+      });
+    });
+    let stableAvailable = true;
+    await page.route(releaseApi, route => stableAvailable
+      ? route.fulfill({ json: { tag_name: 'v99.0.0', assets: [{ name: stableName, browser_download_url: stableUrl }] } })
+      : route.fulfill({ status: 503 }));
+
+    for (const [device, url] of [
+      ['apple', stableUrl],
+      ['intel', intel.url],
+      ['windows', beta.groups.windows[0].url],
+      ['linux', beta.groups.linux[0].url],
+    ]) {
+      const response = page.waitForResponse(releaseApi);
+      await page.goto(`${origin}/?device=${device}`);
+      await (await response).finished();
+      await page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await page.waitForSelector(`[data-recommended-download][href="${url}"]`);
+      assert.equal(await page.locator('[data-release-version]').textContent(), device === 'apple' ? stableVersion : betaVersion);
+      assert.equal(await page.locator('[data-macos-first-open]').isVisible(), device === 'intel');
+    }
+
+    await page.goto(origin + '/download/?device=apple#platform-macos');
+    await page.waitForSelector(`#download-macos a[href="${stableUrl}"]`);
+    assert.match(await page.locator(`#download-macos a[href="${stableUrl}"]`).innerText(), /最新正式版 v99\.0\.0/u);
+    assert.ok((await page.locator(`#download-macos a[href="${intel.url}"]`).innerText()).includes(betaVersion));
+    assert.equal(await page.locator('[data-macos-beta-note]').isVisible(), true);
+    for (const platform of ['windows', 'linux'] as const) {
+      await page.locator(`[data-select-platform="${platform}"]`).click();
+      const links = page.locator(`#download-${platform} [data-assets] a:visible`);
+      assert.deepEqual(await links.evaluateAll(anchors => anchors.map(anchor => anchor.getAttribute('href'))),
+        beta.groups[platform].map(asset => asset.url));
+      assert.ok((await links.allTextContents()).every(label => label.includes(betaVersion)));
+    }
+
+    stableAvailable = false;
+    const response = page.waitForResponse(releaseApi);
+    await page.goto(origin + '/download/?device=apple&release=unavailable#platform-macos');
+    assert.equal((await response).status(), 503);
+    const links = page.locator('#download-macos [data-assets] a:visible');
+    assert.deepEqual(await links.evaluateAll(anchors => anchors.map(anchor => anchor.getAttribute('href'))),
+      beta.groups.macos.map(asset => asset.url));
+    assert.equal(await page.locator('[data-release-status]').textContent(), betaVersion);
   });
 });

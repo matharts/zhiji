@@ -1,4 +1,4 @@
-import { loadDownloadRelease, publicBetaRelease, releaseLabel, type ReleaseResult } from "./release.ts";
+import { hasBetaFallback, loadDownloadRelease, publicBetaRelease, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
 import { updateReleaseLinks } from "./release-links.ts";
 import { desktopPlatform, downloadLabel, isPlatform, type Platform } from "./download-data.ts";
 
@@ -36,7 +36,7 @@ function selectPlatform(platform: Platform | undefined, animate: boolean): void 
     });
 }
 
-/** 初始化已预渲染的公测面板，或将当前面板切换到正式版。 */
+/** 初始化预渲染链接，或按各安装包的实际版本更新面板。 */
 function renderRelease(status: HTMLElement, release: ReleaseResult): void {
     updateReleaseLinks(release);
     if (release.state === "unpublished") {
@@ -56,32 +56,45 @@ function renderRelease(status: HTMLElement, release: ReleaseResult): void {
         if (!button.hidden && isPlatform(platform)) available.push(platform);
     });
     if (!available.length) {
-        status.textContent = `正式版 ${release.tag} 暂无可用安装包。`;
+        status.textContent = `正式版 ${release.version.tag} 暂无可用安装包。`;
         return;
     }
 
+    const mixedVersions = hasBetaFallback(release);
     containers.forEach(container => {
         const target = container.querySelector<HTMLElement>("[data-assets]");
         const platform = container.dataset.platform;
         // 测试版文件已随静态页面生成，保留原有链接和焦点。
-        if (release.channel === "beta" || !target || !isPlatform(platform) || !available.includes(platform)) return;
+        if (release.version.channel === "beta" || !target || !isPlatform(platform) || !available.includes(platform)) return;
         const list = document.createElement("ul");
         list.className = "download-list";
+        const focused = document.activeElement;
         release.groups[platform].forEach(asset => {
             const item = document.createElement("li");
             const link = document.createElement("a");
             link.href = asset.url;
             link.textContent = downloadLabel(platform, asset.name);
             if (platform === "macos") link.title = asset.name;
+            if (mixedVersions) {
+                const version = document.createElement("small");
+                version.textContent = releaseLabel(asset.version);
+                link.append(" ", version);
+            }
             item.append(link);
             list.append(item);
         });
+        const focusedUrl = focused instanceof HTMLAnchorElement && target.contains(focused) ? focused.href : undefined;
         target.replaceChildren(list);
+        // 后台查询结束时，尽量保留正在操作的下载链接。
+        if (focusedUrl) {
+            const current = [...list.querySelectorAll("a")].find(link => link.href === focusedUrl);
+            current?.focus({ preventScroll: true });
+        }
     });
     const macosBetaNote = document.querySelector<HTMLElement>("[data-macos-beta-note]");
-    if (macosBetaNote) macosBetaNote.hidden = release.channel !== "beta";
+    if (macosBetaNote) macosBetaNote.hidden = !release.groups.macos.some(asset => asset.version.channel === "beta");
     if (title) title.textContent = "选择桌面系统";
-    status.textContent = releaseLabel(release);
+    status.textContent = releaseOverview(release);
     selectFromLocation();
     if (options) options.hidden = false;
     if (fallback) fallback.hidden = true;
