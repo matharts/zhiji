@@ -1,6 +1,7 @@
 //! 桌面实例间的文档请求转发。
 
 use std::{
+    collections::VecDeque,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
@@ -18,6 +19,23 @@ use serde::{Deserialize, Serialize};
 
 const LIMIT: usize = 128 * 1024;
 const WAIT: Duration = Duration::from_secs(4);
+const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
+const RETRY_INTERVAL: Duration = Duration::from_millis(50);
+const REMEMBERED_REQUESTS: usize = 128;
+
+/// 同一启动请求在多次网络重试中保持不变，供接收端识别重复投递。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RequestId([u8; 16]);
+
+impl RequestId {
+    /// 为一次启动请求创建不可预测的身份，避免与并发请求重号。
+    fn random() -> io::Result<Self> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes)
+            .map_err(|error| io::Error::other(format!("无法创建单实例请求凭据：{error}")))?;
+        Ok(Self(bytes))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DeliveryState {
@@ -91,6 +109,9 @@ struct Endpoint {
 #[derive(Serialize, Deserialize)]
 struct Packet {
     token: [u8; 32],
+    // 旧版本实例会忽略新字段；新版本也能接收旧客户端省略的请求身份。
+    #[serde(default)]
+    request_id: Option<[u8; 16]>,
     paths: Option<Vec<Vec<u8>>>,
 }
 
@@ -127,7 +148,9 @@ impl Instance {
             .truncate(false)
             .open(directory.join("instance.lock"))?;
         let endpoint = directory.join("instance.json");
+        let request_id = RequestId::random()?;
         let deadline = Instant::now() + retry_window;
+        let mut first_attempt = true;
         loop {
             match lock.try_lock_exclusive() {
                 Ok(()) => break,
@@ -139,16 +162,24 @@ impl Instance {
                             .is_some_and(|(actual, expected)| actual == expected) => {}
                 Err(error) => return Err(error),
             }
-            if forward(&endpoint, &request).is_ok() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if !first_attempt && remaining.is_zero() {
+                return Err(forward_timeout());
+            }
+            // 首次投递总会发生；之后的尝试共享同一个总期限，而不是各自重新计时。
+            let attempt_timeout = if first_attempt {
+                ATTEMPT_TIMEOUT
+            } else {
+                remaining.min(ATTEMPT_TIMEOUT)
+            };
+            first_attempt = false;
+            if forward(&endpoint, &request_id, &request, attempt_timeout).is_ok() {
                 return Ok(None);
             }
             if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "无法将打开请求交给正在运行的知几",
-                ));
+                return Err(forward_timeout());
             }
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(RETRY_INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
         }
 
         let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))?;
@@ -170,12 +201,25 @@ impl Instance {
         let worker = thread::Builder::new()
             .name("zhiji-instance".into())
             .spawn(move || {
+                let mut accepted = VecDeque::new();
                 while !thread_stop.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((mut stream, peer)) if peer.ip().is_loopback() => {
                             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-                            let result =
-                                receive(&mut stream, &token, &thread_stop).is_ok_and(&handler);
+                            let result = receive(&mut stream, &token, &thread_stop).is_ok_and(
+                                |(request_id, request)| {
+                                    if request_id
+                                        .is_some_and(|request_id| accepted.contains(&request_id))
+                                    {
+                                        return true;
+                                    }
+                                    let received = handler(request);
+                                    if received && let Some(request_id) = request_id {
+                                        remember_request(&mut accepted, request_id);
+                                    }
+                                    received
+                                },
+                            );
                             let _ = stream.write_all(&[u8::from(result)]);
                         }
                         Ok(_) => {}
@@ -211,8 +255,26 @@ impl Drop for Instance {
     }
 }
 
+/// 转发在总重试期限内仍未得到确认时返回统一错误。
+fn forward_timeout() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "无法将打开请求交给正在运行的知几")
+}
+
+/// 记住已确认领取的请求，并淘汰过旧的条目以限制常驻内存。
+fn remember_request(accepted: &mut VecDeque<RequestId>, request_id: RequestId) {
+    if accepted.len() == REMEMBERED_REQUESTS {
+        accepted.pop_front();
+    }
+    accepted.push_back(request_id);
+}
+
 /// 将请求发送到持锁进程，确认该进程已接收请求。
-fn forward(endpoint: &Path, request: &Request) -> io::Result<()> {
+fn forward(
+    endpoint: &Path,
+    request_id: &RequestId,
+    request: &Request,
+    attempt_timeout: Duration,
+) -> io::Result<()> {
     let mut bytes = Vec::new();
     File::open(endpoint)?.take(4097).read_to_end(&mut bytes)?;
     if bytes.len() > 4096 {
@@ -221,6 +283,7 @@ fn forward(endpoint: &Path, request: &Request) -> io::Result<()> {
     let endpoint: Endpoint = serde_json::from_slice(&bytes)?;
     let packet = Packet {
         token: endpoint.token,
+        request_id: Some(request_id.0),
         paths: match request {
             Request::Activate => None,
             Request::Open(paths) => Some(paths.iter().map(|path| path_bytes(path)).collect()),
@@ -232,10 +295,13 @@ fn forward(endpoint: &Path, request: &Request) -> io::Result<()> {
     }
     let mut stream = TcpStream::connect_timeout(
         &SocketAddrV4::new(Ipv4Addr::LOCALHOST, endpoint.port).into(),
-        Duration::from_millis(250),
+        attempt_timeout
+            .min(Duration::from_millis(250))
+            .max(Duration::from_millis(1)),
     )?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let attempt_timeout = attempt_timeout.max(Duration::from_millis(1));
+    stream.set_read_timeout(Some(attempt_timeout))?;
+    stream.set_write_timeout(Some(attempt_timeout.min(Duration::from_secs(2))))?;
     stream.write_all(&(payload.len() as u32).to_be_bytes())?;
     stream.write_all(&payload)?;
     let mut reply = [0];
@@ -280,7 +346,11 @@ fn read_request(
 }
 
 /// 校验消息大小、认证凭据及路径数量，再交给应用。
-fn receive(stream: &mut TcpStream, token: &[u8; 32], stop: &AtomicBool) -> io::Result<Request> {
+fn receive(
+    stream: &mut TcpStream,
+    token: &[u8; 32],
+    stop: &AtomicBool,
+) -> io::Result<(Option<RequestId>, Request)> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut length = [0; 4];
     read_request(stream, &mut length, deadline, stop)?;
@@ -297,7 +367,7 @@ fn receive(stream: &mut TcpStream, token: &[u8; 32], stop: &AtomicBool) -> io::R
             "单实例请求未认证",
         ));
     }
-    match packet.paths {
+    let request = match packet.paths {
         None => Ok(Request::Activate),
         Some(paths) if paths.len() <= 32 => Ok(Request::Open(
             paths
@@ -309,7 +379,8 @@ fn receive(stream: &mut TcpStream, token: &[u8; 32], stop: &AtomicBool) -> io::R
             io::ErrorKind::InvalidData,
             "打开请求包含过多文件",
         )),
-    }
+    }?;
+    Ok((packet.request_id.map(RequestId), request))
 }
 
 #[cfg(unix)]
