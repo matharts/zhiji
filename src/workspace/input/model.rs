@@ -1,10 +1,9 @@
 //! 日期输入的临时编辑状态，不直接修改已生效排盘参数。
 
+use zhiji_calendar::{CivilCalendar, CivilDateTime, GregorianMonth, SolarDate, TimeOfDay};
 use zhiji_core::{Branch, Gender, Stem};
 
 use super::places::PlaceDraft;
-
-pub(crate) const SOLAR_REQUIRED: &str = "请选择出生日期与时间。";
 
 pub(crate) const LUNAR_MONTHS: [&str; 12] = [
     "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月",
@@ -16,66 +15,42 @@ pub(crate) const LUNAR_DAYS: [&str; 30] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CivilDate {
-    year: u16,
-    month: u8,
-    day: u8,
-}
+pub(crate) struct CivilDate(SolarDate);
 
 impl CivilDate {
     /// 校验 1 至 9999 年内的前推格里高利历日期。
     pub(crate) fn new(year: u16, month: u8, day: u8) -> Option<Self> {
-        ((1..=9999).contains(&year) && day >= 1 && day <= month_length(year, month)?)
-            .then_some(Self { year, month, day })
+        SolarDate::new(
+            i32::from(year),
+            month,
+            day,
+            CivilCalendar::ProlepticGregorian,
+        )
+        .ok()
+        .map(Self)
     }
 
     /// 返回民用年份。
     pub(crate) fn year(self) -> u16 {
-        self.year
+        self.0.year() as u16
     }
     /// 返回一基月份。
     pub(crate) fn month(self) -> u8 {
-        self.month
+        self.0.month()
     }
     /// 返回月内日期。
     pub(crate) fn day(self) -> u8 {
-        self.day
+        self.0.day()
     }
 
-    /// 从 1970-01-01 的整日偏移恢复格里高利历日期。
-    /// 仅用于系统时钟回退，不承担农历或术数换算。
+    /// 按整日移动，越出民用日期范围时返回空值。
+    fn checked_add_days(self, days: i32) -> Option<Self> {
+        self.0.checked_add_days(days).ok().map(Self)
+    }
+
+    /// 从 1970-01-01 的整日偏移恢复日期，用于系统时钟回退。
     pub(crate) fn from_unix_days(days: i64) -> Option<Self> {
-        let shifted = days.checked_add(719_468)?;
-        let era = shifted.div_euclid(146_097);
-        let day_of_era = shifted.rem_euclid(146_097);
-        let year_of_era =
-            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-        let mut year = year_of_era + era * 400;
-        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let month_from_march = (5 * day_of_year + 2) / 153;
-        let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-        let month = month_from_march + if month_from_march < 10 { 3 } else { -9 };
-        year += i64::from(month <= 2);
-        Self::new(u16::try_from(year).ok()?, month as u8, day as u8)
-    }
-}
-
-/// 查询前推格里高利历月长，无效年份或月份返回空值。
-fn month_length(year: u16, month: u8) -> Option<u8> {
-    if !(1..=9999).contains(&year) {
-        return None;
-    }
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
-        4 | 6 | 9 | 11 => Some(30),
-        2 => Some(
-            if year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100)) {
-                29
-            } else {
-                28
-            },
-        ),
-        _ => None,
+        Self::new(1970, 1, 1)?.checked_add_days(i32::try_from(days).ok()?)
     }
 }
 
@@ -116,6 +91,13 @@ pub(crate) enum DatePopup {
     Birthplace,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SolarField {
+    Day,
+    Hour,
+    Minute,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SolarDraft {
     year: u16,
@@ -129,8 +111,8 @@ impl SolarDraft {
     /// 以今天的年月初始化视图，日期和时分仍要求用户选择。
     fn new(today: CivilDate) -> Self {
         Self {
-            year: today.year,
-            month: today.month,
+            year: today.year(),
+            month: today.month(),
             day: None,
             hour: None,
             minute: None,
@@ -157,23 +139,9 @@ impl SolarDraft {
     pub(crate) fn minute(&self) -> Option<u8> {
         self.minute
     }
-    /// 返回当前年月的有效日数。
-    pub(crate) fn days_in_month(&self) -> u8 {
-        month_length(self.year, self.month).unwrap_or(31)
-    }
-
-    /// 计算月首星期，星期日为零，与参考日历网格一致。
-    pub(crate) fn first_weekday(&self) -> u8 {
-        let prior_years = u32::from(self.year - 1);
-        let prior_month_days: u32 = (1..self.month)
-            .filter_map(|month| month_length(self.year, month))
-            .map(u32::from)
-            .sum();
-        ((prior_years * 365 + prior_years / 4 - prior_years / 100
-            + prior_years / 400
-            + prior_month_days
-            + 1)
-            % 7) as u8
+    /// 返回当前有效年月的月长及星期起点。
+    pub(crate) fn month_info(&self) -> GregorianMonth {
+        GregorianMonth::new(i32::from(self.year), self.month).expect("validated solar month")
     }
 
     /// 更换年份并将已选日截断到新月的有效范围。
@@ -187,18 +155,18 @@ impl SolarDraft {
 
     /// 校验并一次性切换年月，保留或截断已有日期选择。
     pub(crate) fn set_month_view(&mut self, year: u16, month: u8) -> bool {
-        let Some(count) = month_length(year, month) else {
+        let Ok(info) = GregorianMonth::new(i32::from(year), month) else {
             return false;
         };
         self.year = year;
         self.month = month;
-        self.day = self.day.map(|day| day.min(count));
+        self.day = self.day.map(|day| day.min(info.days));
         true
     }
 
     /// 选择当前月份内的有效日期，越界不修改状态。
     pub(crate) fn choose_day(&mut self, day: u8) -> bool {
-        if !(1..=self.days_in_month()).contains(&day) {
+        if !(1..=self.month_info().days).contains(&day) {
             return false;
         }
         self.day = Some(day);
@@ -207,9 +175,9 @@ impl SolarDraft {
 
     /// 安装给定有效日期，不改变已选时分。
     pub(crate) fn choose_today(&mut self, today: CivilDate) {
-        self.year = today.year;
-        self.month = today.month;
-        self.day = Some(today.day);
+        self.year = today.year();
+        self.month = today.month();
+        self.day = Some(today.day());
     }
 
     /// 设置或清空小时，拒绝 24 及以上数值。
@@ -241,43 +209,23 @@ impl SolarDraft {
 
     /// 从焦点日期按日移动并选择结果，超出年份边界时不提交变化。
     pub(crate) fn move_day(&mut self, focused_day: u8, delta: i16) -> bool {
-        let Some(mut date) = CivilDate::new(self.year, self.month, focused_day) else {
+        let Some(date) = CivilDate::new(self.year, self.month, focused_day)
+            .and_then(|date| date.checked_add_days(i32::from(delta)))
+        else {
             return false;
         };
-        for _ in 0..delta.unsigned_abs() {
-            if delta < 0 {
-                if date.day > 1 {
-                    date.day -= 1;
-                } else if date.month > 1 {
-                    date.month -= 1;
-                    date.day = month_length(date.year, date.month).unwrap_or(31);
-                } else if date.year > 1 {
-                    date.year -= 1;
-                    date.month = 12;
-                    date.day = 31;
-                } else {
-                    return false;
-                }
-            } else if date.day < month_length(date.year, date.month).unwrap_or(31) {
-                date.day += 1;
-            } else if date.month < 12 {
-                date.month += 1;
-                date.day = 1;
-            } else if date.year < 9999 {
-                date.year += 1;
-                date.month = 1;
-                date.day = 1;
-            } else {
-                return false;
-            }
-        }
         self.choose_today(date);
         true
     }
 
-    /// 判断日期、小时和分钟是否均已选择。
-    pub(crate) fn is_complete(&self) -> bool {
-        self.day.is_some() && self.hour.is_some() && self.minute.is_some()
+    /// 按日期、小时、分钟的顺序检查必填项，完整时返回民用时刻。
+    fn clock(&self) -> Result<CivilDateTime, SolarField> {
+        let day = self.day.ok_or(SolarField::Day)?;
+        let hour = self.hour.ok_or(SolarField::Hour)?;
+        let minute = self.minute.ok_or(SolarField::Minute)?;
+        let date = CivilDate::new(self.year, self.month, day).expect("validated solar date");
+        let time = TimeOfDay::new(hour, minute, 0).expect("validated hour and minute");
+        Ok(CivilDateTime { date: date.0, time })
     }
 }
 
@@ -304,13 +252,13 @@ impl LunarDraft {
     /// 创建当前年份正月初一午时的编辑值，不代表已完成历法有效性校验。
     fn new(today: CivilDate) -> Self {
         Self {
-            year: today.year,
+            year: today.year(),
             month: 1,
             day: 1,
             shichen: Branch::from_index(6).expect("午 is a valid branch"),
             leap: false,
             page: LunarPage::Day,
-            year_start: (((today.year - 1) / 12) * 12 + 1).clamp(1, 9988),
+            year_start: (((today.year() - 1) / 12) * 12 + 1).clamp(1, 9988),
         }
     }
 
@@ -513,8 +461,8 @@ pub(crate) struct PillarDraft {
 impl PillarDraft {
     /// 初始化未选择的四柱，并尽量定位到今天所属的六十年组。
     fn new(today: CivilDate) -> Self {
-        let cycle_index = if (4..=9963).contains(&today.year) {
-            usize::from((today.year - 4) / 60)
+        let cycle_index = if (4..=9963).contains(&today.year()) {
+            usize::from((today.year() - 4) / 60)
         } else {
             YearCycle::COUNT - 1
         };
@@ -650,21 +598,22 @@ impl PillarDraft {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DateValidation {
-    SolarTime,
+    Solar(SolarField),
     Pillar(PillarKey, PillarPart),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SubmitFeedback {
     Invalid(DateValidation),
-    Ready,
+    Solar(CivilDateTime),
+    Lunar,
+    Pillars,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum InputStatus {
     #[default]
     Clear,
-    SolarRequired,
-    PillarRequired(PillarKey, PillarPart),
+    Required(DateValidation),
     NonexistentLunarDate,
     BirthplaceZoneRequired,
     BirthplaceLongitudeInvalid,
@@ -693,8 +642,12 @@ impl InputStatus {
     pub(crate) fn message(&self) -> String {
         match self {
             Self::Clear => String::new(),
-            Self::SolarRequired => SOLAR_REQUIRED.into(),
-            Self::PillarRequired(key, part) => {
+            Self::Required(DateValidation::Solar(field)) => match field {
+                SolarField::Day => "请选择出生日期。".into(),
+                SolarField::Hour => "请选择小时。".into(),
+                SolarField::Minute => "请选择分钟。".into(),
+            },
+            Self::Required(DateValidation::Pillar(key, part)) => {
                 format!("请选择{}{}。", key.title(), part.title())
             }
             Self::NonexistentLunarDate => "所选农历日期或闰月不存在。".into(),
@@ -797,26 +750,26 @@ impl InputDraft {
         }
         true
     }
-    /// 只检查必填选择并记录首个缺失字段，实际历法计算由外层执行。
+    /// 检查必填项并记录反馈，后续时区解析与术数换算由外层执行。
     pub(crate) fn submit(&mut self) -> SubmitFeedback {
-        let invalid = match self.mode {
-            DateMode::Solar if !self.solar.is_complete() => Some(DateValidation::SolarTime),
+        let feedback = match self.mode {
+            DateMode::Solar => match self.solar.clock() {
+                Ok(clock) => SubmitFeedback::Solar(clock),
+                Err(field) => SubmitFeedback::Invalid(DateValidation::Solar(field)),
+            },
+            DateMode::Lunar => SubmitFeedback::Lunar,
             DateMode::Pillars => self
                 .pillars
                 .first_missing()
-                .map(|(key, part)| DateValidation::Pillar(key, part)),
-            _ => None,
+                .map_or(SubmitFeedback::Pillars, |(key, part)| {
+                    SubmitFeedback::Invalid(DateValidation::Pillar(key, part))
+                }),
         };
-        if let Some(invalid) = invalid {
-            self.status = match invalid {
-                DateValidation::SolarTime => InputStatus::SolarRequired,
-                DateValidation::Pillar(key, part) => InputStatus::PillarRequired(key, part),
-            };
-            SubmitFeedback::Invalid(invalid)
-        } else {
-            self.status.clear();
-            SubmitFeedback::Ready
-        }
+        self.status = match feedback {
+            SubmitFeedback::Invalid(invalid) => InputStatus::Required(invalid),
+            _ => InputStatus::Clear,
+        };
+        feedback
     }
 }
 

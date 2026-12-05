@@ -104,29 +104,57 @@ fn input_editor_solar_navigation_preserves_time_and_respects_boundaries() {
 /// 验证完整时分必填且拒绝越界数值。
 fn input_editor_solar_validates_complete_time_without_accepting_out_of_range() {
     let mut solar = source().solar;
-    assert!(!solar.is_complete());
+    assert_eq!(solar.clock(), Err(SolarField::Day));
     assert!(!solar.set_hour(Some(24)));
     assert!(!solar.set_minute(Some(60)));
     solar.choose_today(date(2024, 2, 29));
+    assert_eq!(solar.clock(), Err(SolarField::Hour));
     solar.set_hour(Some(0));
-    assert!(!solar.is_complete());
+    assert_eq!(solar.clock(), Err(SolarField::Minute));
     solar.set_minute(Some(0));
-    assert!(solar.is_complete());
+    assert_eq!(
+        solar.clock().unwrap().time,
+        TimeOfDay::new(0, 0, 0).unwrap()
+    );
     solar.set_hour(None);
-    assert!(!solar.is_complete());
+    assert_eq!(solar.clock(), Err(SolarField::Hour));
 }
 
 #[test]
-/// 验证公历网格的星期定位。
+/// 验证网格星期定位、世纪闰年和提交时可用日期一致。
 fn input_editor_solar_grid_weekdays_match_gregorian_dates() {
     let mut solar = source().solar;
-    assert_eq!(solar.first_weekday(), 1); // 2024-01-01 Monday
-    solar.set_month_view(2000, 1);
-    assert_eq!(solar.first_weekday(), 6);
-    solar.set_month_view(1, 1);
-    assert_eq!(solar.first_weekday(), 1);
-    solar.set_month_view(2026, 11);
-    assert_eq!(solar.first_weekday(), 0);
+    solar.set_hour(Some(12));
+    solar.set_minute(Some(0));
+    for (year, month, days, first_weekday) in [
+        (1, 1, 31, 1),
+        (1582, 10, 31, 5),
+        (1900, 2, 28, 4),
+        (2000, 2, 29, 2),
+        (2024, 1, 31, 1),
+        (2026, 11, 30, 0),
+    ] {
+        assert!(solar.set_month_view(year, month));
+        assert_eq!(
+            solar.month_info(),
+            GregorianMonth {
+                days,
+                first_weekday
+            }
+        );
+        for day in 0..=32 {
+            let date = SolarDate::new(
+                i32::from(year),
+                month,
+                day,
+                CivilCalendar::ProlepticGregorian,
+            );
+            assert_eq!(solar.choose_day(day), date.is_ok());
+            if let Ok(date) = date {
+                assert_eq!(solar.clock().unwrap().date, date);
+            }
+        }
+    }
 }
 
 #[test]
@@ -291,7 +319,7 @@ fn input_editor_gender_is_refreshed_from_app_on_open_and_never_committed() {
     source.open(app_gender);
     assert_eq!(source.gender, Gender::Male);
     source.set_mode(DateMode::Lunar);
-    assert_eq!(source.submit(), SubmitFeedback::Ready);
+    assert_eq!(source.submit(), SubmitFeedback::Lunar);
     assert!(source.status.is_empty());
     assert!(source.is_open);
 }
@@ -302,13 +330,22 @@ fn input_editor_submit_reports_required_fields_and_unconnected_conversion() {
     let mut source = source();
     assert_eq!(
         source.submit(),
-        SubmitFeedback::Invalid(DateValidation::SolarTime)
+        SubmitFeedback::Invalid(DateValidation::Solar(SolarField::Day))
     );
-    assert_eq!(source.status, InputStatus::SolarRequired);
+    assert_eq!(
+        source.status,
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
+    );
     source.solar.choose_today(date(2024, 1, 1));
     source.solar.set_hour(Some(0));
     source.solar.set_minute(Some(0));
-    assert_eq!(source.submit(), SubmitFeedback::Ready);
+    assert_eq!(
+        source.submit(),
+        SubmitFeedback::Solar(CivilDateTime {
+            date: date(2024, 1, 1).0,
+            time: TimeOfDay::new(0, 0, 0).unwrap(),
+        })
+    );
     source.set_mode(DateMode::Pillars);
     assert_eq!(
         source.submit(),
@@ -316,7 +353,7 @@ fn input_editor_submit_reports_required_fields_and_unconnected_conversion() {
     );
     assert_eq!(
         source.status,
-        InputStatus::PillarRequired(PillarKey::Year, PillarPart::Stem)
+        InputStatus::Required(DateValidation::Pillar(PillarKey::Year, PillarPart::Stem))
     );
     source.pillars.choose_stem(PillarKey::Year, stem(0));
     assert_eq!(
@@ -325,14 +362,14 @@ fn input_editor_submit_reports_required_fields_and_unconnected_conversion() {
     );
     assert_eq!(
         source.status,
-        InputStatus::PillarRequired(PillarKey::Year, PillarPart::Branch)
+        InputStatus::Required(DateValidation::Pillar(PillarKey::Year, PillarPart::Branch))
     );
     source.pillars.choose_branch(PillarKey::Year, branch(0));
     source.pillars.choose_branch(PillarKey::Month, branch(2));
     source.pillars.choose_stem(PillarKey::Day, stem(0));
     source.pillars.choose_branch(PillarKey::Day, branch(0));
     source.pillars.choose_branch(PillarKey::Hour, branch(0));
-    assert_eq!(source.submit(), SubmitFeedback::Ready);
+    assert_eq!(source.submit(), SubmitFeedback::Pillars);
     assert!(source.status.is_empty());
 }
 

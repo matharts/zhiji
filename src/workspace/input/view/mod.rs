@@ -9,8 +9,8 @@ use zhiji_core::Gender;
 use zhiji_ui::{Button, ChoiceOption, ColorToken, IconButton, ModalDialog, Segmented};
 
 use super::{
-    InputEditor, InputEditorHost, InputStep, SubmitOutcome,
-    model::{DateMode, DatePopup, DateValidation, PillarKey, PillarPart},
+    InputEditorHost, InputStep, SubmitOutcome,
+    model::{DateMode, DatePopup, DateValidation, PillarKey, PillarPart, SolarField},
 };
 
 /// 创建保持内容立即可交互的缩放位移弹层过渡。
@@ -143,7 +143,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
             |state: &mut S, tx| match state.input_editor_mut().submit() {
                 SubmitOutcome::Applied(input) => state.apply_date_input(input),
                 SubmitOutcome::NeedsFocus(invalid) => {
-                    let target = validation_focus(state.input_editor(), invalid);
+                    let target = validation_focus(invalid);
                     state.input_editor_mut().request_focus(target);
                     tx.instant();
                 }
@@ -283,11 +283,11 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
 }
 
 /// 将校验结果映射到取数面板的稳定焦点目标。
-fn validation_focus(editor: &InputEditor, invalid: DateValidation) -> &'static str {
+fn validation_focus(invalid: DateValidation) -> &'static str {
     match invalid {
-        DateValidation::SolarTime if editor.draft.solar.day().is_none() => "solar-days",
-        DateValidation::SolarTime if editor.draft.solar.hour().is_none() => "solar-hour",
-        DateValidation::SolarTime => "solar-minute",
+        DateValidation::Solar(SolarField::Day) => "solar-days",
+        DateValidation::Solar(SolarField::Hour) => "solar-hour",
+        DateValidation::Solar(SolarField::Minute) => "solar-minute",
         DateValidation::Pillar(key, part) => match (key, part) {
             (PillarKey::Year, PillarPart::Stem) => "pillar-year-stems",
             (PillarKey::Year, PillarPart::Branch) => "pillar-year-branches",

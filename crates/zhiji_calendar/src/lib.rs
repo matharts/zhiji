@@ -12,7 +12,7 @@ mod timezone;
 mod value;
 
 pub use backend::Calendar;
-pub use date::{CivilCalendar, LunarDate, LunarMonth, SolarDate};
+pub use date::{CivilCalendar, GregorianMonth, LunarDate, LunarMonth, SolarDate};
 pub use error::{Error, Result, UnsupportedReason};
 pub use ganzhi_reverse::{
     BIRTH_REVERSE_MAX_YEAR, BIRTH_REVERSE_MIN_YEAR, BirthInterval, FourPillars, Ganzhi,
