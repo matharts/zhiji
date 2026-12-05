@@ -50,3 +50,5 @@ ZHIJI_FIRST_FRAME_REPORT=/tmp/zhiji-first-frame.txt target/release/zhiji
 首帧探针从进入 `main` 计到绘制结束。测量原生合成或交互延迟时另用目标系统的工具。
 
 [历史截图与验收](../.scratch/testing-history/README.md) · [产品发布验收](releasing.md)
+
+<!-- PR #87 临时合并检查验收 -->
