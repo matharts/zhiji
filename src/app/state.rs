@@ -68,19 +68,9 @@ impl crate::preferences::AboutHost for AppState {
         self.updates.status()
     }
 
-    /// 关于页只通过宿主发起后台检查。
+    /// 关于页和菜单打开同一更新弹窗。
     fn check_updates(&mut self, tx: &mut Tx) {
         AppState::check_updates(self, tx);
-    }
-
-    /// 应用内下载和重启操作由统一更新状态机执行。
-    fn advance_update(&mut self, tx: &mut Tx) {
-        AppState::advance_update(self, tx);
-    }
-
-    /// 取消下载不会影响当前工作区。
-    fn cancel_update(&mut self) {
-        self.updates.cancel();
     }
 
     /// 关于页和系统菜单共用离线帮助。

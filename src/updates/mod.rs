@@ -11,12 +11,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod notes;
 mod transport;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 // 为镜像和 GitHub 各保留完整下载时段，避免首次连接失败后仓促取消备用源。
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(500);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseDetails {
+    pub(crate) version: String,
+    pub(crate) notes: Option<String>,
+}
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) enum UpdateStatus {
@@ -25,13 +32,12 @@ pub(crate) enum UpdateStatus {
     Checking,
     Current,
     Unpublished,
-    Available {
-        version: String,
-    },
+    Available(ReleaseDetails),
     Downloading {
+        release: ReleaseDetails,
         percent: u8,
     },
-    Ready,
+    Ready(ReleaseDetails),
     Installing,
     Failed(UpdateError),
 }
@@ -50,15 +56,16 @@ pub(crate) enum UpdateError {
 }
 
 impl UpdateStatus {
-    /// 结果行只显示必要状态，三端使用相同的反馈与动作名称。
+    /// 弹窗页头显示当前步骤，待更新版本单独放在标题中。
     pub(crate) fn message(&self) -> Option<String> {
         match self {
-            Self::Idle | Self::Checking => None,
+            Self::Idle => None,
+            Self::Checking => Some("正在检查更新…".into()),
             Self::Current => Some("当前已是最新版本".into()),
             Self::Unpublished => Some("暂无公开更新".into()),
-            Self::Available { version } => Some(format!("发现新版本 {version}")),
-            Self::Downloading { percent } => Some(format!("正在下载更新 {percent}%")),
-            Self::Ready => Some("更新已准备就绪".into()),
+            Self::Available(_) => Some(format!("当前版本 {}", env!("CARGO_PKG_VERSION"))),
+            Self::Downloading { percent, .. } => Some(format!("正在下载 · {percent}%")),
+            Self::Ready(_) => Some(format!("已下载 · 当前版本 {}", env!("CARGO_PKG_VERSION"))),
             Self::Installing => Some("正在安装更新…".into()),
             Self::Failed(error) => Some(
                 match error {
@@ -83,6 +90,16 @@ impl UpdateStatus {
         }
     }
 
+    /// 下载、等待安装期间共用检查时取得的版本与说明。
+    pub(crate) fn release(&self) -> Option<&ReleaseDetails> {
+        match self {
+            Self::Available(release) | Self::Downloading { release, .. } | Self::Ready(release) => {
+                Some(release)
+            }
+            _ => None,
+        }
+    }
+
     /// 检查、下载和安装过程中禁止再次发起同类操作。
     pub(crate) fn busy(&self) -> bool {
         matches!(
@@ -102,6 +119,22 @@ enum Outcome {
 struct Offer {
     update: Update,
     size: u64,
+}
+
+impl Offer {
+    /// 从已验签的更新提取下载和重启阶段共用的说明。
+    fn details(&self) -> ReleaseDetails {
+        ReleaseDetails {
+            version: self.update.version.clone(),
+            notes: self
+                .update
+                .body
+                .as_deref()
+                .map(str::trim)
+                .filter(|notes| !notes.is_empty())
+                .map(str::to_owned),
+        }
+    }
 }
 
 struct Prepared {
@@ -133,6 +166,7 @@ pub(crate) struct Updates {
     next_check: Option<Instant>,
     restart_requested: bool,
     install_result: Option<bool>,
+    dialog_open: bool,
     notification_dismissed: bool,
 }
 
@@ -149,6 +183,7 @@ impl Default for Updates {
             next_check: None,
             restart_requested: false,
             install_result: None,
+            dialog_open: false,
             notification_dismissed: false,
         }
     }
@@ -177,9 +212,15 @@ impl Updates {
         &self.status
     }
 
-    /// 应用组合层只读取通知选择，不直接修改更新器内部状态。
-    pub(crate) fn notification_dismissed(&self) -> bool {
-        self.notification_dismissed
+    /// 主动打开时跟随当前更新状态，后台完成下载时显示就绪提示。
+    pub(crate) fn dialog_visible(&self) -> bool {
+        self.dialog_open
+            || (!self.notification_dismissed && matches!(self.status, UpdateStatus::Ready(_)))
+    }
+
+    /// 设置和菜单可随时回到同一份更新状态。
+    pub(crate) fn show_dialog(&mut self) {
+        self.dialog_open = true;
     }
 
     /// 三端使用同一持久化偏好。
@@ -200,8 +241,8 @@ impl Updates {
         if self.status.busy() {
             return;
         }
-        if self.prepared.is_some() {
-            self.status = UpdateStatus::Ready;
+        if let Some(prepared) = &self.prepared {
+            self.status = UpdateStatus::Ready(prepared.offer.details());
             return;
         }
         let destination = match crate::platform::update_install::destination() {
@@ -225,7 +266,10 @@ impl Updates {
         if self.prepared.is_some() {
             self.restart_requested = true;
         } else if let Some(offer) = self.offer.take() {
-            self.status = UpdateStatus::Downloading { percent: 0 };
+            self.status = UpdateStatus::Downloading {
+                release: offer.details(),
+                percent: 0,
+            };
             self.spawn(Some(DOWNLOAD_TIMEOUT), move |cancel, progress, wake| {
                 let bytes = transport::download(&offer, &cancel, &progress, &wake)?;
                 Ok(Outcome::Downloaded(Prepared { offer, bytes }))
@@ -314,7 +358,7 @@ impl Updates {
             Err(mpsc::TryRecvError::Empty) => None,
         };
         let Some(result) = result else {
-            if let UpdateStatus::Downloading { percent } = &mut self.status {
+            if let UpdateStatus::Downloading { percent, .. } = &mut self.status {
                 let next = pending.progress.load(Ordering::Relaxed).min(100) as u8;
                 let changed = next != *percent;
                 *percent = next;
@@ -326,9 +370,7 @@ impl Updates {
         let installing = self.status == UpdateStatus::Installing;
         match result {
             Ok(Outcome::Checked(Some(offer))) => {
-                self.status = UpdateStatus::Available {
-                    version: offer.update.version.clone(),
-                };
+                self.status = UpdateStatus::Available(offer.details());
                 self.offer = Some(offer);
                 if self.automatic {
                     self.advance();
@@ -337,9 +379,9 @@ impl Updates {
             Ok(Outcome::Checked(None)) => self.status = UpdateStatus::Current,
             Ok(Outcome::Unpublished) => self.status = UpdateStatus::Unpublished,
             Ok(Outcome::Downloaded(prepared)) => {
+                self.status = UpdateStatus::Ready(prepared.offer.details());
                 self.prepared = Some(prepared);
                 self.notification_dismissed = false;
-                self.status = UpdateStatus::Ready;
             }
             Ok(Outcome::Installed) => self.install_result = Some(true),
             Err(error) => {
@@ -393,9 +435,12 @@ impl Updates {
         self.status = UpdateStatus::Failed(UpdateError::Save);
     }
 
-    /// 就绪提示可以延后；设置页仍可再次执行重启安装。
-    pub(crate) fn dismiss_notification(&mut self) {
-        self.notification_dismissed = true;
+    /// 关闭弹窗；已下载的版本可由设置入口重新打开。
+    pub(crate) fn dismiss_dialog(&mut self) {
+        self.dialog_open = false;
+        if matches!(self.status, UpdateStatus::Ready(_)) {
+            self.notification_dismissed = true;
+        }
     }
 }
 

@@ -15,19 +15,22 @@ fn signed(payload: &[u8]) -> (String, String) {
 }
 
 /// 模拟当前平台的正式更新响应，测试资产只使用合成字节。
-fn envelope(version: &str) -> (Vec<u8>, String) {
+fn envelope(version: &str, notes: Option<&str>) -> (Vec<u8>, String) {
     let target = cargo_packager_updater::target().unwrap();
     let format = match std::env::consts::OS {
         "macos" => "app",
         "windows" => "nsis",
         _ => "appimage",
     };
-    let payload = serde_json::json!({
+    let mut release = serde_json::json!({
         "version": version, "target": target, "format": format,
         "size": 128, "signature": "asset-signature",
         "url": format!("https://github.com/matharts/zhiji/releases/download/v{version}/update.bin")
-    })
-    .to_string();
+    });
+    if let Some(notes) = notes {
+        release["notes"] = serde_json::json!(notes);
+    }
+    let payload = release.to_string();
     let (key, signature) = signed(payload.as_bytes());
     (
         serde_json::to_vec(&serde_json::json!({ "payload": payload, "signature": signature }))
@@ -66,7 +69,7 @@ fn signed_metadata_compares_versions_without_build_precedence() {
         ("1.0.0", "2.0.0", false),
         ("1.0.0", "1.0.0+build", false),
     ] {
-        let (bytes, key) = envelope(remote);
+        let (bytes, key) = envelope(remote, None);
         let result = transport::parse(
             &bytes,
             &key,
@@ -82,7 +85,7 @@ fn signed_metadata_compares_versions_without_build_precedence() {
 /// 正常镜像无需请求备用源，过期或失效时从 GitHub 取得同一签名协议的新版。
 fn mirror_prefers_a_signed_offer_and_falls_back_when_stale() {
     let make_offer = || {
-        let (bytes, key) = envelope("2.0.0");
+        let (bytes, key) = envelope("2.0.0", None);
         transport::parse(
             &bytes,
             &key,
@@ -128,7 +131,7 @@ fn mirror_prefers_a_signed_offer_and_falls_back_when_stale() {
 #[test]
 /// 元数据签名同时约束版本、架构和下载位置，改写版本也不能通过。
 fn metadata_cannot_be_retargeted_or_relabelled() {
-    let (bytes, key) = envelope("2.0.0");
+    let (bytes, key) = envelope("2.0.0", None);
     let changed = String::from_utf8(bytes.clone())
         .unwrap()
         .replace("2.0.0", "3.0.0");
@@ -159,7 +162,7 @@ fn metadata_cannot_be_retargeted_or_relabelled() {
 /// 即使发布者签名正确，跨仓库、协议降级、预发布和超限资产也不能安装。
 fn signed_metadata_still_obeys_the_release_boundary() {
     let target = cargo_packager_updater::target().unwrap();
-    let (envelope, _) = envelope("2.0.0");
+    let (envelope, _) = envelope("2.0.0", None);
     let original: serde_json::Value = serde_json::from_slice(&envelope).unwrap();
     let payload: serde_json::Value =
         serde_json::from_str(original["payload"].as_str().unwrap()).unwrap();
@@ -243,6 +246,281 @@ fn settle(updates: &mut Updates) {
 }
 
 #[test]
+/// 签名说明只在共用弹窗显示，稍后仍可从关于页重新打开。
+fn signed_release_notes_are_visible_before_restart() {
+    use crate::app::AppState;
+    use crate::preferences::{Category, settings::UiScale};
+    use rune::{Env, Pick, Runtime};
+    use zhiji_ui::ColorToken;
+
+    const NOTES: &str = concat!(
+        "## 新增\n",
+        "- 调整向心标记的位置\n",
+        "  在设置的「外观」里选择箭尖旁或线身内。\n",
+        "- 命盘配色预设\n",
+        "- 按地区浏览地点\n",
+        "- 导出时选择图片尺寸\n\n",
+        "## 优化\n",
+        "- 大限宫职更容易对读\n",
+        "  大限宫职会居中显示在对应横栏。\n",
+        "- 批注键盘操作\n",
+        "- 夜间文字对比度\n",
+        "- 应用内帮助导航\n\n",
+        "## 修复\n",
+        "- 缩放命盘后仍可保存草稿\n",
+        "- 长名称遮挡其他文字\n",
+        "- 农历输入回退\n",
+        "- 部分图片导出失败",
+    );
+    let (bytes, key) = envelope("2.0.0", Some(NOTES));
+    let target = cargo_packager_updater::target().unwrap();
+    let mut state = AppState::default();
+    state.updates.wake = Some(Arc::new(|| {}));
+    state.updates.set_automatic(false);
+    state.updates.spawn(None, move |_, _, _| {
+        transport::parse(
+            &bytes,
+            &key,
+            &target,
+            "1.0.0",
+            std::path::Path::new("/test"),
+        )
+    });
+    settle(&mut state.updates);
+    state.workspace.set_ui_scale(UiScale::Large);
+    state.workspace.set_settings_open(true);
+    state.workspace.set_settings_category(Category::About);
+    let mut runtime = Runtime::with_text(
+        state,
+        crate::app::view::render,
+        (900.0, 600.0),
+        Env::new(false, 1.0),
+        crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
+    );
+    let find_text = |runtime: &Runtime<AppState>, text: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some(text))
+    };
+    let tap = |runtime: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = runtime
+            .find(key)
+            .unwrap_or_else(|| panic!("缺少控件 {key}"));
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.0);
+    };
+    runtime.frame(0.0);
+    assert!(find_text(&runtime, "更新说明").is_none());
+    assert!(runtime.find("update-dialog").is_none());
+    tap(&mut runtime, "settings-releases");
+    assert!(find_text(&runtime, "更新说明").is_some());
+    assert!(find_text(&runtime, "新增").is_some());
+    assert!(find_text(&runtime, "部分图片导出失败").is_some());
+    assert!(runtime.find("update-download").is_some());
+    tap(&mut runtime, "update-later");
+
+    let offer = runtime.state.updates.offer.take().unwrap();
+    runtime.state.updates.spawn(None, move |_, _, _| {
+        Ok(Outcome::Downloaded(Prepared {
+            offer,
+            bytes: vec![],
+        }))
+    });
+    settle(&mut runtime.state.updates);
+    runtime.update(|state, tx| {
+        state.workspace.set_settings_open(false);
+        tx.instant();
+    });
+    runtime.frame(0.0);
+    let ([left, top, width, height], _) = runtime.presented("update-dialog").unwrap();
+    assert!(width >= 560.0, "提示应有足够的正文宽度");
+    assert!(left >= 24.0 && top >= 44.0);
+    let elements = runtime.elements();
+    let notice = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("update-dialog"))
+        .unwrap();
+    assert!(notice.border_color.is_none(), "更新面板应采用无描边表面");
+    assert!((left + width / 2.0 - 450.0).abs() <= 0.5, "浮层应水平居中");
+    assert!((top + height / 2.0 - 300.0).abs() <= 0.5, "浮层应垂直居中");
+    assert!(runtime.find("update-backdrop").is_none());
+    let interactive = Pick::new().interactive(true);
+    assert_eq!(
+        runtime
+            .element_at_with(left + 8.0, top + height / 2.0, interactive)
+            .as_ref()
+            .and_then(|element| element.key()),
+        Some("update-dialog")
+    );
+    let (x, y) = runtime.find("open-settings").unwrap();
+    assert_eq!(
+        runtime
+            .element_at_with(x, y, interactive)
+            .as_ref()
+            .and_then(|element| element.key()),
+        Some("open-settings")
+    );
+    let restart = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("update-restart"))
+        .unwrap();
+    let later = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("update-later"))
+        .unwrap();
+    assert_eq!(restart.rect[2..], [116.0, 36.0]);
+    assert_eq!(later.rect[2..], [64.0, 36.0]);
+    assert_eq!(restart.rect[0] - (later.rect[0] + later.rect[2]), 8.0);
+    assert_eq!(restart.rect[1], later.rect[1]);
+    assert_eq!([restart.radius, later.radius], [6.0, 6.0]);
+    assert_eq!(restart.visible, restart.rect);
+    assert_eq!(later.visible, later.rect);
+    let version = find_text(&runtime, "知几 2.0.0").unwrap();
+    let notes_title = find_text(&runtime, "更新说明").unwrap();
+    let notes_surface = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("update-notes-surface"))
+        .unwrap();
+    assert_eq!(notes_surface.fill, ColorToken::SurfaceTint.resolve(false));
+    assert_eq!(notes_title.rect[0], notes_surface.rect[0]);
+    assert!(notes_title.rect[1] + notes_title.rect[3] < notes_surface.rect[1]);
+    let entry = find_text(&runtime, "调整向心标记的位置").unwrap();
+    let detail = find_text(&runtime, "在设置的「外观」里选择箭尖旁或线身内。").unwrap();
+    assert!(entry.visible[3] > 0.0 && detail.visible[3] > 0.0);
+    let title_style = notes_title.text_style.as_ref().unwrap();
+    let entry_style = entry.text_style.unwrap();
+    assert!(version.text_style.unwrap().size > title_style.size);
+    assert!(title_style.weight > entry_style.weight);
+    assert!(entry_style.size > detail.text_style.unwrap().size);
+    for group in ["新增", "优化", "修复"] {
+        let group = find_text(&runtime, group).unwrap();
+        let group_style = group.text_style.unwrap();
+        assert!(title_style.size > group_style.size);
+        assert!(group_style.size > entry_style.size);
+        assert!(group_style.weight > entry_style.weight);
+        assert_eq!(group.rect[0], entry.rect[0]);
+    }
+    let first_group = find_text(&runtime, "新增").unwrap();
+    let before_group = first_group.rect[1] - (notes_title.rect[1] + notes_title.rect[3]);
+    let before_entry = entry.rect[1] - (first_group.rect[1] + first_group.rect[3]);
+    assert!(
+        before_group >= before_entry + 8.0,
+        "分组标题应更靠近自己的正文"
+    );
+    assert_eq!(
+        notes_title.rect[0],
+        left + 24.0,
+        "说明总标题应对齐弹窗的左侧内容线"
+    );
+    assert!(entry.rect[0] > notes_title.rect[0], "条目正文应轻微缩进");
+    assert!(runtime.find("update-notes-toggle").is_none());
+    assert!(runtime.find("update-reader-page").is_none());
+    let restart_before_scroll = runtime.presented("update-restart").unwrap().0;
+    let last = find_text(&runtime, "部分图片导出失败").unwrap();
+    assert!(last.visible[3] <= 0.0);
+    let (x, y) = runtime.find("update-notes").unwrap();
+    runtime.wheel(x, y, -2000.0);
+    runtime.frame(0.3);
+    assert!(
+        find_text(&runtime, "部分图片导出失败").unwrap().visible[3] > 0.0,
+        "最后一项可滚动到正文可见区"
+    );
+    assert_eq!(
+        runtime.presented("update-restart").unwrap().0,
+        restart_before_scroll
+    );
+    assert_eq!(
+        find_text(&runtime, "知几 2.0.0").unwrap().rect,
+        version.rect
+    );
+    assert_eq!(
+        find_text(&runtime, "更新说明").unwrap().rect,
+        notes_title.rect
+    );
+    assert_eq!(
+        runtime.presented("update-dialog").unwrap().0,
+        [left, top, width, height]
+    );
+
+    tap(&mut runtime, "update-later");
+    assert!(runtime.find("update-dialog").is_none());
+
+    runtime.update(|state, tx| {
+        state.workspace.set_settings_open(true);
+        tx.instant();
+    });
+    runtime.frame(0.0);
+    assert!(find_text(&runtime, "更新说明").is_none());
+    tap(&mut runtime, "settings-releases");
+    assert!(runtime.find("update-restart").is_some());
+    assert!(
+        find_text(&runtime, "部分图片导出失败").is_some(),
+        "关于页应重新打开同一弹窗和已下载版本的说明"
+    );
+}
+
+#[test]
+/// 小窗口保留更新按钮，兼容旧说明并让长条目完整换行。
+fn plain_release_notes_fit_the_length_of_the_content() {
+    use crate::app::AppState;
+    use crate::preferences::settings::{AppearanceMode, UiScale};
+    use rune::{Env, Runtime};
+    use zhiji_ui::ColorToken;
+
+    let long_change = "调整标记位置并说明各设置的用途。".repeat(20);
+    for (notes, night) in [
+        ("• 调整标记位置\n修复草稿保存", false),
+        (&long_change, true),
+    ] {
+        let mut state = AppState::default();
+        state.workspace.set_ui_scale(UiScale::Large);
+        state.workspace.set_appearance(AppearanceMode::System);
+        state.updates = Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
+            version: "2.0.0".into(),
+            notes: Some(notes.to_owned()),
+        }));
+        let mut runtime = Runtime::with_text(
+            state,
+            crate::app::view::render,
+            (600.0, 400.0),
+            Env::new(night, 1.0),
+            crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
+        );
+        runtime.frame(0.0);
+        assert!(runtime.find("update-notes-toggle").is_none());
+        let ([_, top, _, height], _) = runtime.presented("update-dialog").unwrap();
+        assert!(top >= 44.0 && top + height <= 356.0);
+        let elements = runtime.elements();
+        let action = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some("update-restart"))
+            .unwrap();
+        assert_eq!(action.rect, action.visible);
+        assert!(action.rect[1] + action.rect[3] <= 376.0);
+        assert_eq!(action.fill, ColorToken::AccentSurface.resolve(night));
+        let action_text = elements
+            .iter()
+            .find(|el| el.text.as_deref() == Some("重启并更新"))
+            .unwrap();
+        assert_eq!(
+            action_text.text_color,
+            Some(ColorToken::InkBody.resolve(night))
+        );
+        assert_eq!(action_text.rect, action_text.visible);
+        assert!(!action_text.text_cut && action_text.rect[2] <= action.rect[2]);
+        for item in notes.trim_start_matches("• ").lines() {
+            let text = elements
+                .iter()
+                .find(|el| el.text.as_deref() == Some(item))
+                .unwrap();
+            assert!(!text.text_cut && text.visible[3] > 0.0);
+        }
+    }
+}
+
+#[test]
 /// 任务故障可恢复，新的成功结果不能被旧接收端覆盖。
 fn worker_failure_can_be_retried() {
     let mut updates = Updates {
@@ -271,7 +549,13 @@ fn cancelling_discards_late_results() {
         wake: Some(Arc::new(|| {})),
         ..Updates::default()
     };
-    updates.status = UpdateStatus::Downloading { percent: 0 };
+    updates.status = UpdateStatus::Downloading {
+        release: ReleaseDetails {
+            version: "2.0.0".into(),
+            notes: None,
+        },
+        percent: 0,
+    };
     updates.spawn(Some(DOWNLOAD_TIMEOUT), move |cancel, _, _| {
         wait.recv().unwrap();
         observed.send(cancel.load(Ordering::Relaxed)).unwrap();
@@ -287,7 +571,10 @@ fn cancelling_discards_late_results() {
 #[test]
 /// 没有已验签包时不能用普通退出伪装成更新成功。
 fn missing_installer_keeps_the_application_running() {
-    let mut updates = Updates::with_status(UpdateStatus::Ready);
+    let mut updates = Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
+        version: "2.0.0".into(),
+        notes: None,
+    }));
     assert!(!updates.resume_install());
     assert_eq!(
         updates.status(),
@@ -301,6 +588,43 @@ fn cancellation_cannot_abandon_an_installation() {
     let mut updates = Updates::with_status(UpdateStatus::Installing);
     updates.cancel();
     assert_eq!(updates.status(), &UpdateStatus::Installing);
+}
+
+#[test]
+/// 安装提示居中展示等待状态，安装期间隔离工作区操作。
+fn installation_wait_status_is_centered() {
+    use crate::app::AppState;
+    use rune::{Env, Pick, Runtime};
+
+    let mut state = AppState::default();
+    state.updates = Updates::with_status(UpdateStatus::Installing);
+    let mut runtime = Runtime::with_text(
+        state,
+        crate::app::view::render,
+        (600.0, 400.0),
+        Env::new(false, 1.0),
+        crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
+    );
+    runtime.frame(0.3);
+
+    let elements = runtime.elements();
+    let message = elements
+        .iter()
+        .find(|el| el.text.as_deref() == Some("正在安装更新…"))
+        .unwrap();
+    let [x, y, width, height] = message.rect;
+    assert!((y + height / 2.0 - 200.0).abs() <= 1.0);
+    let ([left, top, side, _], _) = runtime.presented("update-installing-indicator").unwrap();
+    assert!((top + side / 2.0 - 200.0).abs() <= 1.0);
+    assert!(left + side < x);
+    assert!(((left + x + width) / 2.0 - 300.0).abs() <= 1.0);
+
+    let (x, y) = runtime.find("open-settings").unwrap();
+    let hit = runtime.element_at_with(x, y, Pick::new().interactive(true));
+    assert_ne!(
+        hit.as_ref().and_then(|element| element.key()),
+        Some("open-settings")
+    );
 }
 
 #[test]

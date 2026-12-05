@@ -383,10 +383,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(feedback) = menu::document_feedback(state) {
         root = root.child(feedback);
     }
-    let show_update_notice = !state.workspace.presentation().settings_open()
-        || state.workspace.presentation().sidebar_collapsed()
-        || state.workspace.settings_category() != crate::preferences::Category::About;
-    if let Some(update) = crate::app::updates::overlay(state, show_update_notice) {
+    if let Some(update) = crate::app::updates::overlay(state, [window_width, pane_height]) {
         root = root.child(update);
     }
     if state.preferences_error {

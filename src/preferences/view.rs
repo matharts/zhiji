@@ -14,6 +14,7 @@ use super::settings::{
 use super::{AboutHost, Category, ColorEditorHost, PreferencesHost};
 use crate::chart::InwardLabelPosition;
 use crate::i18n::{LocalizedEl, label, regular_label, t};
+use crate::updates::UpdateStatus;
 use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, color};
 
 /// 创建返回排盘信息的按钮，关闭设置时由宿主结束临时编辑。
@@ -448,8 +449,8 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
 
 /// 用身份页头、支持入口和本地维护分组呈现关于页。
 fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool) -> El {
-    let checking = state.update_status().busy();
-    let mut app_info = col().w_full().child(
+    let update = state.update_status();
+    let app_info = col().w_full().child(
         row()
             .key("settings-version")
             .w_full()
@@ -496,88 +497,27 @@ fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool
             )
             .child(about_action(
                 "settings-releases",
-                match state.update_status() {
-                    crate::updates::UpdateStatus::Checking => "检查中…",
-                    crate::updates::UpdateStatus::Downloading { .. } => "下载中…",
-                    crate::updates::UpdateStatus::Installing => "安装中…",
-                    _ => "检查更新",
+                match update {
+                    UpdateStatus::Idle | UpdateStatus::Current | UpdateStatus::Unpublished => {
+                        "检查更新"
+                    }
+                    _ => "查看更新",
                 },
-                checking,
+                matches!(update, UpdateStatus::Installing),
                 S::check_updates,
             )),
     );
-    if let Some(message) = state.update_status().message() {
-        let mut result = row()
-            .key("settings-update-result")
-            .w_full()
-            .min_h(32.0)
-            .px(10.0)
-            .gap(8.0)
-            .center_y()
-            .role("status")
-            .local_label(message.clone())
-            .child(
-                regular_label(
-                    message.clone(),
-                    12.0,
-                    if matches!(
-                        state.update_status(),
-                        crate::updates::UpdateStatus::Failed(_)
-                    ) {
-                        ColorToken::StatusDanger
-                    } else {
-                        ColorToken::InkMuted
-                    },
-                )
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate()
-                .local_help(message),
-            );
-        if matches!(
-            state.update_status(),
-            crate::updates::UpdateStatus::Available { .. } | crate::updates::UpdateStatus::Ready
-        ) {
-            result = result.child(about_action(
-                "settings-download-update",
-                if matches!(state.update_status(), crate::updates::UpdateStatus::Ready) {
-                    "重启并更新"
-                } else {
-                    "下载更新"
-                },
-                false,
-                S::advance_update,
-            ));
-        }
-        if matches!(
-            state.update_status(),
-            crate::updates::UpdateStatus::Downloading { .. }
-        ) {
-            result = result.child(about_action(
-                "settings-cancel-update",
-                "取消",
-                false,
-                |state: &mut S, tx| {
-                    state.cancel_update();
-                    tx.instant();
-                },
-            ));
-        }
-        app_info = app_info.child(result);
-    }
-    {
-        let automatic = state.preferences().automatic_updates;
-        app_info = app_info.child(option_row(
-            "自动更新",
-            "settings-automatic-updates",
-            &[("off", "关闭", false), ("on", "开启", true)],
-            automatic,
-            usize::from(automatic),
-            |state: &mut S, enabled| {
-                state.change_preference(PreferenceChange::AutomaticUpdates(enabled))
-            },
-        ));
-    }
+    let automatic = state.preferences().automatic_updates;
+    let app_info = app_info.child(option_row(
+        "自动更新",
+        "settings-automatic-updates",
+        &[("off", "关闭", false), ("on", "开启", true)],
+        automatic,
+        usize::from(automatic),
+        |state: &mut S, enabled| {
+            state.change_preference(PreferenceChange::AutomaticUpdates(enabled))
+        },
+    ));
     col()
         .w_full()
         .gap(12.0)
