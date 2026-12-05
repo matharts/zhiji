@@ -137,6 +137,8 @@ fn damaged_preferences_are_protected_until_recovery_is_confirmed() {
 fn preference_changes_share_loading_saving_and_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
+    let mut seal_appearance = SealAppearance::default();
+    seal_appearance.select_preset(crate::preferences::seal::SealPreset::Celadon);
     let values = PreferenceValues {
         automatic_updates: false,
         workspace: WorkspacePreferences {
@@ -147,6 +149,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
             chinese_variant: crate::preferences::settings::ChineseVariant::Traditional,
             chart_chinese_variant: crate::preferences::settings::ChineseVariant::Traditional,
             inward_label_position: crate::chart::InwardLabelPosition::Inline,
+            seal_appearance,
             restore_layout: false,
             remember_display: true,
             export_scale: crate::preferences::settings::ExportScale::Ultra,
@@ -173,6 +176,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
     assert_eq!(json["chinese_variant"], "traditional");
     assert_eq!(json["chart_chinese_variant"], "traditional");
     assert_eq!(json["inward_label_position"], "inline");
+    assert_eq!(json["seal_appearance"]["preset"], "celadon");
     state.reset_preferences();
     settle_preferences(&mut state);
     assert_eq!(
@@ -181,6 +185,44 @@ fn preference_changes_share_loading_saving_and_defaults() {
             automatic_updates: false,
             ..PreferenceValues::default()
         }
+    );
+}
+
+#[test]
+/// 印底拖动与输入先实时预览，关闭调色器后经偏好队列保存。
+fn custom_seal_color_persists_when_the_picker_closes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut runtime = document_runtime();
+    runtime.state.preferences_path = Some(path.clone());
+    runtime.update(|state, _| {
+        let mut edit = state.workspace.edit_colors();
+        edit.open_seal(false);
+        state
+            .workspace
+            .edit_colors()
+            .edit(ColorField::Hex)
+            .replace_text("254260");
+        state
+            .workspace
+            .edit_colors()
+            .input_changed(ColorField::Hex, EditPhase::Change);
+    });
+    runtime.update_if(|state, tx| state.poll(0.0, tx));
+    assert!(!runtime.state.preference_writer.is_busy());
+    assert!(!path.exists());
+    runtime.update(|state, _| state.workspace.edit_colors().close_color());
+    runtime.update_if(|state, tx| state.poll(0.0, tx));
+    settle_preferences(&mut runtime.state);
+
+    let saved = crate::preferences::settings::read(&path).unwrap();
+    let mut restored = AppState::default();
+    restored.apply_preferences(saved);
+    let appearance = restored.workspace.preferences().seal_appearance;
+    assert_eq!(appearance.preset(), None);
+    assert_eq!(
+        appearance.colors(false).surface,
+        crate::color::Rgb(37, 66, 96)
     );
 }
 

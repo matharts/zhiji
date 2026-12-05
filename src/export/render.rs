@@ -4,32 +4,33 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
-use rune::{Cx, El, Env, FontSmoothing, Image, Runtime};
+use rune::{Cx, El, Env, FontSmoothing, Runtime};
 
 pub(super) use crate::workspace::ImageSnapshot as Snapshot;
 
 struct ExportView {
     snapshot: Snapshot,
-    seal: Image,
+    seal_images: &'static crate::assets::SealImages,
 }
 
 /// 只从冻结快照组合命盘和标注，避免导出受到后续编辑影响。
 fn view(state: &ExportView, cx: &mut Cx<ExportView>) -> El {
+    let night = state.snapshot.night_mode();
     let chart = {
         let _locale = crate::i18n::scope(state.snapshot.chart_chinese_variant());
         crate::chart::render(
             state.snapshot.view(),
-            Some(&state.seal),
+            Some(
+                state
+                    .seal_images
+                    .graphic(state.snapshot.seal_appearance(), night),
+            ),
             cx.env().scale,
-            state.snapshot.night_mode(),
+            night,
             state.snapshot.inward_label_position(),
         )
     };
-    crate::annotation::annotate(
-        chart,
-        state.snapshot.annotations().iter(),
-        state.snapshot.night_mode(),
-    )
+    crate::annotation::annotate(chart, state.snapshot.annotations().iter(), night)
 }
 
 pub(super) struct Raster {
@@ -41,15 +42,10 @@ pub(super) struct Raster {
 /// 使用独立离屏运行时渲染 RGBA，倍率限制为 1 至 3 倍。
 pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String> {
     let scale = scale.clamp(1, 3) as f32;
-    let night = snapshot.night_mode();
     let language = snapshot.chinese_variant().tag();
     let state = ExportView {
         snapshot,
-        seal: if night {
-            crate::assets::night_seal(Arc::new(|| {}))
-        } else {
-            crate::assets::seal(Arc::new(|| {}))
-        },
+        seal_images: crate::assets::seal_images(Arc::new(|| {})),
     };
     let text = crate::fonts::text_system(language);
     let size = crate::chart::SIZE;

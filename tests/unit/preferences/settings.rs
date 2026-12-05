@@ -5,6 +5,8 @@ use super::*;
 fn preferences_round_trip_and_fill_new_fields() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
+    let mut seal_appearance = SealAppearance::default();
+    seal_appearance.select_custom(crate::color::Rgb(45, 91, 106));
     let preferences = Preferences {
         values: PreferenceValues {
             automatic_updates: false,
@@ -16,6 +18,7 @@ fn preferences_round_trip_and_fill_new_fields() {
                 chinese_variant: ChineseVariant::Traditional,
                 chart_chinese_variant: ChineseVariant::Simplified,
                 inward_label_position: InwardLabelPosition::Inline,
+                seal_appearance,
                 restore_layout: false,
                 remember_display: true,
                 export_scale: ExportScale::Ultra,
@@ -55,6 +58,10 @@ fn preferences_round_trip_and_fill_new_fields() {
         ChineseVariant::Simplified
     );
     assert_eq!(partial.palette, Palette::default());
+    assert_eq!(
+        partial.values.workspace.seal_appearance,
+        SealAppearance::default()
+    );
     assert_eq!(partial.display, Display::default());
 }
 

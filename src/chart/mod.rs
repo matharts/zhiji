@@ -10,11 +10,12 @@ mod palace;
 pub(crate) use coordinates::SIZE;
 pub(crate) use geometry::{Layout, palace_rect};
 
-use rune::{Color, El, Image, LineCap, Shape, TextStyle, canvas, el, text};
+use rune::{Color, El, LineCap, Shape, TextStyle, canvas, el, text};
 #[cfg(test)]
 use zhiji_core::Chart;
 use zhiji_ui::ColorToken;
 
+use crate::assets::SealGraphic;
 #[cfg(test)]
 use crate::color::Palette;
 use crate::session::ChartView;
@@ -399,7 +400,7 @@ fn chart_drawing_with_motion(
 /// 绘制无动画命盘，供离屏输出等固定快照场景使用。
 pub(crate) fn render(
     view: ChartView<'_>,
-    seal: Option<&Image>,
+    seal: Option<SealGraphic<'_>>,
     scale: f32,
     night: bool,
     inward_label_position: InwardLabelPosition,
@@ -410,7 +411,7 @@ pub(crate) fn render(
 /// 将绘制数据组合为 Rune 元素，按参数选择静态标签或独立动画轨道。
 pub(crate) fn render_with_motion(
     view: ChartView<'_>,
-    seal: Option<&Image>,
+    seal: Option<SealGraphic<'_>>,
     scale: f32,
     night: bool,
     animated: bool,
@@ -439,12 +440,10 @@ pub(crate) fn render_with_motion(
         );
     }
     if let Some(seal) = seal {
-        let (width, height) = crate::assets::SEAL_SIZE;
         for [x, y] in drawing.seals {
             content = content.child(
-                el().key(format!("seal-{x}-{y}"))
-                    .size(width, height)
-                    .pixels(seal.pixels())
+                seal.element()
+                    .key(format!("seal-{x}-{y}"))
                     .absolute(x, y)
                     .transition(rune::Transition::scale(0.94).springs(motion::CHANGE)),
             );

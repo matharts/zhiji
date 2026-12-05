@@ -3,6 +3,40 @@ use crate::app::AppState;
 
 #[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
+/// 验证导出与复制按发起时的主题与印色绘制，并区分印底与篆文。
+fn image_renders_the_captured_seal_appearance() {
+    use crate::color::Rgb;
+    use crate::preferences::seal::{SealAppearance, SealPreset};
+
+    let mut appearance = SealAppearance::default();
+    appearance.select_preset(SealPreset::Celadon);
+    let mut state = AppState::with_input(crate::scenes::sample_input(false));
+    state.workspace.set_night_mode(true);
+    state.workspace.set_seal_appearance(appearance);
+    let exported = state.workspace.capture_export_image();
+
+    appearance.select_custom(Rgb(220, 210, 180));
+    state.workspace.set_night_mode(false);
+    state.workspace.set_seal_appearance(appearance);
+    let copied = state.workspace.capture_copy_image();
+    state
+        .workspace
+        .set_seal_appearance(SealAppearance::default());
+
+    for (image, surface, ink) in [
+        (exported, [56, 84, 63, 255], [201, 222, 196, 255]),
+        (copied, [220, 210, 180, 255], [0, 0, 0, 255]),
+    ] {
+        let raster = rasterize(image, 2).unwrap();
+        let width = raster.width as usize;
+        let pixels = raster.rgba.as_chunks::<4>().0;
+        assert_eq!(pixels[680 * width + 970], surface);
+        assert!((662..738).any(|y| pixels[y * width + 962..y * width + 1004].contains(&ink)));
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter for offscreen rendering"]
 /// 验证夜间导出使用任务发起时冻结的盘面背景。
 fn night_export_uses_the_captured_chart_background() {
     let mut state = AppState::with_input(crate::scenes::sample_input(false));
@@ -199,7 +233,7 @@ fn snapshot_keeps_the_requested_chart_without_interactive_palaces() {
 
     let state = ExportView {
         snapshot,
-        seal: crate::assets::seal(Arc::new(|| {})),
+        seal_images: crate::assets::seal_images(Arc::new(|| {})),
     };
     let mut runtime = Runtime::new(state, view, (660.0, 660.0), Env::new(false, 1.0));
     runtime.frame(0.0);
@@ -225,7 +259,7 @@ fn export_renders_annotations_without_selection_handles() {
         .with_annotations(app.workspace.marking_for_test().marks().to_vec());
     let state = ExportView {
         snapshot,
-        seal: crate::assets::seal(Arc::new(|| {})),
+        seal_images: crate::assets::seal_images(Arc::new(|| {})),
     };
     let mut runtime = Runtime::new(state, view, (660.0, 660.0), Env::new(false, 1.0));
     runtime.frame(0.0);

@@ -6,6 +6,7 @@ const GPU_TESTS = [
   'export::render::tests::export_restores_the_interface_font_language',
   'export::render::tests::export_uses_chart_variant_independently_of_interface',
   'export::render::tests::image_renders_the_captured_inward_label_position',
+  'export::render::tests::image_renders_the_captured_seal_appearance',
   'export::tests::flow::chosen_path_exports_a_real_chart_via_the_background_worker',
   'export::tests::flow::flying_export_contains_the_four_default_colors',
   'export::tests::flow::export_matches_visual_fixture_after_worker_completes',

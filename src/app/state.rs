@@ -6,6 +6,7 @@ use zhiji_core::Input;
 
 use crate::preferences::PreferencesHost;
 use crate::preferences::color_editor::ColorEdit;
+use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::{
     AppearanceMode, PreferenceChange, PreferenceValues, Preferences, WindowLayout,
 };
@@ -20,14 +21,13 @@ pub(crate) struct AppState {
     pub(crate) workspace: Workspace,
     pub(crate) document: crate::draft::DraftState,
     pub(crate) tasks: Tasks,
-    pub(crate) seal: Option<Image>,
-    pub(crate) night_seal: Option<Image>,
+    pub(crate) seal_images: Option<&'static crate::assets::SealImages>,
     pub(crate) app_icon: Option<Image>,
     pub(crate) window_size: Option<(f32, f32)>,
     pub(crate) window_position: Option<(f32, f32)>,
     pub(super) preferences_path: Option<std::path::PathBuf>,
     pending_window_size: Option<(f32, f32)>,
-    submitted_palette: Option<crate::color::Palette>,
+    submitted_colors: Option<(crate::color::Palette, SealAppearance)>,
     pub(super) preference_writer: crate::preferences::persistence::PreferenceWriter,
     pub(crate) preferences_error: bool,
     pub(super) preferences_recovery: super::preferences::Recovery,
@@ -226,6 +226,7 @@ impl AppState {
             PreferenceChange::InwardLabelPosition(value) => {
                 self.workspace.set_inward_label_position(value);
             }
+            PreferenceChange::SealAppearance(value) => self.workspace.set_seal_appearance(value),
             PreferenceChange::RestoreLayout(value) => self.workspace.set_restore_layout(value),
             PreferenceChange::RememberDisplay(value) => self.workspace.set_remember_display(value),
             PreferenceChange::ExportScale(value) => self.workspace.set_export_scale(value),
@@ -340,7 +341,10 @@ impl AppState {
             self.pending_window_size = None;
             self.window_position = None;
         }
-        self.submitted_palette = Some(self.workspace.session().palette().clone());
+        self.submitted_colors = Some((
+            self.workspace.session().palette().clone(),
+            self.workspace.preferences().seal_appearance,
+        ));
         self.preferences_error = false;
     }
 
@@ -362,7 +366,10 @@ impl AppState {
     /// 冻结当前偏好并提交串行写入；已提交配色阻止失败后的逐帧重试。
     pub(super) fn persist_preferences(&mut self) {
         let preferences = self.current_preferences();
-        self.submitted_palette = Some(preferences.palette.clone());
+        self.submitted_colors = Some((
+            preferences.palette.clone(),
+            preferences.values.workspace.seal_appearance,
+        ));
         if matches!(
             self.preferences_recovery,
             super::preferences::Recovery::Blocked(_)
@@ -441,14 +448,13 @@ impl AppState {
             launch: super::launch::Launch::default(),
             document,
             tasks: Tasks::default(),
-            seal: None,
-            night_seal: None,
+            seal_images: None,
             app_icon: None,
             window_size: None,
             window_position: None,
             preferences_path: None,
             pending_window_size: None,
-            submitted_palette: None,
+            submitted_colors: None,
             preference_writer: crate::preferences::persistence::PreferenceWriter::default(),
             preferences_error: false,
             preferences_recovery: super::preferences::Recovery::Healthy,
@@ -673,8 +679,14 @@ impl AppState {
             | self.tasks.copy_image.expire_feedback()
             | self.document.expire_feedback();
         if self.preferences_path.is_some()
-            && self.workspace.color_editor().active_color().is_none()
-            && self.submitted_palette.as_ref() != Some(self.workspace.session().palette())
+            && self.workspace.color_editor().active_target().is_none()
+            && self
+                .submitted_colors
+                .as_ref()
+                .is_none_or(|(palette, seal)| {
+                    palette != self.workspace.session().palette()
+                        || *seal != self.workspace.preferences().seal_appearance
+                })
         {
             self.persist_preferences();
             changed = true;
@@ -722,8 +734,7 @@ pub(crate) fn setup(state: &mut AppState, wake: Waker) {
         eprintln!("安装系统退出处理失败：{error}");
     }
     state.workspace.set_waker(wake.clone());
-    state.seal = Some(crate::assets::seal(wake.clone()));
-    state.night_seal = Some(crate::assets::night_seal(wake.clone()));
+    state.seal_images = Some(crate::assets::seal_images(wake.clone()));
     state.app_icon = Some(crate::assets::app_icon(wake.clone()));
     state.launch.prepare(wake.clone());
     if !rune::tooling::is_headless() {
