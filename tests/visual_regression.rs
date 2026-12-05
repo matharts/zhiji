@@ -140,6 +140,48 @@ fn run(binary: &Path, arguments: &[&str]) {
 }
 
 #[test]
+/// 同一测试产物从另一个检出运行时，参考图与交互脚本跟随运行目录。
+fn fixtures_follow_the_test_checkout() {
+    const CHILD: &str = "ZHIJI_VISUAL_FIXTURE_TEST_CHILD";
+    const FILES: [(&str, &[u8]); 2] = [
+        (
+            "default-1x.png",
+            b"reference image in the execution checkout",
+        ),
+        (
+            "flying.json",
+            b"interaction script in the execution checkout",
+        ),
+    ];
+    if std::env::var_os(CHILD).is_some() {
+        for (file, bytes) in FILES {
+            assert_eq!(std::fs::read(fixture(file)).unwrap(), bytes);
+        }
+        return;
+    }
+
+    let checkout = tempfile::tempdir().unwrap();
+    let directory = checkout.path().join("tests/fixtures/visual");
+    std::fs::create_dir_all(&directory).unwrap();
+    for (file, bytes) in FILES {
+        std::fs::write(directory.join(file), bytes).unwrap();
+    }
+
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "fixtures_follow_the_test_checkout"])
+        .current_dir(checkout.path())
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed;"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
+#[test]
 /// 以可见变化作负向对照，验证比较器确实能拒绝回归。
 fn comparison_rejects_a_visible_change() {
     let expected = Image::read(&fixture("default-1x.png"));
