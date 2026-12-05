@@ -57,20 +57,27 @@ impl Rect {
             && p[1] <= self.max[1] + padding
     }
 
-    /// 保持中心不变地扩展过小边界，确保缩放柄具有可操作间距。
-    fn with_minimum_size(self) -> Self {
-        let center = [
-            (self.min[0] + self.max[0]) / 2.0,
-            (self.min[1] + self.max[1]) / 2.0,
-        ];
-        let half = [
-            self.width().max(MIN_SIDE) / 2.0,
-            self.height().max(MIN_SIDE) / 2.0,
-        ];
-        Self {
-            min: [center[0] - half[0], center[1] - half[1]],
-            max: [center[0] + half[0], center[1] + half[1]],
+    /// 只扩展过短的轴，保留其他轴的原始端点。
+    fn with_minimum_size(mut self) -> Self {
+        for (min, max) in self.min.iter_mut().zip(&mut self.max) {
+            let length = *max - *min;
+            if length < MIN_SIDE {
+                let margin = (MIN_SIDE - length) / 2.0;
+                *min -= margin;
+                *max += margin;
+            }
         }
+        self
+    }
+
+    /// 将点映射到目标边界，并约束插值后的坐标以消除盘边的浮点越界。
+    fn map_point_to(self, target: Self, point: Point) -> Point {
+        std::array::from_fn(|axis| {
+            let source_size = self.max[axis] - self.min[axis];
+            let fraction = (point[axis] - self.min[axis]) / source_size;
+            let target_size = target.max[axis] - target.min[axis];
+            (target.min[axis] + fraction * target_size).clamp(0.0, SIZE)
+        })
     }
 }
 
@@ -369,10 +376,7 @@ pub(super) fn resize(original: &Mark, handle: Handle, delta: Point) -> Mark {
         return result;
     };
     let new = resized_rect(old, handle, [point[0] + delta[0], point[1] + delta[1]]);
-    let map = |p: &mut Point| {
-        p[0] = new.min[0] + (p[0] - old.min[0]) / old.width() * new.width();
-        p[1] = new.min[1] + (p[1] - old.min[1]) / old.height() * new.height();
-    };
+    let map = |point: &mut Point| *point = old.map_point_to(new, *point);
     match &mut result.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
             map(&mut points[0]);
@@ -463,8 +467,7 @@ pub(super) fn resize_into(
     };
     let new = resized_rect(old, handle, [p[0] + delta[0], p[1] + delta[1]]);
     for (source, target) in source.iter().zip(target.iter_mut()) {
-        target[0] = new.min[0] + (source[0] - old.min[0]) / old.width() * new.width();
-        target[1] = new.min[1] + (source[1] - old.min[1]) / old.height() * new.height();
+        *target = old.map_point_to(new, *source);
     }
     result.stroke_width = if source.len() == 1 {
         let factor = (new.width() / old.width()).max(new.height() / old.height());
