@@ -491,13 +491,11 @@ impl InputEditor {
     pub(super) fn submit(&mut self) -> SubmitOutcome {
         use model::SubmitFeedback;
         self.step_back = false;
-        if let SubmitFeedback::Invalid(invalid) = self.draft.submit() {
-            return SubmitOutcome::NeedsFocus(invalid);
-        }
-        match self.draft.mode {
-            DateMode::Solar => self.submit_solar(),
-            DateMode::Lunar => self.submit_lunar(),
-            DateMode::Pillars => self.submit_pillars(),
+        match self.draft.submit() {
+            SubmitFeedback::Invalid(invalid) => SubmitOutcome::NeedsFocus(invalid),
+            SubmitFeedback::Solar(clock) => self.submit_solar(clock),
+            SubmitFeedback::Lunar => self.submit_lunar(),
+            SubmitFeedback::Pillars => self.submit_pillars(),
         }
     }
 
@@ -552,7 +550,7 @@ impl InputEditor {
     }
 
     /// 公历先确认地点时区，再解析钟表时间并处理夏令时重复或跳空。
-    fn submit_solar(&mut self) -> SubmitOutcome {
+    fn submit_solar(&mut self, clock: zhiji_calendar::CivilDateTime) -> SubmitOutcome {
         use zhiji_calendar::{LocalTimeResolution, Longitude};
         let place = self.draft.places.committed().cloned();
         let selection = place.as_ref().map(|p| p.selection.clone());
@@ -584,19 +582,6 @@ impl InputEditor {
         else {
             self.draft.status = InputStatus::BirthplaceLongitudeInvalid;
             return SubmitOutcome::Failed;
-        };
-        let solar = &self.draft.solar;
-        let (Some(day), Some(hour), Some(minute)) = (solar.day(), solar.hour(), solar.minute())
-        else {
-            self.draft.status = InputStatus::SolarRequired;
-            return SubmitOutcome::Failed;
-        };
-        let clock = match calculation::solar_clock(solar.year(), solar.month(), day, hour, minute) {
-            Ok(clock) => clock,
-            Err(error) => {
-                self.draft.status = date_input_status(error);
-                return SubmitOutcome::Failed;
-            }
         };
         let resolved = match zhiji_calendar::resolve_local_time(&zone, clock) {
             Ok(LocalTimeResolution::Unique(value)) => value,

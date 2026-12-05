@@ -96,10 +96,10 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         t(format!("{} 年 {} 月", solar.year(), solar.month())),
     )
     .gap(2.0);
-    let first = usize::from(solar.first_weekday());
+    let month = solar.month_info();
     for slot in 0..42 {
-        let day = slot as i16 - first as i16 + 1;
-        if day < 1 || day > i16::from(solar.days_in_month()) {
+        let day = slot as i16 - i16::from(month.first_weekday) + 1;
+        if day < 1 || day > i16::from(month.days) {
             days = days.cell(
                 el().key(format!("solar-empty-{slot}"))
                     .h(32.0)

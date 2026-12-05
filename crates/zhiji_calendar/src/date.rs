@@ -9,6 +9,26 @@ pub enum CivilCalendar {
     GregorianReform1582,
 }
 
+/// 前推格里高利历月份的网格信息。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GregorianMonth {
+    pub days: u8,
+    /// 月首星期，星期日为 0，星期六为 6。
+    pub first_weekday: u8,
+}
+
+impl GregorianMonth {
+    /// 用民用日期构造时的同一规则计算月长和月首星期。
+    pub fn new(year: i32, month: u8) -> Result<Self> {
+        validate_year(year)?;
+        let first = gregorian(year, month, 1)?;
+        Ok(Self {
+            days: first.month().length(year),
+            first_weekday: first.weekday().number_days_from_sunday(),
+        })
+    }
+}
+
 /// 已通过所选历法校验的民用日期，年份范围为 1 至 9999。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SolarDate {
@@ -21,9 +41,7 @@ pub struct SolarDate {
 impl SolarDate {
     /// 校验民用日期；校验通过不保证该日期属于农历后端的可用范围。
     pub fn new(year: i32, month: u8, day: u8, calendar: CivilCalendar) -> Result<Self> {
-        if !(1..=9999).contains(&year) {
-            return Err(Error::YearOutOfRange);
-        }
+        validate_year(year)?;
         if !(1..=12).contains(&month) {
             return Err(Error::InvalidSolarDate);
         }
@@ -132,6 +150,15 @@ impl SolarDate {
                 )
             }
         }
+    }
+}
+
+/// 民用日期与网格共用可表示的年份范围。
+fn validate_year(year: i32) -> Result<()> {
+    if (1..=9999).contains(&year) {
+        Ok(())
+    } else {
+        Err(Error::YearOutOfRange)
     }
 }
 

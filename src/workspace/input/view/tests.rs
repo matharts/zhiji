@@ -2,7 +2,10 @@ use super::*;
 use crate::session::DateChartInput;
 use crate::workspace::input::{
     InputEditor,
-    model::{CivilDate, DateMode, DatePopup, InputStatus, LunarPage, SolarSelect},
+    model::{
+        CivilDate, DateMode, DatePopup, DateValidation, InputStatus, LunarPage, SolarField,
+        SolarSelect,
+    },
 };
 use rune::el;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -657,10 +660,10 @@ fn input_editor_view_switches_modes_and_keeps_gender_in_draft() {
     tap(&mut runtime, "date-source-submit");
     assert_eq!(
         runtime.state.source.draft.status,
-        InputStatus::PillarRequired(
+        InputStatus::Required(DateValidation::Pillar(
             crate::workspace::input::model::PillarKey::Year,
-            crate::workspace::input::model::PillarPart::Stem
-        )
+            crate::workspace::input::model::PillarPart::Stem,
+        ))
     );
     assert!(runtime.state.source.is_open());
 }
@@ -719,7 +722,7 @@ fn input_editor_view_solar_time_lists_and_validation_focus() {
     tap(&mut runtime, "date-source-submit");
     assert_eq!(
         runtime.state.source.draft.status,
-        InputStatus::SolarRequired
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
     );
     assert!(runtime.elements().iter().any(|element| {
         element.focused
@@ -735,6 +738,15 @@ fn input_editor_view_solar_time_lists_and_validation_focus() {
     key(&mut runtime, Key::End);
     key(&mut runtime, Key::Enter);
     assert_eq!(runtime.state.source.draft.solar.hour(), Some(23));
+    tap(&mut runtime, "date-source-submit");
+    assert!(info(&runtime, "solar-minute").focused);
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.text.as_deref() == Some("请选择分钟。") })
+    );
+    assert!(runtime.state.source.last_result().is_none());
     tap(&mut runtime, "solar-minute");
     key(&mut runtime, Key::End);
     key(&mut runtime, Key::Enter);

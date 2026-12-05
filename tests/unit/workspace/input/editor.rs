@@ -1,4 +1,5 @@
 use super::*;
+use model::{DateValidation, SolarField};
 use zhiji_calendar::{LocalTimeResolution, ResolvedLocalTime, resolve_local_time};
 
 /// 固定表单只用于选择与提交契约，不读取系统日期或用户配置。
@@ -23,11 +24,14 @@ fn repeated_times() -> [ResolvedLocalTime; 2] {
 /// 选择操作只作用于当前步骤，返回后晚到的旧选择不会清除新反馈。
 fn selections_are_rejected_outside_their_confirmation_step() {
     let mut editor = editor();
-    editor.draft.status = InputStatus::SolarRequired;
+    editor.draft.status = InputStatus::Required(DateValidation::Solar(SolarField::Day));
     assert!(!editor.select_candidate(0));
     assert!(!editor.select_zone("Asia/Shanghai"));
     assert!(!editor.select_fold(repeated_times()[0]));
-    assert_eq!(editor.draft.status, InputStatus::SolarRequired);
+    assert_eq!(
+        editor.draft.status,
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
+    );
     assert!(matches!(editor.step(), InputStep::Editing));
 }
 
@@ -148,10 +152,13 @@ fn timezone_selection_accepts_only_the_current_place_options() {
     assert!(!editor.zone_is_selected("Asia/Shanghai"));
     assert!(editor.draft.status.is_empty());
     editor.back();
-    editor.draft.status = InputStatus::SolarRequired;
+    editor.draft.status = InputStatus::Required(DateValidation::Solar(SolarField::Day));
     assert!(!editor.select_zone("Asia/Shanghai"));
     assert!(!editor.zone_is_selected("Asia/Urumqi"));
-    assert_eq!(editor.draft.status, InputStatus::SolarRequired);
+    assert_eq!(
+        editor.draft.status,
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
+    );
 }
 
 #[test]
@@ -177,10 +184,13 @@ fn repeated_time_selection_rejects_unrelated_and_cancelled_choices() {
     assert!(!editor.select_fold(invalid));
     assert!(editor.fold_is_selected(options[1]));
     editor.back();
-    editor.draft.status = InputStatus::SolarRequired;
+    editor.draft.status = InputStatus::Required(DateValidation::Solar(SolarField::Day));
     assert!(!editor.select_fold(options[0]));
     assert!(!editor.fold_is_selected(options[1]));
-    assert_eq!(editor.draft.status, InputStatus::SolarRequired);
+    assert_eq!(
+        editor.draft.status,
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
+    );
 }
 
 #[test]
@@ -189,9 +199,12 @@ fn invalid_submission_returns_a_focus_intent_without_view_keys() {
     let mut editor = editor();
     assert!(matches!(
         editor.submit(),
-        SubmitOutcome::NeedsFocus(model::DateValidation::SolarTime)
+        SubmitOutcome::NeedsFocus(DateValidation::Solar(SolarField::Day))
     ));
-    assert_eq!(editor.draft.status, InputStatus::SolarRequired);
+    assert_eq!(
+        editor.draft.status,
+        InputStatus::Required(DateValidation::Solar(SolarField::Day))
+    );
     assert!(editor.focus_versions.is_empty());
 }
 
