@@ -12,6 +12,17 @@ fn mark(kind: MarkKind) -> Mark {
 }
 
 #[test]
+/// 扩展短轴时保留长轴的分数端点，避免缩放源边界缩小。
+fn minimum_handle_size_preserves_the_axis_already_wide_enough() {
+    let right = 620.0_f32.next_up();
+    let source = Rect::from_points([610.0, 120.0], [right, 124.0]);
+    assert_eq!(
+        source.with_minimum_size(),
+        Rect::from_points([610.0, 118.0], [right, 126.0])
+    );
+}
+
+#[test]
 /// 验证复用缓冲的几何变换与普通变换结果一致。
 fn reused_point_buffers_match_existing_transforms() {
     for points in [
