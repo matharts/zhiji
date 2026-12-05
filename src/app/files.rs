@@ -5,13 +5,13 @@ use std::{collections::VecDeque, path::PathBuf};
 use zhiji_ui::{ColorToken, ConfirmationDialog, dialog_button};
 
 use super::AppState;
-use super::lifecycle::{Closing, ExitIntent};
+use super::lifecycle::{Closing, ExitAttempt, ExitIntent};
 use crate::draft::{OpenedDraft, SaveOutcome};
 
 enum Intent {
     New,
     Open(Box<OpenedDraft>),
-    Exit(ExitIntent),
+    Exit(ExitAttempt),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,7 +25,6 @@ enum Stage {
 pub(super) struct FileFlow {
     pending: Option<(Intent, Stage)>,
     title: Option<String>,
-    copy_completed: bool,
     pub(super) closing: Option<Closing>,
     external: VecDeque<PathBuf>,
     external_active: Option<PathBuf>,
@@ -208,8 +207,7 @@ impl AppState {
         }
         self.workspace.commit_document_edits();
         self.tasks.export.request_close(self.waker.clone());
-        self.file_flow.copy_completed = false;
-        self.file_flow.pending = Some((Intent::Exit(intent), Stage::Waiting));
+        self.file_flow.pending = Some((Intent::Exit(ExitAttempt::new(intent)), Stage::Waiting));
         self.poll_files(tx);
     }
 
@@ -293,7 +291,7 @@ impl AppState {
         self.file_flow.pending = None;
     }
 
-    /// 安装已校验文档或进入退出收尾；复制刚完成时保留窗口反馈。
+    /// 执行已获批准的新建、打开或退出动作。
     fn complete_file_intent(&mut self, intent: Intent, tx: &mut Tx) {
         match intent {
             Intent::New => {
@@ -303,16 +301,7 @@ impl AppState {
                 tx.animated();
             }
             Intent::Open(draft) => self.install_opened_draft(*draft, tx),
-            Intent::Exit(intent) => {
-                if std::mem::take(&mut self.file_flow.copy_completed) {
-                    if let Some(handle) = &self.app_handle {
-                        handle.open();
-                    }
-                    tx.instant();
-                } else {
-                    self.finish_exit(intent, tx);
-                }
-            }
+            Intent::Exit(attempt) => self.approve_exit(attempt, tx),
         }
     }
 
@@ -328,8 +317,8 @@ impl AppState {
 
     /// 退出等待期间记住复制完成事件，避免反馈尚未展示就结束进程。
     pub(super) fn note_copy_completion(&mut self, completed: bool) {
-        if matches!(self.file_flow.pending, Some((Intent::Exit(_), _))) {
-            self.file_flow.copy_completed |= completed;
+        if let Some((Intent::Exit(attempt), _)) = &mut self.file_flow.pending {
+            attempt.note_copy_completion(completed);
         }
     }
 

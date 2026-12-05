@@ -738,8 +738,8 @@ fn closing_the_color_editor_persists_the_global_palette() {
 }
 
 #[test]
-/// 验证关闭等待草稿时仍记住复制完成。
-fn completed_copy_is_remembered_while_close_waits_for_draft() {
+/// 等待草稿时的复制结果只会推迟当次退出。
+fn completed_copy_only_defers_the_quit_waiting_for_the_draft() {
     let (copy_done, copy_wait) = mpsc::channel();
     let (draft_done, draft_wait) = mpsc::channel();
     let mut state = AppState {
@@ -780,6 +780,8 @@ fn completed_copy_is_remembered_while_close_waits_for_draft() {
         runtime.shell_request.is_none(),
         "completed copy must reopen the window after persistent writes finish"
     );
+    runtime.update(AppState::request_quit);
+    assert!(matches!(runtime.shell_request, Some(rune::Shell::Quit)));
 }
 
 #[test]
