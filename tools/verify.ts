@@ -9,7 +9,7 @@ import { verifyResources } from './checks/resources.ts';
 import { verifyRust } from './checks/rust.ts';
 import { verifyTypes } from './checks/types.ts';
 import { verifyUpdates } from './checks/updates.ts';
-import { verifyWebsite } from './checks/website.ts';
+import { verifyWebsite, verifyWebsiteBrowser } from './checks/website.ts';
 import { runCli } from './cli.ts';
 
 /** 先核验公共资源，再在隔离配置目录中执行对应检查并清理临时环境。 */
@@ -20,16 +20,11 @@ function main(): void {
     return;
   }
   const { mode, offline, appBundle } = parseArguments(args);
-  if (mode !== 'types' && mode !== 'website') verifyResources();
+  if (mode === 'types') return verifyTypes();
+  if (mode === 'website') return verifyWebsite(offline);
+  if (mode === 'website-browser') return verifyWebsiteBrowser(offline);
+  verifyResources();
   if (mode === 'resources') return;
-  if (mode === 'types') {
-    verifyTypes();
-    return;
-  }
-  if (mode === 'website') {
-    verifyWebsite(offline);
-    return;
-  }
   const directory = mkdtempSync(join(tmpdir(), 'zhiji-check-'));
   const env = { ...process.env, ZHIJI_CONFIG_DIR: directory };
   try {

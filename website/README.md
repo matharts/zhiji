@@ -7,7 +7,14 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-从仓库根目录运行 `mise exec -- node tools/verify.ts website`。Chromium 安装后在 `website/` 运行 `pnpm test:browser` 验证构建产物的下载流程。
+从仓库根目录运行与 CI 相同的两步检查。
+
+```sh
+mise exec -- node tools/verify.ts website
+mise exec -- node tools/verify.ts website-browser
+```
+
+第一步运行单测、检查类型并构建官网。第二步使用 Chromium 检查刚构建的页面。依赖和 Chromium 已缓存时，两步都可加 `--offline`。
 
 [官网 CI](../.github/workflows/website.yml) · [官网部署](../docs/releasing.md#官网部署)
 
