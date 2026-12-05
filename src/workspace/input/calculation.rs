@@ -5,7 +5,7 @@ use std::fmt;
 use zhiji_calendar::{
     Calendar, CivilDateTime, Longitude, LunarDate, ResolvedLocalTime, apparent_solar_time,
 };
-use zhiji_core::{Branch, Gender, Input, Month, Stem, calculate};
+use zhiji_core::{Branch, Gender, Month, Stem, natal_foundation};
 
 use crate::session::DateChartInput;
 
@@ -62,15 +62,7 @@ fn build(
     let branch = Branch::from_index(year_index % 12).expect("year branch index is in 0..12");
     let month = Month::new(month).expect("derived lunar month is in 1..=12");
     let hour = Branch::from_index(hour).ok_or(DateInputError::InvalidHour)?;
-    let input = Input {
-        gender,
-        stem: Some(stem),
-        branch: Some(branch),
-        month: Some(month),
-        hour: Some(hour),
-        ..Input::default()
-    };
-    let bureau = calculate(&input)
+    let bureau = natal_foundation(Some(stem), Some(month), Some(hour), None)
         .five_element
         .ok_or(DateInputError::MissingFiveElement)?
         .number;

@@ -207,6 +207,43 @@ pub struct FiveElement {
     pub name: &'static str,
 }
 
+/// 完整排盘和日期取数共用的命宫、五行局前置结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NatalFoundation {
+    pub main: Option<Branch>,
+    pub five_element: Option<FiveElement>,
+}
+
+/// 推导命宫和五行局；手选命宫优先于月、时推算。
+///
+/// 日期取数只需这组前置信息，无需构造完整排盘输入或命盘。
+pub fn natal_foundation(
+    stem: Option<Stem>,
+    month: Option<Month>,
+    hour: Option<Branch>,
+    manual_main: Option<Branch>,
+) -> NatalFoundation {
+    let main_index = manual_main.map(Branch::palace_index).or_else(|| {
+        month
+            .zip(hour)
+            .map(|(month, hour)| wrap(month.0 as i32 - 1 - hour.0 as i32))
+    });
+    let main = main_index.map(|index| Branch(((index + 2) % 12) as u8));
+    let five_element = stem.zip(main).map(|(stem, branch)| {
+        let number = FIVE_ELEMENTS[stem.0 as usize % 5][branch.0 as usize / 2];
+        let name = match number {
+            2 => "水二局",
+            3 => "木三局",
+            4 => "金四局",
+            5 => "土五局",
+            6 => "火六局",
+            _ => unreachable!(),
+        };
+        FiveElement { number, name }
+    });
+    NatalFoundation { main, five_element }
+}
+
 /// 一颗星及其生年、本宫向外和对宫向内四化标记。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Star {
@@ -265,13 +302,9 @@ fn names_for(main: Option<usize>, labels: &[&'static str; 12]) -> [Option<&'stat
 /// 根据允许不完整的输入计算当前可显示的模拟器数据。
 pub fn calculate(input: &Input) -> Chart {
     // 手动选择优先于月、时推算；月或时缺失时不推算命宫。
-    let main_index = input.main.map(Branch::palace_index).or_else(|| {
-        input
-            .month
-            .zip(input.hour)
-            .map(|(month, hour)| wrap(month.0 as i32 - 1 - hour.0 as i32))
-    });
-    let main = main_index.map(|i| Branch(((i + 2) % 12) as u8));
+    let foundation = natal_foundation(input.stem, input.month, input.hour, input.main);
+    let main = foundation.main;
+    let main_index = main.map(Branch::palace_index);
     let decade = input.decade.or(main);
     let decade_index = decade.map(Branch::palace_index);
     let yearly_index = input.yearly.map(Branch::palace_index);
@@ -284,18 +317,7 @@ pub fn calculate(input: &Input) -> Chart {
     let names = names_for(main_index, &PALACE_NAMES);
     let decade_names = names_for(decade_index, &DECADE_NAMES);
     let yearly_names = names_for(yearly_index, &YEARLY_NAMES);
-    let five_element = input.stem.zip(main).map(|(stem, branch)| {
-        let number = FIVE_ELEMENTS[stem.0 as usize % 5][branch.0 as usize / 2];
-        let name = match number {
-            2 => "水二局",
-            3 => "木三局",
-            4 => "金四局",
-            5 => "土五局",
-            6 => "火六局",
-            _ => unreachable!(),
-        };
-        FiveElement { number, name }
-    });
+    let five_element = foundation.five_element;
     let direction = input.stem.map(|stem| {
         let gender = if input.gender == Gender::Male { 1 } else { 0 };
         if gender == (stem.0 + 1) % 2 {
