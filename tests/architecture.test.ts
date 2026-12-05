@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { verifyRuneRevisions } from '../tools/checks/rune-revisions.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -41,15 +42,18 @@ test('功能模块不直接引用应用根状态或应用模块路径', () => {
   }
 });
 
-test('内部计算包与控件包保持独立的直接依赖', () => {
+/** 读取 Cargo 解析的成员路径与直接依赖，离线时也能检查清单。 */
+function workspacePackages(): { name: string; manifest_path: string; dependencies: { name: string }[] }[] {
   const result = spawnSync('cargo', ['metadata', '--locked', '--offline', '--no-deps', '--format-version', '1'], {
     cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const { packages } = JSON.parse(result.stdout) as {
-    packages: { name: string; dependencies: { name: string }[] }[];
-  };
+  return JSON.parse(result.stdout).packages;
+}
+
+test('内部计算包与控件包保持独立的直接依赖', () => {
+  const packages = workspacePackages();
   const rules = {
     zhiji_core: ['zhiji', 'zhiji_calendar', 'zhiji_ui', 'rune'],
     zhiji_calendar: ['zhiji', 'zhiji_core', 'zhiji_ui', 'rune'],
@@ -62,6 +66,32 @@ test('内部计算包与控件包保持独立的直接依赖', () => {
       assert.ok(!forbidden.includes(dependency.name), `${name} must not depend on ${dependency.name}`);
     }
   }
+});
+
+test('Rune 主依赖、补丁及成员清单固定在同一 Git 提交', () => {
+  const manifests = new Map(workspacePackages().map(({ manifest_path }) => [
+    relative(root, manifest_path).split(sep).join('/'),
+    readFileSync(manifest_path, 'utf8'),
+  ]));
+  verifyRuneRevisions(manifests);
+});
+
+test('Rune 检查同时指出补丁漂移和成员依赖缺少 rev 的位置', () => {
+  const rev = 'a'.repeat(40);
+  const git = 'https://github.com/anomalyco/rune';
+  const rootManifest = `[workspace.dependencies]
+rune = { git = "${git}", rev = "${rev}" }
+[patch.crates-io.naga]
+git = "${git}.git"
+rev = "${'b'.repeat(40)}"
+[patch.crates-io.other]
+git = "https://github.com/example/other"
+`;
+  const linkedManifest = `[target.'cfg(unix)'.dev-dependencies]
+renderer = { git = "ssh://git@github.com/anomalyco/rune", branch = "main" }
+`;
+  const manifests = new Map([['Cargo.toml', rootManifest], ['crates/sample/Cargo.toml', linkedManifest]]);
+  assert.throws(() => verifyRuneRevisions(manifests), /Cargo\.toml \[patch\.crates-io\.naga\].*\ncrates\/sample\/Cargo\.toml \[target\.cfg\(unix\)\.dev-dependencies\.renderer\].*\(missing rev\)/u);
 });
 
 test('Rust 具名函数和方法附带中文注释', () => {
