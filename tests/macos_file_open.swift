@@ -68,10 +68,11 @@ struct FileOpenCheck {
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: second)) as? [String: Any]
         guard (saved?["input"] as? [String: Any])?["female"] as? Bool == false else { throw Failure("没有保存被替换文档") }
         try open([broken], bundleURL, process.processIdentifier)
-        try wait("损坏反馈") { find(app, "marking-feedback") != nil }
+        let showsInvalidDraft = { texts(app).contains { $0.contains("无效的草稿") } }
+        try wait("损坏反馈", showsInvalidDraft)
         guard titleContains(app, first.lastPathComponent) else { throw Failure("损坏文件替换了当前文档") }
         // 等待错误反馈结束，后续打开不能覆盖尚未展示的错误。
-        try wait("错误反馈结束") { find(app, "marking-feedback") == nil }
+        try wait("错误反馈结束") { !showsInvalidDraft() }
         try wait("关闭测试窗口就绪") { !mainWindows(process.processIdentifier).isEmpty }
         try key(0x0d, .maskCommand, process.processIdentifier)
         try wait("关闭但保持进程") { windows(app).isEmpty && process.isRunning }
@@ -79,15 +80,19 @@ struct FileOpenCheck {
         try wait("关闭后恢复") { !windows(app).isEmpty && titleContains(app, second.lastPathComponent) }
         NSRunningApplication(processIdentifier: process.processIdentifier)?.activate(options: [.activateAllWindows])
         try wait("窗口前台激活") { NSRunningApplication(processIdentifier: process.processIdentifier)?.isActive == true }
+        var windowID: NSNumber?
         do {
-            try wait("系统主窗口就绪") { !mainWindows(process.processIdentifier).isEmpty }
+            try wait("系统主窗口就绪") {
+                windowID = mainWindows(process.processIdentifier).first?[kCGWindowNumber as String] as? NSNumber
+                return windowID != nil
+            }
         } catch {
             let owned = (CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []).filter {
                 ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == process.processIdentifier
             }
             throw Failure("系统窗口不可见：\(owned)")
         }
-        guard let windowID = mainWindows(process.processIdentifier).first?[kCGWindowNumber as String] as? NSNumber else { throw Failure("无法定位主窗口") }
+        guard let windowID else { throw Failure("无法定位主窗口") }
         try key(0x2e, .maskCommand, process.processIdentifier)
         // 台前调度下最小化窗口会退出 AX 窗口列表，使用系统窗口 ID 证明它仍存在但已离屏。
         try wait("最小化") {
@@ -172,19 +177,28 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t) throws {
     down.postToPid(pid); up.postToPid(pid)
 }
 @MainActor
+private final class FileOpenCompletion {
+    var outcome: Result<Void, Failure>?
+}
+
+@MainActor
 // 经 LaunchServices 向既有测试实例打开文件，并拒绝意外创建第二个进程。
 func open(_ urls: [URL], _ bundle: URL, _ pid: pid_t) throws {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
-    var finished = false
-    var failure: String?
-    NSWorkspace.shared.open(urls, withApplicationAt: bundle, configuration: configuration) { app, error in
+    let completion = FileOpenCompletion()
+    let opened: @Sendable (NSRunningApplication?, Error?) -> Void = { app, error in
         DispatchQueue.main.async {
-            if let error { failure = error.localizedDescription }
-            else if app?.processIdentifier != pid { failure = "外部打开创建了第二个实例" }
-            finished = true
+            if let error {
+                completion.outcome = .failure(Failure(error.localizedDescription))
+            } else if app?.processIdentifier != pid {
+                completion.outcome = .failure(Failure("外部打开创建了第二个实例"))
+            } else {
+                completion.outcome = .success(())
+            }
         }
     }
-    try wait("投递打开请求") { finished }
-    if let failure { throw Failure(failure) }
+    NSWorkspace.shared.open(urls, withApplicationAt: bundle, configuration: configuration, completionHandler: opened)
+    try wait("投递打开请求") { completion.outcome != nil }
+    if case let .failure(error) = completion.outcome { throw error }
 }

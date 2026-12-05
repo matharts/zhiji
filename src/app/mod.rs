@@ -1,5 +1,6 @@
 //! 应用根状态、窗口呈现和生命周期协调。
 
+mod file_flow;
 pub(crate) mod help;
 pub(crate) mod keyboard;
 pub(crate) mod launch;

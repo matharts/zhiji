@@ -1,56 +1,21 @@
-//! 文档切换决策独立于文件读写，后台成功不能丢弃之后产生的新编辑。
+//! 将草稿切换决策接到文件读写、系统请求及窗口交互。
 use crate::i18n::{regular_label, t};
 use rune::{El, Tx, col, row};
-use std::{collections::VecDeque, path::PathBuf};
+use std::path::PathBuf;
 use zhiji_ui::{ColorToken, ConfirmationDialog, dialog_button};
 
 use super::AppState;
-use super::lifecycle::{Closing, ExitAttempt, ExitIntent};
+use super::file_flow::{
+    CloseEvents, ExitIntent, ExternalOpen, FileDecision, Intent, UnsavedDecision,
+};
 use crate::draft::{OpenedDraft, SaveOutcome};
 
-enum Intent {
-    New,
-    Open(Box<OpenedDraft>),
-    Exit(ExitAttempt),
-}
+pub(crate) use super::file_flow::UnsavedChoice;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    Decide,
-    Saving,
-    Waiting,
-}
-
-#[derive(Default)]
-pub(super) struct FileFlow {
-    pending: Option<(Intent, Stage)>,
-    title: Option<String>,
-    pub(super) closing: Option<Closing>,
-    external: VecDeque<PathBuf>,
-    external_active: Option<PathBuf>,
-    external_error: Option<String>,
-}
-
-impl FileFlow {
-    /// 系统打开或激活可取代尚未完成的退出，保留当前文档和在途保存。
-    fn cancel_exit(&mut self) {
-        self.closing = None;
-        if matches!(self.pending, Some((Intent::Exit(_), _))) {
-            self.pending = None;
-        }
-    }
-}
-
-pub(crate) enum UnsavedChoice {
-    Save,
-    Discard,
-    Cancel,
-}
-
-/// 文件轮询的可见变化及本次消费的保存结果，供关闭收尾直接使用。
+/// 文件轮询的可见变化及本轮关闭需要的任务事件。
 pub(super) struct FileProgress {
     pub(super) changed: bool,
-    pub(super) save_outcome: Option<SaveOutcome>,
+    pub(super) close: CloseEvents,
 }
 
 impl AppState {
@@ -69,33 +34,7 @@ impl AppState {
             #[cfg(target_os = "macos")]
             crate::platform::documents::reveal();
         }
-        // 新的明确打开操作取代退出意图，在途保存仍由草稿任务完成。
-        self.file_flow.cancel_exit();
-        match paths {
-            Ok(mut paths) if paths.len() == 1 => {
-                let path = paths.remove(0);
-                if self.document.path() != Some(path.as_path())
-                    && !self.file_flow.external.contains(&path)
-                    && self.file_flow.external_active.as_ref() != Some(&path)
-                {
-                    if self.file_flow.external.len() < 16 {
-                        self.file_flow.external.push_back(path);
-                    } else {
-                        self.file_flow
-                            .external_error
-                            .get_or_insert_with(|| "打开请求过多，请处理当前文件后重试。".into());
-                    }
-                }
-            }
-            Ok(_) => {
-                self.file_flow
-                    .external_error
-                    .get_or_insert_with(|| "一次只能打开一份草稿，请选择一个文件。".into());
-            }
-            Err(error) => {
-                self.file_flow.external_error.get_or_insert(error);
-            }
-        }
+        self.file_flow.queue_external(paths, self.document.path());
         self.poll_external_files(tx);
         self.wake_draft_feedback(tx);
         tx.instant();
@@ -120,31 +59,23 @@ impl AppState {
     /// 在模态和文件任务空闲后顺序处理外部打开队列，错误反馈期间暂缓下一项。
     fn poll_external_files(&mut self, tx: &mut Tx) -> bool {
         let expired = self.document.expire_feedback();
-        if !self.document.is_busy() && self.file_flow.pending.is_none() {
-            self.file_flow.external_active = None;
-        }
-        if self.is_closing()
-            || self.preferences_prompt_active()
-            || self.file_prompt_active()
+        let blocked = self.preferences_prompt_active()
             || self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
-            || !self.draft_tasks_idle(false)
-            || self.document.feedback().is_some_and(|(ok, _)| !ok)
+            || self.tasks.export.is_busy()
+            || self.document.feedback().is_some_and(|(ok, _)| !ok);
+        match self
+            .file_flow
+            .next_external(self.document.path(), self.document.is_busy(), blocked)
         {
-            return expired;
-        }
-        if let Some(error) = self.file_flow.external_error.take() {
-            self.document.report_open_error(&error);
-            self.wake_draft_feedback(tx);
-            return true;
-        }
-        while let Some(path) = self.file_flow.external.pop_front() {
-            if self.document.path() != Some(path.as_path()) {
-                self.file_flow.external_active = Some(path.clone());
-                return self.document.open_path(path, self.waker.clone());
+            Some(ExternalOpen::Path(path)) => self.document.open_path(path, self.waker.clone()),
+            Some(ExternalOpen::Error(error)) => {
+                self.document.report_open_error(&error);
+                self.wake_draft_feedback(tx);
+                true
             }
+            None => expired,
         }
-        expired
     }
 
     /// 将当前工作区与最后成功保存基线比较。
@@ -168,12 +99,12 @@ impl AppState {
 
     /// 判断文件切换流程是否正在等待未保存内容的处理决定。
     pub(crate) fn unsaved_prompt(&self) -> bool {
-        matches!(self.file_flow.pending, Some((_, Stage::Decide)))
+        self.file_flow.unsaved_prompt()
     }
 
     /// 判断是否有文件意图正在独占交互。
     pub(crate) fn file_prompt_active(&self) -> bool {
-        self.file_flow.pending.is_some()
+        self.file_flow.has_pending()
     }
 
     /// 普通工作区命令等待当前窗口操作或模态结束。
@@ -227,12 +158,11 @@ impl AppState {
             return;
         }
         self.launch.finish();
-        if self.file_flow.pending.is_some() {
+        if !self.file_flow.request_exit(intent) {
             return;
         }
         self.workspace.commit_document_edits();
         self.tasks.export.request_close(self.waker.clone());
-        self.file_flow.pending = Some((Intent::Exit(ExitAttempt::new(intent)), Stage::Waiting));
         self.poll_files(tx);
     }
 
@@ -244,55 +174,39 @@ impl AppState {
         self.workspace.commit_document_edits();
         self.workspace.close_marking_more_menu();
         self.tasks.copy_image.clear_feedback();
-        if self.document_modified() {
-            self.file_flow.pending = Some((Intent::New, Stage::Decide));
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
-            tx.instant();
-            return;
+        if let Some(decision) = self
+            .file_flow
+            .request_new(|| self.document.is_modified(&self.workspace))
+        {
+            self.apply_file_decision(decision, tx);
         }
-        self.complete_file_intent(Intent::New, tx);
         tx.instant();
     }
 
     /// 执行保存、放弃或取消决定；保存成功后仍需重查期间产生的新修改。
     pub(crate) fn resolve_unsaved(&mut self, choice: UnsavedChoice, tx: &mut Tx) {
-        if !self.unsaved_prompt() {
+        let Some(decision) = self.file_flow.choose(choice) else {
             return;
-        }
-        match choice {
-            UnsavedChoice::Cancel => self.file_flow.pending = None,
-            UnsavedChoice::Discard => {
-                let Some((intent, _)) = self.file_flow.pending.take() else {
-                    return;
-                };
+        };
+        match decision {
+            UnsavedDecision::Cancel => {}
+            UnsavedDecision::Discard(decision) => {
                 self.workspace.discard_pending_annotation_edits();
-                self.complete_file_intent(intent, tx);
+                self.apply_file_decision(decision, tx);
             }
-            UnsavedChoice::Save => {
-                if let Some((_, stage)) = &mut self.file_flow.pending {
-                    *stage = Stage::Saving;
-                }
-                self.save_draft_with_path(false, tx);
-            }
+            UnsavedDecision::Save => self.save_draft_with_path(false, tx),
         }
         tx.instant();
     }
 
     /// 判断是否正在为待执行的打开或退出动作保存文档。
     pub(super) fn saving_before_action(&self) -> bool {
-        matches!(self.file_flow.pending, Some((_, Stage::Saving)))
+        self.file_flow.saving_before_action()
     }
 
     /// 草稿写入已启动时并行保存设置，最终退出前仍检查最新快照。
     pub(super) fn save_preferences_during_exit_save(&mut self) {
-        if self.document.is_saving()
-            && matches!(
-                self.file_flow.pending,
-                Some((Intent::Exit(_), Stage::Saving))
-            )
-        {
+        if self.document.is_saving() && self.file_flow.saving_before_exit() {
             self.save_preferences_on_close();
         }
     }
@@ -310,7 +224,23 @@ impl AppState {
 
     /// 撤回待执行文件意图，不中断已经发起的后台保存。
     pub(super) fn cancel_unsaved(&mut self) {
-        self.file_flow.pending = None;
+        self.file_flow.cancel_pending();
+    }
+
+    /// 执行文件决策，文件流程保留自己的等待状态。
+    fn apply_file_decision(&mut self, decision: FileDecision, tx: &mut Tx) {
+        match decision {
+            FileDecision::Refresh => {}
+            FileDecision::ShowWindow | FileDecision::ShowCopyResult => {
+                if let Some(handle) = &self.app_handle {
+                    handle.open();
+                }
+                if matches!(decision, FileDecision::ShowCopyResult) {
+                    tx.instant();
+                }
+            }
+            FileDecision::Apply(intent) => self.complete_file_intent(intent, tx),
+        }
     }
 
     /// 执行已获批准的新建、打开或退出动作。
@@ -337,55 +267,49 @@ impl AppState {
         tx.animated();
     }
 
-    /// 退出等待期间记住复制完成事件，避免反馈尚未展示就结束进程。
-    pub(super) fn note_copy_completion(&mut self, completed: bool) {
-        if let Some((Intent::Exit(attempt), _)) = &mut self.file_flow.pending {
-            attempt.note_copy_completion(completed);
+    /// 一轮文档与复制轮询将保存结果交给文件决策，并报告关闭需要的事件。
+    pub(super) fn poll_file_activity(&mut self, tx: &mut Tx) -> FileProgress {
+        let draft_changed = self.document.poll();
+        if draft_changed && self.document.feedback().is_some() {
+            self.wake_draft_feedback(tx);
+        }
+        let copy_completed = self.tasks.copy_image.poll(tx);
+        self.file_flow.note_copy_completion(copy_completed);
+        if draft_changed
+            && self.document.confirmation().is_some()
+            && self.file_prompt_active()
+            && let Some(handle) = &self.app_handle
+        {
+            handle.open();
+        }
+        let (changed, outcome) = self.poll_files(tx);
+        FileProgress {
+            changed: changed | draft_changed | copy_completed,
+            close: CloseEvents {
+                draft_failed: draft_changed && outcome == Some(SaveOutcome::Failed),
+                copy_completed,
+            },
         }
     }
 
-    /// 接收保存和打开结果、重查修改状态、执行文件意图并同步窗口标题。
-    pub(super) fn poll_files(&mut self, tx: &mut Tx) -> FileProgress {
+    /// 消费已就绪的草稿结果，执行文件决策并同步窗口标题。
+    pub(super) fn poll_files(&mut self, tx: &mut Tx) -> (bool, Option<SaveOutcome>) {
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());
         let mut changed = false;
-        // 退出等待期间取走迟到的读取结果，由退出意图继续占用文件流程。
         if let Some(opened) = self.document.take_opened()
-            && !matches!(self.file_flow.pending, Some((Intent::Exit(_), _)))
+            && self.file_flow.accept_opened(opened)
         {
             self.workspace.commit_document_edits();
-            self.file_flow.pending = Some((Intent::Open(Box::new(opened)), Stage::Waiting));
             changed = true;
         }
-        let save_outcome = self.document.take_save_outcome();
-        if let Some(outcome) = save_outcome
-            && matches!(
-                self.file_flow.pending,
-                Some((_, Stage::Saving | Stage::Waiting))
-            )
+        let outcome = self.document.take_save_outcome();
+        if let Some(decision) =
+            self.file_flow
+                .advance_file(outcome, self.document.is_busy(), || {
+                    self.document.is_modified(&self.workspace)
+                })
         {
-            if outcome == SaveOutcome::Saved {
-                if let Some((_, stage)) = &mut self.file_flow.pending {
-                    *stage = Stage::Waiting;
-                }
-            } else {
-                self.file_flow.pending = None;
-                if let Some(handle) = &self.app_handle {
-                    handle.open();
-                }
-            }
-            changed = true;
-        }
-        if matches!(self.file_flow.pending, Some((_, Stage::Waiting))) && !self.document.is_busy() {
-            if self.document_modified() {
-                if let Some((_, stage)) = &mut self.file_flow.pending {
-                    *stage = Stage::Decide;
-                }
-                if let Some(handle) = &self.app_handle {
-                    handle.open();
-                }
-            } else if let Some((intent, _)) = self.file_flow.pending.take() {
-                self.complete_file_intent(intent, tx);
-            }
+            self.apply_file_decision(decision, tx);
             changed = true;
         }
         let label = self.document_label();
@@ -395,15 +319,12 @@ impl AppState {
         } else {
             format!("{label} — {app_name}")
         };
-        if self.file_flow.title.as_ref() != Some(&title) {
+        if self.document_title.as_ref() != Some(&title) {
             tx.set_title(title.clone());
-            self.file_flow.title = Some(title);
+            self.document_title = Some(title);
             changed = true;
         }
-        FileProgress {
-            changed: self.poll_external_files(tx) || changed,
-            save_outcome,
-        }
+        (self.poll_external_files(tx) || changed, outcome)
     }
 
     /// 强制打开保存面板选择新路径。

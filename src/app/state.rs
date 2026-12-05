@@ -13,10 +13,9 @@ use crate::preferences::settings::{
 use crate::session::Session;
 use crate::workspace::Workspace;
 
-use super::lifecycle::CloseEvents;
-
 pub(crate) struct AppState {
-    pub(super) file_flow: super::files::FileFlow,
+    pub(super) file_flow: super::file_flow::FileFlow,
+    pub(super) document_title: Option<String>,
     pub(crate) launch: super::launch::Launch,
     pub(crate) workspace: Workspace,
     pub(crate) document: crate::draft::DraftState,
@@ -433,7 +432,8 @@ impl AppState {
         let mut document = crate::draft::DraftState::default();
         document.mark_clean(workspace.draft_snapshot());
         Self {
-            file_flow: super::files::FileFlow::default(),
+            file_flow: super::file_flow::FileFlow::default(),
+            document_title: None,
             workspace,
             launch: super::launch::Launch::default(),
             document,
@@ -664,20 +664,7 @@ impl AppState {
         let text_copy_changed = self.text_copy.expire();
         let launch_changed = self.launch.poll(clock, tx);
         self.sync_menu();
-        let draft_changed = self.document.poll();
-        if draft_changed && self.document.feedback().is_some() {
-            self.wake_draft_feedback(tx);
-        }
-        let copy_changed = self.tasks.copy_image.poll(tx);
-        self.note_copy_completion(copy_changed);
-        if draft_changed
-            && self.document.confirmation().is_some()
-            && self.file_prompt_active()
-            && let Some(handle) = &self.app_handle
-        {
-            handle.open();
-        }
-        let files = self.poll_files(tx);
+        let files = self.poll_file_activity(tx);
         let mut changed = preferences_changed
             | files.changed
             | updates_changed
@@ -687,8 +674,6 @@ impl AppState {
             | self.workspace.poll_history()
             | self.workspace.poll_input()
             | self.tasks.export.poll()
-            | copy_changed
-            | draft_changed
             | self.tasks.copy_image.expire_feedback()
             | self.document.expire_feedback();
         if self.preferences_path.is_some()
@@ -708,14 +693,7 @@ impl AppState {
             tx.wake_after(Duration::from_millis(20));
         }
         if self.is_closing() {
-            return self.poll_closing(
-                tx,
-                CloseEvents {
-                    draft_failed: draft_changed
-                        && files.save_outcome == Some(crate::draft::SaveOutcome::Failed),
-                    copy_completed: copy_changed,
-                },
-            ) || changed;
+            return self.poll_closing(tx, files.close) || changed;
         }
         if changed {
             tx.instant();
