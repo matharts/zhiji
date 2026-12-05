@@ -1,10 +1,11 @@
-//! 可取消后台计算的所有权；完成后才回收线程，UI 轮询从不等待。
+//! 后台任务的线程启动、异常处理和结果交付。
 
 use std::{
     io,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     thread::{self, JoinHandle},
 };
@@ -29,6 +30,37 @@ impl Cancellation {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TaskPanicked;
 
+/// 处理任务结果后唤醒界面，启动失败保留系统错误。
+fn spawn_worker<T, R: Send + 'static>(
+    name: &str,
+    wake: Option<rune::Waker>,
+    operation: impl FnOnce() -> T + Send + 'static,
+    finish: impl FnOnce(Result<T, TaskPanicked>) -> R + Send + 'static,
+) -> io::Result<JoinHandle<R>> {
+    thread::Builder::new().name(name.into()).spawn(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
+            .map_err(|_| TaskPanicked);
+        let ready = finish(result);
+        if let Some(wake) = wake {
+            wake();
+        }
+        ready
+    })
+}
+
+/// 启动独立任务，接收端可在唤醒时立即取到结果，丢弃接收端后工作仍可完成。
+pub(crate) fn spawn_detached<T: Send + 'static>(
+    name: &str,
+    wake: Option<rune::Waker>,
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<mpsc::Receiver<Result<T, TaskPanicked>>> {
+    let (sender, receiver) = mpsc::channel();
+    drop(spawn_worker(name, wake, operation, move |result| {
+        let _ = sender.send(result);
+    })?);
+    Ok(receiver)
+}
+
 pub(crate) struct Task<T> {
     worker: Option<JoinHandle<Result<T, TaskPanicked>>>,
     cancellation: Cancellation,
@@ -43,15 +75,7 @@ impl<T: Send + 'static> Task<T> {
     ) -> io::Result<Self> {
         let cancellation = Cancellation::default();
         let token = cancellation.clone();
-        let worker = thread::Builder::new().name(name.into()).spawn(move || {
-            let result =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(token)))
-                    .map_err(|_| TaskPanicked);
-            if let Some(wake) = wake {
-                wake();
-            }
-            result
-        })?;
+        let worker = spawn_worker(name, wake, move || operation(token), std::convert::identity)?;
         Ok(Self {
             worker: Some(worker),
             cancellation,
