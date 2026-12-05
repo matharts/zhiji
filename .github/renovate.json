@@ -35,7 +35,7 @@
     },
     {
       "description": "开发工具补丁与次版本合并验证。",
-      "matchFileNames": ["package.json"],
+      "matchFileNames": ["tools/package.json"],
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "Development tooling"
     },
