@@ -24,9 +24,7 @@ impl AppState {
     /// 继续使用当前会话，保留未保存设置和原始配置文件。
     pub(crate) fn dismiss_preferences_prompt(&mut self) {
         self.preferences_dialog = false;
-        if self.preferences_close_waiting() {
-            self.file_flow.closing = None;
-        }
+        self.file_flow.dismiss_preferences_wait();
     }
 
     /// 普通失败重试写入；读取故障须明确授权备份后保存当前临时设置。
