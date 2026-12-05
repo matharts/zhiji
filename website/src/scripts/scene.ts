@@ -1,5 +1,6 @@
 import { gsap } from "gsap";
 import { PRELUDE_DURATION, RETURN_DURATION, FLIGHT_DURATION, preludeFrame } from "./scene-choreography.ts";
+import { createSceneCleanupScope } from "./scene-cleanup.ts";
 import { chartExample } from "../data/chart-example.ts";
 import type { Branch, ChartCell, TransformationKind } from "../data/chart-example.ts";
 import type * as Three from "three/src/Three.WebGPU.js";
@@ -34,22 +35,11 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
     const canvas = host?.querySelector<HTMLCanvasElement>("[data-hero-canvas]");
     if (!host || !canvas || !navigator.gpu || signal.aborted) return;
 
-    host.classList.add("is-loading");
+    const cleanup = createSceneCleanupScope();
     const showPoster = () => host.classList.remove("is-ready", "is-loading");
-    signal.addEventListener("abort", showPoster, { once: true });
-
-    let cleanupRenderer: Three.WebGPURenderer | undefined;
-    let cleanupResources = () => {};
-    let cleanupScene: (() => Promise<void>) | undefined;
-    let surfaceDisposal: Promise<void> | undefined;
-    const releaseSurface = () => {
-        if (!surfaceDisposal) {
-            showPoster();
-            cleanupResources();
-            surfaceDisposal = cleanupRenderer?.dispose() ?? Promise.resolve();
-        }
-        return surfaceDisposal;
-    };
+    cleanup.add(showPoster);
+    cleanup.listen(signal, "abort", showPoster, { once: true });
+    host.classList.add("is-loading");
 
     try {
         // 分别加载核心与渲染器源码，避免聚合入口引入未使用的节点导出。
@@ -63,12 +53,12 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             alpha: true,
             antialias: true,
         });
-        cleanupRenderer = renderer;
+        cleanup.add(() => renderer.dispose());
         await renderer.init();
         signal.throwIfAborted();
         const backend = renderer.backend as unknown as WebGpuBackendFields;
         if (!backend.isWebGPUBackend) {
-            await releaseSurface();
+            await cleanup.dispose();
             return;
         }
 
@@ -81,11 +71,11 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
         const geometries: Three.BufferGeometry[] = [];
         const materials: Three.Material[] = [];
         const textures: Three.Texture[] = [];
-        cleanupResources = () => {
+        cleanup.add(() => {
             geometries.forEach(geometry => geometry.dispose());
             materials.forEach(material => material.dispose());
             textures.forEach(texture => texture.dispose());
-        };
+        });
         const cells = new Map<Branch, SceneCell>();
         const labels = new Map<Branch, Three.CanvasTexture | null>();
         const box = new THREE.BoxGeometry(1.35, 1.35, 0.12);
@@ -557,12 +547,14 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             .to(motion, { flight: 0, duration: 0.8, ease: "sine.inOut" }, 10.5)
             // 合盘后保留短暂平面停留，不再反向倒转整段旋转。
             .to({}, { duration: FLIGHT_DURATION - 11.3 }, 11.3);
+        cleanup.add(() => motionLoop.kill());
 
         // 原飞化只运行一遍；主时间轴将混沌、阴阳化盘、飞化和回归混沌一起循环。
         const choreography = gsap.timeline({ paused: true, repeat: -1 })
             .to({ value: 0 }, { value: 1, duration: PRELUDE_DURATION, ease: "none" }, 0)
             .add(motionLoop, PRELUDE_DURATION)
             .to({ value: 0 }, { value: 1, duration: RETURN_DURATION, ease: "none" });
+        cleanup.add(() => choreography.kill());
 
         let frame = 0;
         let visible = true;
@@ -577,6 +569,20 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
         const replayButton = document.querySelector<HTMLButtonElement>("[data-scene-replay]");
         const motionLabel = motionToggle?.querySelector<HTMLElement>("[data-motion-label]");
         const motionIcon = motionToggle?.querySelector<HTMLElement>("[data-motion-icon]");
+        cleanup.add(() => {
+            disposed = true;
+            cancelAnimationFrame(frame);
+        });
+        cleanup.add(() => {
+            if (replayButton) replayButton.hidden = true;
+            delete host.dataset.scenePhase;
+            delete host.dataset.sceneMotion;
+            if (motionToggle) {
+                motionToggle.hidden = true;
+                if (motionLabel) motionLabel.textContent = "暂停动画";
+                if (motionIcon) motionIcon.dataset.state = "playing";
+            }
+        });
 
         // 重算渲染分辨率、镜头和场景适配，避免窄视口裁切命盘主体。
         const resize = () => {
@@ -872,58 +878,34 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
             densityQuery.addEventListener("change", onDensityChange);
         };
+        cleanup.add(() => densityQuery?.removeEventListener("change", onDensityChange));
         const observer = new IntersectionObserver(([entry]) => {
             visible = entry.isIntersecting;
             restart();
         });
-
-        // 幂等撤销时间轴、监听器和全部 GPU 资源，设备丢失也复用该入口。
-        const dispose = () => {
-            if (disposed) return releaseSurface();
-            disposed = true;
-            cancelAnimationFrame(frame);
-            choreography.kill();
-            motionLoop.kill();
-            observer.disconnect();
-            densityQuery?.removeEventListener("change", onDensityChange);
-            window.removeEventListener("resize", onResize);
-            window.removeEventListener("pointermove", onPointer);
-            document.removeEventListener("visibilitychange", restart);
-            motionToggle?.removeEventListener("click", toggleMotion);
-            replayButton?.removeEventListener("click", replayScene);
-            if (replayButton) replayButton.hidden = true;
-            delete host.dataset.scenePhase;
-            delete host.dataset.sceneMotion;
-            if (motionToggle) {
-                motionToggle.hidden = true;
-                if (motionLabel) motionLabel.textContent = "暂停动画";
-                if (motionIcon) motionIcon.dataset.state = "playing";
-            }
-            return releaseSurface();
-        };
-        cleanupScene = dispose;
+        cleanup.add(() => observer.disconnect());
         resize();
         // 材质编译期间暂不注册页面监听器，也不开始绘制。
         await renderer.compileAsync(scene, camera);
         signal.throwIfAborted();
         onDensityChange();
         observer.observe(host);
-        window.addEventListener("resize", onResize, { passive: true });
-        window.addEventListener("pointermove", onPointer, { passive: true });
-        document.addEventListener("visibilitychange", restart);
-        motionToggle?.addEventListener("click", toggleMotion);
-        replayButton?.addEventListener("click", replayScene);
-        void backend.device?.lost.then(dispose).catch((error: unknown) => {
+        cleanup.listen(window, "resize", onResize, { passive: true });
+        cleanup.listen(window, "pointermove", onPointer, { passive: true });
+        cleanup.listen(document, "visibilitychange", restart);
+        if (motionToggle) cleanup.listen(motionToggle, "click", toggleMotion);
+        if (replayButton) cleanup.listen(replayButton, "click", replayScene);
+        void backend.device?.lost.then(() => cleanup.dispose()).catch((error: unknown) => {
             console.warn("WebGPU background cleanup failed.", error);
         });
         restart();
-        return dispose;
+        return () => cleanup.dispose();
     } catch (error) {
         if (!signal.aborted) {
             console.warn("WebGPU background unavailable; using the static chart example.", error);
         }
-        await (cleanupScene ?? releaseSurface)();
-    } finally {
-        signal.removeEventListener("abort", showPoster);
+        await cleanup.dispose().catch((cleanupError: unknown) => {
+            console.warn("WebGPU background cleanup failed.", cleanupError);
+        });
     }
 }
