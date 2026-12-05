@@ -1,4 +1,4 @@
-//! 文本复制请求的短暂反馈；平台剪贴板写入结果不由当前接口回传。
+//! 文本复制请求的短暂反馈，等待 Rune 回报实际写入结果。
 
 use std::time::{Duration, Instant};
 
@@ -15,28 +15,77 @@ pub(crate) enum TextCopyTarget {
     DiagnosticsPath,
 }
 
-/// 只保留最近一次复制位置，在固定时间后自动清除。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyState {
+    Pending,
+    Copied,
+    Failed,
+}
+
+struct ActiveCopy {
+    target: TextCopyTarget,
+    request: u64,
+    state: CopyState,
+    until: Option<Instant>,
+}
+
+/// 只保留最近一次复制请求，并忽略已被新请求取代的迟到结果。
 #[derive(Default)]
 pub(crate) struct TextCopyFeedback {
-    active: Option<(TextCopyTarget, Instant)>,
+    active: Option<ActiveCopy>,
+    next_request: u64,
 }
 
 impl TextCopyFeedback {
-    /// 返回当前应显示反馈的位置；到期判断由统一轮询触发重绘。
-    pub(crate) fn target(&self) -> Option<TextCopyTarget> {
-        self.active.map(|(target, _)| target)
+    /// 返回当前反馈位置、文案和是否为错误状态。
+    pub(crate) fn feedback(&self) -> Option<(TextCopyTarget, &'static str, bool)> {
+        self.active.as_ref().map(|active| {
+            let (message, error) = match active.state {
+                CopyState::Pending => ("正在复制…", false),
+                CopyState::Copied => ("已复制", false),
+                CopyState::Failed => ("复制失败", true),
+            };
+            (active.target, message, error)
+        })
     }
 
-    /// 记录一次复制操作，反馈持续三秒；底层写入结果由平台处理。
-    pub(crate) fn show(&mut self, target: TextCopyTarget) {
-        self.active = Some((target, Instant::now() + Duration::from_secs(3)));
+    /// 记录一次待确认的复制请求，返回用于过滤迟到回调的身份。
+    pub(crate) fn begin(&mut self, target: TextCopyTarget) -> u64 {
+        self.next_request = self.next_request.wrapping_add(1);
+        let request = self.next_request;
+        self.active = Some(ActiveCopy {
+            target,
+            request,
+            state: CopyState::Pending,
+            until: None,
+        });
+        request
+    }
+
+    /// 应用当前请求的写入结果；已被新请求取代的老回调不改变界面。
+    pub(crate) fn complete(&mut self, request: u64, succeeded: bool) -> bool {
+        let Some(active) = &mut self.active else {
+            return false;
+        };
+        if active.request != request || active.state != CopyState::Pending {
+            return false;
+        }
+        active.state = if succeeded {
+            CopyState::Copied
+        } else {
+            CopyState::Failed
+        };
+        active.until = Some(Instant::now() + Duration::from_secs(3));
+        true
     }
 
     /// 到达反馈期限时清除提示，返回界面是否需要更新。
     pub(crate) fn expire(&mut self) -> bool {
         if self
             .active
-            .is_some_and(|(_, until)| Instant::now() >= until)
+            .as_ref()
+            .and_then(|active| active.until)
+            .is_some_and(|until| Instant::now() >= until)
         {
             self.active = None;
             true
@@ -48,20 +97,18 @@ impl TextCopyFeedback {
     #[cfg(test)]
     /// 在 Runtime 测试中触发到期，无需实际等待。
     pub(crate) fn make_due(&mut self) {
-        if let Some((target, _)) = self.active {
-            self.active = Some((target, Instant::now()));
+        if let Some(active) = &mut self.active
+            && active.until.is_some()
+        {
+            active.until = Some(Instant::now());
         }
-    }
-
-    /// 两个复制入口共用的静态提示。
-    pub(crate) fn message() -> &'static str {
-        "已复制"
     }
 }
 
 /// 贴近触发图标显示临时提示，不改变关于页布局或挡住点击区域。
 pub(crate) fn overlay(state: &AppState) -> Option<El> {
-    let (key, anchor, side) = match state.text_copy.target()? {
+    let (target, message, error) = state.text_copy.feedback()?;
+    let (key, anchor, side) = match target {
         TextCopyTarget::AppInfo => (
             "settings-app-info-copy-status",
             "settings-copy-app-info",
@@ -80,11 +127,9 @@ pub(crate) fn overlay(state: &AppState) -> Option<El> {
             .radius(5.0)
             .fill(color(ColorToken::Canvas))
             .border(1.0, color(ColorToken::BorderSoft))
-            .role("status")
-            .local_label(TextCopyFeedback::message())
-            .child(
-                regular_label(TextCopyFeedback::message(), 12.0, ColorToken::InkBody).a11y_hidden(),
-            )
+            .role(if error { "alert" } else { "status" })
+            .local_label(message)
+            .child(regular_label(message, 12.0, ColorToken::InkBody).a11y_hidden())
             .anchored(anchor, side, Align::End, 4.0),
     )
 }
