@@ -14,6 +14,7 @@ export function verifyRust(env: NodeJS.ProcessEnv, offline: boolean): void {
     'tests/places_pipeline.test.ts',
     'tests/name_assignments.test.ts',
     'tools/calendar-validation/evaluate.test.ts',
+    'tools/calendar-validation/evaluate.test.ts',
   ], env);
   run(['cargo', 'fmt', '--all', '--', '--check'], env);
   run(['cargo', 'clippy', ...locked, '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'], env);
