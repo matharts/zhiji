@@ -134,12 +134,12 @@ fn palace_and_age_travel_retargets_without_jumps() {
             let middle = runtime.elements();
             // 第二次输入必须从当前可见位置衔接，避免动画跳变。
             tap(&mut runtime, "main-5");
+            let current = runtime.elements();
             for (key, _, _) in &moved {
                 let old = middle
                     .iter()
                     .find(|e| e.key.as_deref() == Some(key))
                     .unwrap();
-                let current = runtime.elements();
                 if let Some(new) = current
                     .iter()
                     .find(|e| e.key.as_deref() == Some(key) && !e.exiting)

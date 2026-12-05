@@ -109,6 +109,16 @@ impl Instance {
         request: Request,
         handler: impl Fn(Request) -> bool + Send + 'static,
     ) -> io::Result<Option<Self>> {
+        Self::open_with_retry_window(directory, request, WAIT, handler)
+    }
+
+    /// 即使重试窗口已经结束，也先尝试投递一次请求。
+    fn open_with_retry_window(
+        directory: &Path,
+        request: Request,
+        retry_window: Duration,
+        handler: impl Fn(Request) -> bool + Send + 'static,
+    ) -> io::Result<Option<Self>> {
         fs::create_dir_all(directory)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -117,7 +127,7 @@ impl Instance {
             .truncate(false)
             .open(directory.join("instance.lock"))?;
         let endpoint = directory.join("instance.json");
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + retry_window;
         loop {
             match lock.try_lock_exclusive() {
                 Ok(()) => break,
