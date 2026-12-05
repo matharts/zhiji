@@ -13,5 +13,13 @@ export function verifyWebsite(offline: boolean): void {
   for (const args of [install, ['test'], ['check'], ['build']]) {
     runIn(directory, [pnpm, ...args], process.env);
   }
-  console.log('Website checks passed.');
+  console.log('Website unit tests, type checks and build passed.');
+}
+
+/** 使用现有构建产物，仅在在线模式下准备 Chromium。 */
+export function verifyWebsiteBrowser(offline: boolean): void {
+  if (!existsSync(join(directory, 'dist/index.html'))) throw Error('Missing website build. Run mise exec -- node tools/verify.ts website first.');
+  if (!offline) runIn(directory, [pnpm, 'exec', 'playwright', 'install', 'chromium'], process.env);
+  runIn(directory, [pnpm, 'test:browser'], process.env);
+  console.log('Website Chromium checks passed.');
 }
