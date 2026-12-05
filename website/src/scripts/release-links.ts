@@ -1,5 +1,5 @@
 import { desktopPlatform, isPlatform, recommendedAsset } from "./download-data.ts";
-import { loadDownloadRelease, releaseLabel, type ReleaseResult } from "./release.ts";
+import { loadDownloadRelease, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
 
 const platformNames = { macos: "Mac", windows: "Windows", linux: "Linux" };
 let recommendationRevision = 0;
@@ -29,8 +29,11 @@ async function updateRecommendedDownloads(release: ReleaseResult): Promise<void>
         const label = link.querySelector("[data-download-label]");
         if (label) label.textContent = `下载 ${platformNames[platform]} 版`;
     });
+    document.querySelectorAll("[data-release-version], [data-release-summary]").forEach(status => {
+        status.textContent = releaseLabel(asset.version);
+    });
     if (alternatives) alternatives.hidden = false;
-    if (guide) guide.hidden = platform !== "macos" || release.channel !== "beta";
+    if (guide) guide.hidden = platform !== "macos" || asset.version.channel !== "beta";
 }
 
 /** 根据查询结果显示发布状态及实际可用的下载入口。 */
@@ -43,12 +46,10 @@ export function updateReleaseLinks(release: ReleaseResult): void {
     });
     const unpublished = document.querySelector<HTMLElement>("[data-release-unpublished]");
     if (unpublished) unpublished.hidden = release.state !== "unpublished";
-    const beta = document.querySelector<HTMLElement>("[data-release-beta]");
-    if (beta && release.state === "published" && release.channel === "beta") {
-        beta.textContent = releaseLabel(release);
-        beta.hidden = false;
-    } else if (beta) {
-        beta.hidden = true;
+    const version = document.querySelector<HTMLElement>("[data-release-version]");
+    if (version) {
+        version.hidden = !hasDownloads;
+        if (release.state === "published" && hasDownloads) version.textContent = releaseOverview(release);
     }
 
     const summary = document.querySelector("[data-release-summary]");
@@ -58,8 +59,8 @@ export function updateReleaseLinks(release: ReleaseResult): void {
         case "unavailable": summary.textContent = "暂时无法获取版本信息"; break;
         case "published":
             summary.textContent = hasDownloads
-                ? releaseLabel(release)
-                : `正式版 ${release.tag} 暂无可用安装包`;
+                ? releaseOverview(release)
+                : `正式版 ${release.version.tag} 暂无可用安装包`;
             break;
     }
 }

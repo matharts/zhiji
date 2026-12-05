@@ -26,7 +26,7 @@ const platforms = [
       <header class="install-header">
         <div>
           <h2 id="install-title" data-install-title>{publicBetaRelease ? '选择桌面系统' : '发布状态'}</h2>
-          <p data-release-status role="status">{publicBetaRelease ? releaseLabel(publicBetaRelease) : '版本信息见 GitHub。'}</p>
+          <p data-release-status role="status">{publicBetaRelease ? releaseLabel(publicBetaRelease.version) : '版本信息见 GitHub。'}</p>
         </div>
         <button type="button" class="install-retry" data-release-retry hidden>重新查询 <Icon name="replay" /></button>
       </header>

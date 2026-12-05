@@ -3,7 +3,7 @@ const downloadRoot =
 
 export type Platform = "macos" | "windows" | "linux";
 export interface DownloadAsset { name: string; url: string; }
-export type AssetGroups = Record<Platform, DownloadAsset[]>;
+export type AssetGroups<Asset extends DownloadAsset = DownloadAsset> = Record<Platform, Asset[]>;
 
 type Architecture = "arm64" | "x64";
 type BrowserDevice = Pick<Navigator, "userAgent" | "maxTouchPoints"> & {
@@ -31,6 +31,34 @@ export function architectureIn(value: string): Architecture | undefined {
     if (/(?:^|[^a-z0-9])(?:x64|x86_64|amd64)(?=$|[^a-z0-9])/i.test(value)) return "x64";
 }
 
+function isUniversalMacPackage(name: string): boolean {
+    return /(?:^|[-_.])universal2?(?=[-_.]|$)/i.test(name);
+}
+
+/** 同架构的 Linux 安装格式各自替换，以保留便携版和系统包的安装选择。 */
+function installerTargets(platform: Platform, name: string): string[] {
+    const architecture = architectureIn(name);
+    const architectures = platform === "macos" && isUniversalMacPackage(name)
+        ? ["arm64", "x64"]
+        : architecture ? [architecture] : [];
+    if (platform !== "linux") return architectures;
+    const format = /\.(appimage|deb|rpm)$/i.exec(name)?.[1].toLowerCase() ?? "archive";
+    return architectures.map(target => `${target}/${format}`);
+}
+
+/** 只有明确覆盖同一安装目标的正式版才替换测试版。 */
+export function installersWithFallback<Asset extends DownloadAsset>(
+    platform: Platform,
+    stable: Asset[],
+    beta: Asset[],
+): Asset[] {
+    const covered = new Set(stable.flatMap(asset => installerTargets(platform, asset.name)));
+    return stable.concat(beta.filter(asset => {
+        const targets = installerTargets(platform, asset.name);
+        return targets.length === 0 || targets.some(target => !covered.has(target));
+    }));
+}
+
 /** Mac 安装包以芯片类型命名按钮，其他平台显示文件名。 */
 export function downloadLabel(platform: Platform, name: string): string {
     const architecture = platform === "macos" ? architectureIn(name) : undefined;
@@ -40,11 +68,11 @@ export function downloadLabel(platform: Platform, name: string): string {
 }
 
 /** 只推荐确定匹配的包；Apple 芯片上的旧版 UA 也可能含 Intel 字样。 */
-export async function recommendedAsset(
+export async function recommendedAsset<Asset extends DownloadAsset>(
     browser: BrowserDevice,
     platform: Platform,
-    assets: DownloadAsset[],
-): Promise<DownloadAsset | undefined> {
+    assets: Asset[],
+): Promise<Asset | undefined> {
     const hints = await browser.userAgentData?.getHighEntropyValues?.(["architecture", "bitness"]).catch(() => undefined);
     if (hints?.bitness && hints.bitness !== "64") return;
     let architecture: Architecture | undefined;
@@ -56,7 +84,7 @@ export async function recommendedAsset(
     }
     const match = architecture && assets.find(asset => architectureIn(asset.name) === architecture);
     return match
-        ?? (platform === "macos" ? assets.find(asset => /(?:^|[-_.])universal2?(?=[-_.]|$)/i.test(asset.name)) : undefined);
+        ?? (platform === "macos" ? assets.find(asset => isUniversalMacPackage(asset.name)) : undefined);
 }
 
 /** 校验页面数据属性是否为支持的平台，避免用任意键索引资源组。 */
