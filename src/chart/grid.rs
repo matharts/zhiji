@@ -2,6 +2,17 @@
 
 use super::geometry::{DETAIL_WIDTH, GRID_MAX, GRID_MIN, GRID_WIDTH, PALACE};
 
+const DETAILS_LEFT: f32 = 25.0;
+const DETAILS_RIGHT: f32 = 125.0;
+const DETAILS_TOP: f32 = 100.0;
+const DETAILS_SPLIT: f32 = 125.0;
+
+/// 大限宫职所在横栏的中心，与宫内分隔线共用边界坐标。
+pub(super) const DECADE_LABEL_CENTER: [f32; 2] = [
+    (DETAILS_LEFT + DETAILS_RIGHT) / 2.0,
+    (DETAILS_TOP + DETAILS_SPLIT) / 2.0,
+];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Rule {
     Horizontal { from: f32, to: f32, y: f32 },
@@ -114,14 +125,14 @@ pub(super) fn internal(sections: Sections, mut draw: impl FnMut(Rule)) {
         draw(Rule::Horizontal {
             from: if from > 0.0 { from - half } else { from },
             to: if to < PALACE { to + half } else { to },
-            y: 100.0,
+            y: DETAILS_TOP,
         });
     };
     let mut span: Option<(f32, f32)> = None;
     for (from, to, visible) in [
-        (0.0, 25.0, left),
-        (25.0, 125.0, upper),
-        (125.0, PALACE, right),
+        (0.0, DETAILS_LEFT, left),
+        (DETAILS_LEFT, DETAILS_RIGHT, upper),
+        (DETAILS_RIGHT, PALACE, right),
     ] {
         if visible {
             span = Some(match span {
@@ -137,23 +148,23 @@ pub(super) fn internal(sections: Sections, mut draw: impl FnMut(Rule)) {
     }
 
     for (x, first, second) in [
-        (25.0, left || upper, left || lower),
-        (125.0, right || upper, right || lower),
+        (DETAILS_LEFT, left || upper, left || lower),
+        (DETAILS_RIGHT, right || upper, right || lower),
     ] {
         match (first, second) {
             (true, true) => draw(Rule::Vertical {
                 x,
-                from: 100.0 + half,
+                from: DETAILS_TOP + half,
                 to: PALACE,
             }),
             (true, false) => draw(Rule::Vertical {
                 x,
-                from: 100.0 + half,
-                to: 125.0 - half,
+                from: DETAILS_TOP + half,
+                to: DETAILS_SPLIT - half,
             }),
             (false, true) => draw(Rule::Vertical {
                 x,
-                from: 125.0 + half,
+                from: DETAILS_SPLIT + half,
                 to: PALACE,
             }),
             (false, false) => {}
@@ -162,16 +173,16 @@ pub(super) fn internal(sections: Sections, mut draw: impl FnMut(Rule)) {
     if upper || lower {
         draw(Rule::Horizontal {
             from: if left || (upper && lower) {
-                25.0 + half
+                DETAILS_LEFT + half
             } else {
-                25.0 - half
+                DETAILS_LEFT - half
             },
             to: if right || (upper && lower) {
-                125.0 - half
+                DETAILS_RIGHT - half
             } else {
-                125.0 + half
+                DETAILS_RIGHT + half
             },
-            y: 125.0,
+            y: DETAILS_SPLIT,
         });
     }
 }

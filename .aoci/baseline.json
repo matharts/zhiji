@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-28T15:17:49Z",
-  "updated_at": "2026-12-04T23:17:18Z",
+  "updated_at": "2026-12-05T00:33:36Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -701,9 +701,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ddee802dd92189fac3fcd015b2a0dd4cd1b9c41f36c7a9b1c8276c78ec37f0d8",
-      "size": 111616,
-      "normalized_sha256": "ddee802dd92189fac3fcd015b2a0dd4cd1b9c41f36c7a9b1c8276c78ec37f0d8"
+      "sha256": "30a6bb73d6b9db2046b27ad1db6101db150b854e3258b284fd72e60370d807b8",
+      "size": 111794,
+      "normalized_sha256": "30a6bb73d6b9db2046b27ad1db6101db150b854e3258b284fd72e60370d807b8"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1500,9 +1500,9 @@
     },
     "src/chart/grid.rs": {
       "role": "index",
-      "sha256": "9e3dddb6434be5a65d37697af29d69e5049f04bd20f2fc4d9392bf28bcc64153",
-      "size": 5058,
-      "normalized_sha256": "9e3dddb6434be5a65d37697af29d69e5049f04bd20f2fc4d9392bf28bcc64153"
+      "sha256": "29d5ed1cd63d39c12c164658ae0bdf661ef28e8f1a3b0006c533b7b896d88047",
+      "size": 5531,
+      "normalized_sha256": "29d5ed1cd63d39c12c164658ae0bdf661ef28e8f1a3b0006c533b7b896d88047"
     },
     "src/chart/inward.rs": {
       "role": "index",
@@ -1524,9 +1524,9 @@
     },
     "src/chart/palace.rs": {
       "role": "index",
-      "sha256": "a5b879df4bdca010099ef66bfe9b100bb4378a7ccf3a68a623bc7053fb3ff21d",
-      "size": 11818,
-      "normalized_sha256": "a5b879df4bdca010099ef66bfe9b100bb4378a7ccf3a68a623bc7053fb3ff21d"
+      "sha256": "4ad649b9be2adb26f361b05d2349aef81ed7108995db322e2f7a259e0753c817",
+      "size": 12114,
+      "normalized_sha256": "4ad649b9be2adb26f361b05d2349aef81ed7108995db322e2f7a259e0753c817"
     },
     "src/color.rs": {
       "role": "index",
@@ -2358,9 +2358,9 @@
     },
     "tests/visual_regression.rs": {
       "role": "observe",
-      "sha256": "4ee2d5d4093ef12e823d991196ecca9f37e7f5a6d37d01280ca39c8081abd4ef",
-      "size": 45701,
-      "normalized_sha256": "4ee2d5d4093ef12e823d991196ecca9f37e7f5a6d37d01280ca39c8081abd4ef"
+      "sha256": "2031685fbb6cfac1504488c9f7a92da533d180f17f2d687ff989805dd7b47a48",
+      "size": 48260,
+      "normalized_sha256": "2031685fbb6cfac1504488c9f7a92da533d180f17f2d687ff989805dd7b47a48"
     },
     "tools/README.md": {
       "role": "index",

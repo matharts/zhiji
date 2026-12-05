@@ -360,11 +360,11 @@ transformation.rs[CB5T]: F:统一四化标签及禄权科忌的稳定数组索�
 ===/<repository>/src/chart/===
 coordinates.rs[CU6T]: F:定义命盘、标注和图片共用的 660 点未缩放坐标边长 | R:code:src/chart/geometry.rs,code:src/annotation/geometry.rs | A:SIZE | S:二维基准坐标与窗口缩放分离
 geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位与向心离心箭头几何 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead | S:向心中轴直接用基准盘面坐标，实际箭尖按内框和线宽计算。缩放不能改变标注与命中共享的基准坐标
-grid.rs[CU5S]: F:枚举十二宫主边界和宫内细分线，生成绘制与定位用线段 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main | S:共边只绘一次，避免交点叠色
+grid.rs[CU5S]: F:枚举十二宫主边界和宫内细分线，并提供大限宫职横栏的中心 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main,internal,DECADE_LABEL_CENTER | S:共边只绘一次，避免交点叠色。大限宫职横栏中心与宫内分隔线从同一组边界坐标计算
 inward.rs[KU7M]: F:根据向心箭尖安放横排自化字母，计算嵌入缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，先给含筛掉项的完整组合占位，再绘制可见内容。侧标朝落点所在边中间，四角朝盘心的竖向侧，等距换边后才后退。双向共线只画一根箭身，两端按各自可见字宽留缺口
 mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs,code:src/assets.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态。来因印的布局尺寸与 SVG 解码共用资产尺寸。嵌入向心字母通过分段箭身留缺口，避免盖住其他路径
 motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs,code:docs/interface.md | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
-palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印绘制原点抵消 SVG 左上留白，使朱底贴宫格内沿。大限宫名低 DPI 基线补偿只用于 Windows
+palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印绘制原点抵消 SVG 左上留白，使朱底贴宫格内沿。大限宫职按本地化文字的墨迹中心确定字框原点，窗口动画和离屏终态直接复用这个原点
 
 ===/<repository>/src/draft/===
 confirm.rs[EU5T]: F:按草稿冲突类型呈现覆盖、替换后果及可用操作 | R:code:src/app/files.rs,code:src/draft/document.rs | A:render | S:外部修改冲突提供另存为动作
