@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/readme/app-icon.png" width="44" height="44" align="absmiddle" alt=""> 知几 · Zhiji
+  <img src="docs/images/readme/app-icon.png" width="44" height="44" align="absmiddle" alt=""> 知几 · Zhiji
 </h1>
 
 <p align="center">
@@ -10,26 +10,26 @@
 <p align="center">
   <a href="https://zhiji.0x219.com/download/#platform-macos">
     <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="assets/readme/download-macos-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="assets/readme/download-macos-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/download-macos-dark.png">
-      <img src="assets/readme/download-macos.png" height="52" alt="下载 macOS 公开测试版（Apple 芯片或 Intel）">
+      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-compact-dark.png">
+      <source media="(max-width: 690px)" srcset="docs/images/readme/download-macos-compact.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-dark.png">
+      <img src="docs/images/readme/download-macos.png" height="52" alt="下载 macOS 公开测试版（Apple 芯片或 Intel）">
     </picture>
   </a>
   <a href="https://zhiji.0x219.com/download/#platform-windows">
     <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="assets/readme/download-windows-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="assets/readme/download-windows-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/download-windows-dark.png">
-      <img src="assets/readme/download-windows.png" height="52" alt="下载 Windows 公开测试版（x64 安装程序）">
+      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-compact-dark.png">
+      <source media="(max-width: 690px)" srcset="docs/images/readme/download-windows-compact.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-dark.png">
+      <img src="docs/images/readme/download-windows.png" height="52" alt="下载 Windows 公开测试版（x64 安装程序）">
     </picture>
   </a>
   <a href="https://zhiji.0x219.com/download/#platform-linux">
     <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="assets/readme/download-linux-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="assets/readme/download-linux-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/download-linux-dark.png">
-      <img src="assets/readme/download-linux.png" height="52" alt="下载 Linux 公开测试版（AppImage 或 DEB）">
+      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-compact-dark.png">
+      <source media="(max-width: 690px)" srcset="docs/images/readme/download-linux-compact.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-dark.png">
+      <img src="docs/images/readme/download-linux.png" height="52" alt="下载 Linux 公开测试版（AppImage 或 DEB）">
     </picture>
   </a>
 </p>
@@ -42,10 +42,10 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="assets/readme/workspace-narrow-dark.webp">
-    <source media="(max-width: 560px)" srcset="assets/readme/workspace-narrow.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-dark.webp">
-    <img src="assets/readme/workspace.webp" width="100%" alt="知几的甲子年参考盘。选中命宫后，盘面高亮禄、权、科、忌所落的星曜。">
+    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/workspace-narrow-dark.webp">
+    <source media="(max-width: 560px)" srcset="docs/images/readme/workspace-narrow.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/workspace-dark.webp">
+    <img src="docs/images/readme/workspace.webp" width="100%" alt="知几的甲子年参考盘。选中命宫后，盘面高亮禄、权、科、忌所落的星曜。">
   </picture><br>
   <sub>甲子年参考盘 · 命宫化禄落在子女宫的天同</sub>
 </p>
@@ -65,10 +65,10 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="assets/readme/date-narrow-dark.webp">
-    <source media="(max-width: 560px)" srcset="assets/readme/date-narrow.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/date-dark.webp">
-    <img src="assets/readme/date.webp" width="100%" alt="知几的日期取数面板，可在公历、农历、干支反推之间切换。">
+    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/date-narrow-dark.webp">
+    <source media="(max-width: 560px)" srcset="docs/images/readme/date-narrow.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/date-dark.webp">
+    <img src="docs/images/readme/date.webp" width="100%" alt="知几的日期取数面板，可在公历、农历、干支反推之间切换。">
   </picture>
 </p>
 
@@ -93,10 +93,10 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="assets/readme/chart-study-narrow-dark.webp">
-    <source media="(max-width: 560px)" srcset="assets/readme/chart-study-narrow.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/chart-study-dark.webp">
-    <img src="assets/readme/chart-study.webp" width="100%" alt="知几的显示设置。示例选中化忌和向心，盘面显示对应的自化连线。">
+    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/chart-study-narrow-dark.webp">
+    <source media="(max-width: 560px)" srcset="docs/images/readme/chart-study-narrow.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/chart-study-dark.webp">
+    <img src="docs/images/readme/chart-study.webp" width="100%" alt="知几的显示设置。示例选中化忌和向心，盘面显示对应的自化连线。">
   </picture>
 </p>
 
@@ -108,10 +108,10 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="assets/readme/notes-narrow-dark.webp">
-    <source media="(max-width: 560px)" srcset="assets/readme/notes-narrow.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/notes-dark.webp">
-    <img src="assets/readme/notes.webp" width="100%" alt="知几的草稿批注界面，示例记录命宫化禄落在子女宫的天同。">
+    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/notes-narrow-dark.webp">
+    <source media="(max-width: 560px)" srcset="docs/images/readme/notes-narrow.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/notes-dark.webp">
+    <img src="docs/images/readme/notes.webp" width="100%" alt="知几的草稿批注界面，示例记录命宫化禄落在子女宫的天同。">
   </picture>
 </p>
 
@@ -123,10 +123,10 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="assets/readme/save-share-narrow-dark.webp">
-    <source media="(max-width: 560px)" srcset="assets/readme/save-share-narrow.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/save-share-dark.webp">
-    <img src="assets/readme/save-share.webp" width="100%" alt="知几的更多操作菜单，可保存草稿或复制图片。演示中导出的 PNG 保留了天同旁的紫色圈画。">
+    <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/save-share-narrow-dark.webp">
+    <source media="(max-width: 560px)" srcset="docs/images/readme/save-share-narrow.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/save-share-dark.webp">
+    <img src="docs/images/readme/save-share.webp" width="100%" alt="知几的更多操作菜单，可保存草稿或复制图片。演示中导出的 PNG 保留了天同旁的紫色圈画。">
   </picture>
 </p>
 
@@ -145,8 +145,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-settings-dark.webp">
-    <img src="assets/readme/workspace-settings.webp" width="680" alt="知几的外观设置，展示浅色与深色、字号、简繁体、盘面配色，以及来因印章的六种传统色和自定义色。">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/workspace-settings-dark.webp">
+    <img src="docs/images/readme/workspace-settings.webp" width="680" alt="知几的外观设置，展示浅色与深色、字号、简繁体、盘面配色，以及来因印章的六种传统色和自定义色。">
   </picture>
 </p>
 
