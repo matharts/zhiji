@@ -43,12 +43,16 @@ impl Workspace {
                 tx.instant();
                 return true;
             }
+            if self.discard_annotation_draw() {
+                tx.instant();
+                return true;
+            }
             if self.marking_mut().deselect() {
                 tx.instant();
                 return true;
             }
             if self.marking().tool() != Tool::Select {
-                self.marking_mut().select(Tool::Select);
+                self.marking_edit().select(Tool::Select);
                 tx.instant();
                 return true;
             }
@@ -59,7 +63,7 @@ impl Workspace {
             && self.color_editor.active_target().is_none()
             && self.marking().can_undo()
         {
-            self.marking_mut().undo();
+            self.marking_edit().undo();
             tx.instant();
             return true;
         }
@@ -69,7 +73,7 @@ impl Workspace {
             && self.color_editor.active_target().is_none()
             && self.marking().can_redo()
         {
-            self.marking_mut().redo();
+            self.marking_edit().redo();
             tx.instant();
             return true;
         }

@@ -3,7 +3,7 @@
 use rune::{TextEdit, Waker};
 use serde::{Deserialize, Serialize};
 
-use crate::annotation::{Mark, Marking};
+use crate::annotation::{Mark, MarkValidation, Marking};
 use crate::chart::SIZE;
 
 const MAX_COMMENTS: usize = 256;
@@ -108,9 +108,10 @@ impl Entry {
         }
     }
 
-    /// 借用内容比较未保存状态，切换主题时不复制任何标注。
+    /// 比较已提交内容和未处理的笔画，切换主题时不复制标注。
     pub(super) fn matches(&self, comment: &Comment) -> bool {
-        self.position == comment.position
+        !self.marking.has_rejected_draw()
+            && self.position == comment.position
             && self.title == comment.title
             && self.body == comment.body
             && self.marking.visible() == comment.visible
@@ -166,18 +167,48 @@ impl Comments {
         &self.entries
     }
 
+    /// 返回保有未提交笔画的首个批注层，含索引隐藏时的批注。
+    pub(super) fn rejected_draw_index(&self) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.marking.has_rejected_draw())
+    }
+
+    /// 用户允许丢弃文档修改时释放所有批注层待处理的笔画。
+    pub(super) fn discard_draws(&mut self) {
+        for entry in &mut self.entries {
+            entry.marking.discard_draw();
+        }
+    }
+
+    /// 当前编辑组只来自展开的索引及有效的条目。
+    pub(super) fn active_index(&self) -> Option<usize> {
+        self.selected
+            .filter(|&index| self.visible && index < self.entries.len())
+    }
+
     /// 借用索引可见时选中的批注。
     pub(super) fn active(&self) -> Option<&Entry> {
-        self.visible
-            .then_some(self.selected)
-            .flatten()
-            .and_then(|index| self.entries.get(index))
+        self.active_index().map(|index| &self.entries[index])
     }
 
     /// 可变借用当前主题的标注，用于原有编辑工具。
     pub(super) fn active_mut(&mut self) -> Option<&mut Entry> {
-        let index = self.selected.filter(|_| self.visible)?;
-        self.entries.get_mut(index)
+        self.active_index().map(|index| &mut self.entries[index])
+    }
+
+    /// 累计指定编辑组以外的批注标注，隐藏的层也占用文档额度。
+    pub(super) fn mark_usage(
+        &self,
+        mut usage: MarkValidation,
+        except: Option<usize>,
+    ) -> MarkValidation {
+        for (index, entry) in self.entries.iter().enumerate() {
+            if except != Some(index) {
+                usage = usage.count_layer(entry.marking.marks());
+            }
+        }
+        usage
     }
 
     /// 将窗口唤醒器分发给已有批注，并保留给后续新建批注。
@@ -189,10 +220,19 @@ impl Comments {
     }
 
     /// 完成各组待处理的撤销或重做，切换后也能落入原组。
-    pub(super) fn poll_history(&mut self) -> bool {
-        self.entries.iter_mut().fold(false, |changed, entry| {
-            entry.marking.poll_history() | changed
-        })
+    pub(super) fn poll_history(&mut self, common: &Marking) -> bool {
+        let mut changed = false;
+        for index in 0..self.entries.len() {
+            if self.entries[index].marking.history_pending() {
+                let usage = self.mark_usage(
+                    MarkValidation::default().count_layer(common.marks()),
+                    Some(index),
+                );
+                self.entries[index].marking.set_other_usage(usage);
+            }
+            changed |= self.entries[index].marking.poll_history();
+        }
+        changed
     }
 
     /// 判断是否到达单个草稿的批注数上限。

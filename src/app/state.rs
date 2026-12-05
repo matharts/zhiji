@@ -473,6 +473,11 @@ impl AppState {
         }
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());
         let snapshot = self.workspace.capture_export_image();
+        if self.workspace.marking().text().is_some() {
+            tx.focus("annotation-text", tx.focus_visible());
+            tx.instant();
+            return;
+        }
         let Some(id) = self
             .tasks
             .export
@@ -498,6 +503,11 @@ impl AppState {
         self.workspace.close_marking_more_menu();
         self.document.clear_feedback();
         let snapshot = self.workspace.capture_copy_image();
+        if self.workspace.marking().text().is_some() {
+            tx.focus("annotation-text", tx.focus_visible());
+            tx.instant();
+            return;
+        }
         self.tasks.copy_image.start(snapshot, self.waker.clone());
         if self.tasks.copy_image.feedback().is_some() {
             tx.wake_after(Duration::from_secs(3));
@@ -527,7 +537,20 @@ impl AppState {
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());
         self.workspace.close_marking_more_menu();
         self.tasks.copy_image.clear_feedback();
-        let snapshot = self.workspace.capture_draft();
+        if !self.workspace.finish_transient_edits() {
+            self.cancel_unsaved();
+            tx.focus("annotation-text", tx.focus_visible());
+            tx.instant();
+            return;
+        }
+        if self.saving_before_action() && self.workspace.reveal_rejected_annotation_draw() {
+            self.cancel_unsaved();
+            self.workspace.dismiss_menus();
+            tx.focus("retry-annotation-draw", tx.focus_visible());
+            tx.instant();
+            return;
+        }
+        let snapshot = self.workspace.draft_snapshot();
         if !save_as && self.document.path().is_some() {
             self.document.save_current(snapshot, self.waker.clone());
             self.save_preferences_during_exit_save();

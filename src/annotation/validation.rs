@@ -6,13 +6,25 @@ const MAX_MARKS: usize = 10_000;
 const MAX_POINTS: usize = 1_000_000;
 const MAX_TEXT: usize = 100_000;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ValidationError {
     TooManyMarks,
     TooManyPoints,
     TextTooLong,
     InvalidStroke,
     InvalidMark,
+}
+
+impl ValidationError {
+    /// 给编辑失败提供可操作的恢复提示。
+    pub(crate) fn edit_message(self) -> &'static str {
+        match self {
+            Self::TooManyMarks => "标注已达上限，请移除其他标注后重试",
+            Self::TooManyPoints => "笔画点数超出上限，请减少笔画后重试",
+            Self::TextTooLong => "文字标注过长，请缩短后重试",
+            Self::InvalidMark | Self::InvalidStroke => "标注数据无效，请调整后重试",
+        }
+    }
 }
 
 /// 已通过校验的通用标注及其资源用量，恢复时可继续检查批注标注。
@@ -54,6 +66,74 @@ pub(crate) struct MarkValidation {
 }
 
 impl MarkValidation {
+    /// 只累计已提交标注的用量，不重复检查旧笔画中的各个点。
+    pub(crate) fn count_layer(mut self, marks: &[Mark]) -> Self {
+        self.marks = self.marks.saturating_add(marks.len());
+        for mark in marks {
+            self.count_points(&mark.kind);
+        }
+        self
+    }
+
+    /// 按草稿的文字上限检查 UTF-8 字节数。
+    pub(super) fn check_text(value: &str) -> Result<(), ValidationError> {
+        if value.len() > MAX_TEXT {
+            return Err(ValidationError::TextTooLong);
+        }
+        Ok(())
+    }
+
+    /// 检查新标注加入后剩余容量，已有标注的几何在草稿读写时校验。
+    pub(super) fn check_addition(mut self, kind: &MarkKind) -> Result<(), ValidationError> {
+        self.marks = self.marks.saturating_add(1);
+        self.count_points(kind);
+        self.check_budget()
+    }
+
+    /// 检查在编辑或撤销后整份草稿的标注总数和笔画点数。
+    pub(super) fn check_budget(self) -> Result<(), ValidationError> {
+        self.check_mark_count()?;
+        self.check_point_count()
+    }
+
+    /// 检查再提交一条非空文字是否会超过文档标注数上限。
+    pub(super) fn check_text_addition(mut self, value: &str) -> Result<(), ValidationError> {
+        self.marks = self.marks.saturating_add(1);
+        self.check_mark_count()?;
+        Self::check_text(value)
+    }
+
+    /// 返回还能写入新笔画的点数，标注已满时也不能增加笔画。
+    pub(crate) fn points_for_new_mark(self) -> usize {
+        if self.marks >= MAX_MARKS {
+            return 0;
+        }
+        MAX_POINTS.saturating_sub(self.points)
+    }
+
+    /// 只给自由笔和荧光笔累计采样点。
+    fn count_points(&mut self, kind: &MarkKind) {
+        if let MarkKind::Pen(points) | MarkKind::Highlighter(points) = kind {
+            self.points = self.points.saturating_add(points.len());
+        }
+    }
+
+    /// 等于上限的标注总数仍可持久化。
+    fn check_mark_count(self) -> Result<(), ValidationError> {
+        if self.marks > MAX_MARKS {
+            return Err(ValidationError::TooManyMarks);
+        }
+        Ok(())
+    }
+
+    /// 等于上限的笔画点数仍可持久化。
+    fn check_point_count(self) -> Result<(), ValidationError> {
+        if self.points > MAX_POINTS {
+            return Err(ValidationError::TooManyPoints);
+        }
+        Ok(())
+    }
+
     /// 继续校验后续标注层的文字、数值和范围，沿用已校验标注的资源计数。
     pub(crate) fn check_layers<'a>(
         mut self,
@@ -65,18 +145,15 @@ impl MarkValidation {
                 .all(|p| p.is_finite() && (0.0..=crate::chart::SIZE).contains(p))
         };
         for mark in layers.into_iter().flatten() {
-            if self.marks == MAX_MARKS {
-                return Err(ValidationError::TooManyMarks);
-            }
+            self.marks = self.marks.saturating_add(1);
+            self.check_mark_count()?;
             if !mark.stroke_width.is_finite() || !(0.1..=128.0).contains(&mark.stroke_width) {
                 return Err(ValidationError::InvalidStroke);
             }
             let valid = match &mark.kind {
                 MarkKind::Pen(points) | MarkKind::Highlighter(points) => {
-                    self.points = self.points.saturating_add(points.len());
-                    if !points.is_empty() && self.points > MAX_POINTS {
-                        return Err(ValidationError::TooManyPoints);
-                    }
+                    self.count_points(&mark.kind);
+                    self.check_point_count()?;
                     !points.is_empty() && points.iter().copied().all(valid_point)
                 }
                 MarkKind::Line(a, b)
@@ -88,8 +165,8 @@ impl MarkValidation {
                     value,
                     size,
                 } => {
-                    if valid_point(*origin) && value.len() > MAX_TEXT {
-                        return Err(ValidationError::TextTooLong);
+                    if valid_point(*origin) {
+                        Self::check_text(value)?;
                     }
                     valid_point(*origin) && size.is_finite() && (4.0..=256.0).contains(size)
                 }
@@ -97,7 +174,6 @@ impl MarkValidation {
             if !valid {
                 return Err(ValidationError::InvalidMark);
             }
-            self.marks += 1;
         }
         Ok(self)
     }

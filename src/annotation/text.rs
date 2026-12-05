@@ -1,6 +1,6 @@
 //! 文字标注的暂存编辑、提交和取消事务。
 
-use super::{Mark, MarkKind, Marking, Point, SIZE, TextEdit, Undo};
+use super::{Mark, MarkKind, MarkValidation, Marking, Point, SIZE, TextEdit, Undo};
 
 impl Marking {
     /// 比较暂存文字及样式与原对象，新建空白文字不视为文档修改。
@@ -51,6 +51,7 @@ impl Marking {
 
     /// 在盘面内为新文字预留最小输入空间，并将焦点置入空编辑器。
     pub(super) fn begin_new_text(&mut self, at: Point) {
+        self.edit_error = None;
         self.text_origin = Some([at[0].min(SIZE - 80.0), at[1].min(SIZE - 30.0)]);
         self.text_size = self.weight.text_size();
         self.editing_index = None;
@@ -71,6 +72,7 @@ impl Marking {
         else {
             return false;
         };
+        self.edit_error = None;
         self.text_origin = Some(*origin);
         self.text_size = *size;
         self.ink = mark.ink;
@@ -89,7 +91,23 @@ impl Marking {
     }
 
     /// 将暂存文字提交为新增、修改或空白删除，并为实际变化记录历史。
-    pub(crate) fn commit_text(&mut self) {
+    pub(crate) fn commit_text(&mut self) -> bool {
+        let value = &self.text_edit.text;
+        if self.text_origin.is_some() {
+            if !value.trim().is_empty() {
+                let result = if self.editing_index.is_some() {
+                    MarkValidation::check_text(value)
+                } else {
+                    self.total_usage().check_text_addition(value)
+                };
+                if let Err(error) = result {
+                    self.edit_error = Some(error);
+                    self.text_edit.focused = true;
+                    return false;
+                }
+            }
+            self.edit_error = None;
+        }
         if let Some(origin) = self.text_origin.take() {
             let value = self.text_edit.text.clone();
             if let Some(index) = self.editing_index.take() {
@@ -133,11 +151,15 @@ impl Marking {
             }
         }
         self.text_edit.focused = false;
+        true
     }
 
     /// 放弃暂存文字并撤销编辑焦点，不修改已有对象。
     pub(crate) fn cancel_text(&mut self) -> bool {
         let active = self.text_origin.take().is_some();
+        if active {
+            self.edit_error = None;
+        }
         self.editing_index = None;
         self.text_edit.focused = false;
         active

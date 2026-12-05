@@ -1,7 +1,7 @@
 //! 指针手势事务、约束绘制及取消回滚。
 
 use super::geometry::Handle;
-use super::{Mark, MarkKind, Marking, Phase, Point, SIZE, Tool, geometry};
+use super::{Mark, MarkKind, Marking, Phase, Point, SIZE, Tool, ValidationError, geometry};
 
 pub(super) enum Interaction {
     Draw,
@@ -86,7 +86,7 @@ impl Marking {
                                     MarkKind::Text { .. } => false,
                                 };
                                 if visible {
-                                    self.add(mark);
+                                    self.submit_draw(mark);
                                 }
                             }
                         }
@@ -119,7 +119,9 @@ impl Marking {
 
     /// 优先处理文字双击和缩放柄，再决定移动对象、空白点击或新建预览。
     pub(super) fn begin_interaction(&mut self, at: Point, clicks: u32) {
-        self.commit_text();
+        if !self.commit_text() {
+            return;
+        }
         self.cancel_interaction();
         self.palette_open = false;
         let hit = self.marks.iter().rposition(|mark| geometry::hit(mark, at));
@@ -164,6 +166,9 @@ impl Marking {
             return;
         }
         self.selected = None;
+        if self.rejected_draw.is_some() && !matches!(self.tool, Tool::Select | Tool::Text) {
+            return;
+        }
         let kind = match self.tool {
             Tool::Select => {
                 self.interaction = Some(Interaction::Blank { start: at });
@@ -191,6 +196,49 @@ impl Marking {
             kind,
         });
         self.interaction = Some(Interaction::Draw);
+    }
+
+    /// 完成手势时提交整笔，超限时保留原笔画供用户腾出额度后重试。
+    fn submit_draw(&mut self, mark: Mark) {
+        self.edit_error = None;
+        match self.total_usage().check_addition(&mark.kind) {
+            Ok(()) => self.add(mark),
+            Err(error) => self.rejected_draw = Some((mark, error)),
+        }
+    }
+
+    /// 以最新文档额度重试先前拒绝的完整笔画。
+    pub(crate) fn retry_draw(&mut self) {
+        if let Some((mark, _)) = self.rejected_draw.take() {
+            self.submit_draw(mark);
+        }
+    }
+
+    /// 超限的是自由笔画时，用户可主动保留剩余额度容纳的前段。
+    pub(crate) fn can_shorten_draw(&self) -> bool {
+        matches!(
+            self.rejected_draw,
+            Some((_, ValidationError::TooManyPoints))
+        )
+    }
+
+    /// 按最新额度缩短未提交笔画，无法容纳任何点时保持原笔画。
+    pub(crate) fn shorten_draw(&mut self) {
+        let keep = self.total_usage().points_for_new_mark();
+        if keep == 0 {
+            return;
+        }
+        if let Some((mark, ValidationError::TooManyPoints)) = &mut self.rejected_draw
+            && let MarkKind::Pen(points) | MarkKind::Highlighter(points) = &mut mark.kind
+        {
+            points.truncate(keep);
+            self.retry_draw();
+        }
+    }
+
+    /// 放弃未提交的笔画，允许绘制下一笔。
+    pub(crate) fn discard_draw(&mut self) -> bool {
+        self.rejected_draw.take().is_some()
     }
 
     /// 从手势起始快照更新预览或对象，避免连续帧累积几何误差。

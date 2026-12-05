@@ -2,7 +2,7 @@
 
 use zhiji_core::{Branch, Input};
 
-use crate::annotation::Marking;
+use crate::annotation::{MarkValidation, Marking};
 use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
 use crate::preferences::color_editor::{ColorEdit, ColorEditor};
@@ -101,6 +101,76 @@ impl Workspace {
         self.comments
             .active_mut()
             .map_or(&mut self.marking, |entry| &mut entry.marking)
+    }
+
+    /// 累计当前编辑组以外的标注用量，包含所有隐藏标注。
+    fn other_mark_usage(&self) -> MarkValidation {
+        let active = self.comments.active_index();
+        let mut usage = MarkValidation::default();
+        if active.is_some() {
+            usage = usage.count_layer(self.marking.marks());
+        }
+        self.comments.mark_usage(usage, active)
+    }
+
+    /// 标注写入入口按全部文档层更新额度，指针移动与文本输入本身无需累计。
+    fn marking_edit(&mut self) -> &mut Marking {
+        let usage = self.other_mark_usage();
+        let marking = self.marking_mut();
+        marking.set_other_usage(usage);
+        marking
+    }
+
+    /// 提交当前文字标注，超限时保留输入框和用户输入。
+    pub(crate) fn commit_annotation_text(&mut self) -> bool {
+        self.marking().text().is_none() || self.marking_edit().commit_text()
+    }
+
+    /// 用户明确允许丢弃文档修改时，释放各层待处理的文字和笔画。
+    pub(crate) fn discard_pending_annotation_edits(&mut self) {
+        self.marking_mut().cancel_text();
+        self.marking.discard_draw();
+        self.comments.discard_draws();
+    }
+
+    /// 为替换或退出而保存时，打开保有未提交笔画的层，让用户先处理笔画。
+    pub(crate) fn reveal_rejected_annotation_draw(&mut self) -> bool {
+        if self.marking().has_rejected_draw() {
+            return true;
+        }
+        if self.marking.has_rejected_draw() {
+            return self.select_comment(None);
+        }
+        let Some(index) = self.comments.rejected_draw_index() else {
+            return false;
+        };
+        if !self.comments.visible {
+            self.toggle_comments();
+        }
+        self.select_comment(Some(index))
+    }
+
+    /// 修正其他标注后尝试提交刚才保留的完整笔画。
+    pub(crate) fn retry_annotation_draw(&mut self) {
+        self.marking_edit().retry_draw();
+    }
+
+    /// 按整份文档当前额度保留拒绝笔画的前段。
+    pub(crate) fn shorten_annotation_draw(&mut self) {
+        self.marking_edit().shorten_draw();
+    }
+
+    /// 至少还有一个笔画点的额度时才能保留未提交笔画的前段。
+    pub(crate) fn has_annotation_point_room(&self) -> bool {
+        self.other_mark_usage()
+            .count_layer(self.marking().marks())
+            .points_for_new_mark()
+            > 0
+    }
+
+    /// 放弃未提交的笔画，不改变已提交的标注。
+    pub(crate) fn discard_annotation_draw(&mut self) -> bool {
+        self.marking_mut().discard_draw()
     }
 
     /// 只开放自定义颜色文本框的受控编辑入口。
@@ -343,7 +413,7 @@ impl Workspace {
 
     /// 提交文字并关闭标注面板后冻结复制图片，保留颜色编辑器状态。
     pub(crate) fn capture_copy_image(&mut self) -> ImageSnapshot {
-        self.marking_mut().commit_text();
+        self.commit_annotation_text();
         self.marking_mut().close_palette();
         self.image_snapshot()
     }
@@ -358,9 +428,10 @@ impl Workspace {
         DraftSnapshot::capture(&self.session, &self.marking, self.comments.entries())
     }
 
-    /// 比较当前文档和快照，未提交文字变化也视为未保存修改。
+    /// 比较当前文档和快照，待处理的文字和笔画也视为未保存修改。
     pub(crate) fn matches_draft(&self, snapshot: &DraftSnapshot) -> bool {
         !self.marking().has_pending_text_changes()
+            && !self.marking.has_rejected_draw()
             && snapshot.matches(&self.session, &self.marking, self.comments.entries())
     }
 
@@ -401,7 +472,11 @@ impl Workspace {
 
     /// 接收标注历史转存结果，返回是否需要刷新。
     pub(crate) fn poll_history(&mut self) -> bool {
-        self.marking.poll_history() | self.comments.poll_history()
+        if self.marking.history_pending() {
+            let usage = self.comments.mark_usage(MarkValidation::default(), None);
+            self.marking.set_other_usage(usage);
+        }
+        self.marking.poll_history() | self.comments.poll_history(&self.marking)
     }
 
     /// 接收日期反推结果，过期请求由编辑器拒绝提交。
@@ -423,28 +498,29 @@ impl Workspace {
     #[cfg(test)]
     /// 为单元测试提供标注编辑入口。
     pub(crate) fn marking_mut_for_test(&mut self) -> &mut Marking {
-        self.marking_mut()
+        self.marking_edit()
     }
 
     /// 按命盘变更顺序提交文字、关闭标注面板并提交颜色编辑。
     fn commit_edits_for_chart_change(&mut self) {
-        self.marking_mut().commit_text();
+        self.commit_annotation_text();
         self.marking_mut().close_palette();
         self.edit_colors().close_color();
     }
 
     /// 在文件捕获或帮助入口先提交颜色，再提交文字并关闭标注面板。
-    pub(crate) fn finish_transient_edits(&mut self) {
+    pub(crate) fn finish_transient_edits(&mut self) -> bool {
         self.edit_colors().close_color();
-        self.marking_mut().commit_text();
+        let committed = self.commit_annotation_text();
         self.marking_mut().close_palette();
+        committed
     }
 
     /// 结束颜色编辑后切换标注工具。
     fn select_marking_tool(&mut self, tool: crate::annotation::Tool) {
         self.edit_colors().close_color();
         self.comments.preview = None;
-        self.marking_mut().select(tool);
+        self.marking_edit().select(tool);
     }
 
     /// 提交临时编辑后应用单个排盘或显示动作。
@@ -495,7 +571,7 @@ impl Workspace {
 
     /// 提交文字和颜色后切换飞宫，避免暂存编辑与盘面动作交错。
     pub(crate) fn toggle_flying(&mut self, branch: Branch) {
-        self.marking_mut().commit_text();
+        self.commit_annotation_text();
         self.edit_colors().close_color();
         self.session.toggle_flying(branch);
     }
@@ -540,7 +616,7 @@ impl Workspace {
     #[cfg(any(test, feature = "visual-test"))]
     /// 用测试输入替换会话并清理相关临时编辑，不重建整个工作区。
     pub(crate) fn reset_chart(&mut self, input: Input) {
-        self.marking_mut().commit_text();
+        self.commit_annotation_text();
         self.marking_mut().close_palette();
         self.session = Session::with_input(input);
         self.color_editor = ColorEditor::default();
@@ -578,22 +654,27 @@ impl Workspace {
 
     /// 收起索引时回到通用标注，重新展开时恢复上次选中的主题。
     pub(crate) fn toggle_comments(&mut self) {
-        self.marking_mut().finish_layer_edit();
+        if !self.marking_edit().finish_layer_edit() {
+            return;
+        }
         self.comments.visible = self.has_comments() && !self.comments.visible;
         self.comments.preview = None;
     }
 
     /// 提交原组的文字，再切换到指定主题或通用标注。
-    fn select_comment(&mut self, index: Option<usize>) {
+    fn select_comment(&mut self, index: Option<usize>) -> bool {
         if index.is_some_and(|index| index >= self.comments.entries().len()) {
-            return;
+            return false;
         }
         if self.comments.selected != index {
-            self.marking_mut().finish_layer_edit();
+            if !self.marking_edit().finish_layer_edit() {
+                return false;
+            }
             self.dismiss_menus();
             self.comments.selected = index;
         }
         self.comments.preview = None;
+        true
     }
 
     /// 文档快捷键与外部文件操作应等待批注对话框结束。
