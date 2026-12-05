@@ -12,9 +12,8 @@ fn decade_labels_match_static_output_at_desktop_scales() {
             state.0.session().view(),
             None,
             cx.env().scale,
-            false,
+            ChartAppearance::default(),
             state.1,
-            InwardLabelPosition::default(),
         )
     }
     for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {

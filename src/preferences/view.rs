@@ -6,13 +6,13 @@ use rune::{
 
 use super::color_editor::ColorTarget;
 use super::color_editor::view::{color_controls, color_reset};
-use super::seal::SealPreset;
 use super::settings::{
     AppearanceMode, ChineseVariant, DateModePreference, ExportScale, MotionMode, PreferenceChange,
     UiScale,
 };
 use super::{AboutHost, Category, ColorEditorHost, PreferencesHost};
 use crate::chart::InwardLabelPosition;
+use crate::chart::SealPreset;
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use crate::updates::UpdateStatus;
 use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, color};

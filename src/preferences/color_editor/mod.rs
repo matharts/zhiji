@@ -2,7 +2,7 @@
 
 pub(crate) mod view;
 
-use super::seal::SealAppearance;
+use crate::chart::SealAppearance;
 use crate::color::{Palette, Rgb};
 use crate::transformation;
 use rune::{Phase, Pixels, TextEdit};

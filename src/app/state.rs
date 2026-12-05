@@ -4,9 +4,9 @@ use rune::{Image, Tx, Waker};
 use std::time::Duration;
 use zhiji_core::Input;
 
+use crate::chart::{SealAppearance, SealImages, seal_images};
 use crate::preferences::PreferencesHost;
 use crate::preferences::color_editor::ColorEdit;
-use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::{
     AppearanceMode, PreferenceChange, PreferenceValues, Preferences, WindowLayout,
 };
@@ -21,7 +21,7 @@ pub(crate) struct AppState {
     pub(crate) workspace: Workspace,
     pub(crate) document: crate::draft::DraftState,
     pub(crate) tasks: Tasks,
-    pub(crate) seal_images: Option<&'static crate::assets::SealImages>,
+    pub(crate) seal_images: Option<&'static SealImages>,
     pub(crate) app_icon: Option<Image>,
     pub(crate) window_size: Option<(f32, f32)>,
     pub(crate) window_position: Option<(f32, f32)>,
@@ -747,7 +747,7 @@ pub(crate) fn setup(state: &mut AppState, wake: Waker) {
         eprintln!("安装系统退出处理失败：{error}");
     }
     state.workspace.set_waker(wake.clone());
-    state.seal_images = Some(crate::assets::seal_images(wake.clone()));
+    state.seal_images = Some(seal_images(wake.clone()));
     state.app_icon = Some(crate::assets::app_icon(wake.clone()));
     state.launch.prepare(wake.clone());
     if !rune::tooling::is_headless() {

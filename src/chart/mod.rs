@@ -6,18 +6,20 @@ mod grid;
 mod inward;
 mod motion;
 mod palace;
+mod seal;
 
 pub(crate) use coordinates::SIZE;
 pub(crate) use geometry::{Layout, palace_rect};
+pub(crate) use seal::{SealAppearance, SealImages, SealPreset, seal_images};
 
 use rune::{Color, El, LineCap, Shape, TextStyle, canvas, el, text};
 #[cfg(test)]
 use zhiji_core::Chart;
 use zhiji_ui::ColorToken;
 
-use crate::assets::SealGraphic;
 #[cfg(test)]
 use crate::color::Palette;
+use crate::i18n::ChineseVariant;
 use crate::session::ChartView;
 #[cfg(test)]
 use crate::session::{Display, Flying};
@@ -29,6 +31,15 @@ pub(crate) enum InwardLabelPosition {
     #[default]
     BesideTip,
     Inline,
+}
+
+/// 命盘绘制所需的有效外观，窗口与冻结图片使用同一组值。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ChartAppearance {
+    pub(crate) night: bool,
+    pub(crate) chinese_variant: ChineseVariant,
+    pub(crate) inward_label_position: InwardLabelPosition,
+    pub(crate) seal: SealAppearance,
 }
 
 const FONT: f32 = 16.0;
@@ -400,24 +411,31 @@ fn chart_drawing_with_motion(
 /// 绘制无动画命盘，供离屏输出等固定快照场景使用。
 pub(crate) fn render(
     view: ChartView<'_>,
-    seal: Option<SealGraphic<'_>>,
+    seal_images: Option<&SealImages>,
     scale: f32,
-    night: bool,
-    inward_label_position: InwardLabelPosition,
+    appearance: ChartAppearance,
 ) -> El {
-    render_with_motion(view, seal, scale, night, false, inward_label_position)
+    render_with_motion(view, seal_images, scale, appearance, false)
 }
 
 /// 将绘制数据组合为 Rune 元素，按参数选择静态标签或独立动画轨道。
 pub(crate) fn render_with_motion(
     view: ChartView<'_>,
-    seal: Option<SealGraphic<'_>>,
+    seal_images: Option<&SealImages>,
     scale: f32,
-    night: bool,
+    appearance: ChartAppearance,
     animated: bool,
-    inward_label_position: InwardLabelPosition,
 ) -> El {
-    let drawing = chart_drawing_with_motion(view, scale, night, animated, inward_label_position);
+    // 命盘用字只作用于盘内生成文字，调用方的标注与交互仍使用界面语言。
+    let _locale = crate::i18n::scope(appearance.chinese_variant);
+    let night = appearance.night;
+    let drawing = chart_drawing_with_motion(
+        view,
+        scale,
+        night,
+        animated,
+        appearance.inward_label_position,
+    );
     let mut content = el()
         .key("chart-content")
         // 稳定后缓存绘制结果，子动画运行期间由 Rune 实时绘制。
@@ -439,7 +457,8 @@ pub(crate) fn render_with_motion(
                 .transition(motion::arrow_transition()),
         );
     }
-    if let Some(seal) = seal {
+    if let Some(images) = seal_images {
+        let seal = images.graphic(appearance.seal, night);
         for [x, y] in drawing.seals {
             content = content.child(
                 seal.element()

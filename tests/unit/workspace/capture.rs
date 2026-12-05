@@ -7,35 +7,37 @@ use std::time::{Duration, Instant};
 use zhiji_core::Transformation;
 
 #[test]
-/// 验证图片捕获冻结实际夜间模式。
-fn image_capture_freezes_night_mode() {
-    let mut workspace = Workspace::with_input(Default::default());
-    workspace.set_night_mode(true);
-    let exported = workspace.capture_export_image();
-    let copied = workspace.capture_copy_image();
-    workspace.set_night_mode(false);
-    assert!(exported.night_mode());
-    assert!(copied.night_mode());
-    assert!(!workspace.capture_export_image().night_mode());
-}
-
-#[test]
-/// 向心标记位置是图片快照中的偏好，切换时草稿内容不变。
-fn image_capture_freezes_inward_label_position() {
+/// 验证复制和导出冻结同一组屏幕外观，切换外观保持草稿内容。
+fn image_capture_freezes_screen_appearance() {
     let mut workspace = Workspace::with_input(crate::scenes::sample_input(false));
     let draft = workspace.draft_snapshot();
+    let mut seal = SealAppearance::default();
+    seal.select_preset(crate::chart::SealPreset::Celadon);
+    workspace.set_night_mode(true);
+    workspace.set_chart_chinese_variant(ChineseVariant::Traditional);
     workspace.set_inward_label_position(InwardLabelPosition::Inline);
+    workspace.set_seal_appearance(seal);
+
+    let selected = ChartAppearance {
+        night: true,
+        chinese_variant: ChineseVariant::Traditional,
+        inward_label_position: InwardLabelPosition::Inline,
+        seal,
+    };
+    assert_eq!(workspace.chart_appearance(), selected);
     let exported = workspace.capture_export_image();
     let copied = workspace.capture_copy_image();
+
+    workspace.set_night_mode(false);
+    workspace.set_chart_chinese_variant(ChineseVariant::Simplified);
     workspace.set_inward_label_position(InwardLabelPosition::BesideTip);
+    workspace.set_seal_appearance(SealAppearance::default());
+    assert_eq!(exported.appearance(), selected);
+    assert_eq!(copied.appearance(), selected);
+    assert_eq!(workspace.chart_appearance(), ChartAppearance::default());
     assert_eq!(
-        exported.inward_label_position(),
-        InwardLabelPosition::Inline
-    );
-    assert_eq!(copied.inward_label_position(), InwardLabelPosition::Inline);
-    assert_eq!(
-        workspace.capture_export_image().inward_label_position(),
-        InwardLabelPosition::BesideTip,
+        workspace.capture_export_image().appearance(),
+        ChartAppearance::default()
     );
     assert!(workspace.matches_draft(&draft));
 }
@@ -54,12 +56,15 @@ fn image_capture_freezes_chinese_variant() {
     for snapshot in [exported, copied] {
         assert_eq!(snapshot.chinese_variant(), ChineseVariant::Simplified);
         assert_eq!(
-            snapshot.chart_chinese_variant(),
+            snapshot.appearance().chinese_variant,
             ChineseVariant::Traditional
         );
     }
     assert_eq!(
-        workspace.capture_export_image().chart_chinese_variant(),
+        workspace
+            .capture_export_image()
+            .appearance()
+            .chinese_variant,
         ChineseVariant::Simplified
     );
 }

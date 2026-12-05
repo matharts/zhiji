@@ -3,10 +3,9 @@
 use zhiji_core::{Branch, Input};
 
 use crate::annotation::{MarkValidation, Marking};
-use crate::chart::InwardLabelPosition;
+use crate::chart::{ChartAppearance, InwardLabelPosition, SealAppearance};
 use crate::color::Palette;
 use crate::preferences::color_editor::{ColorEdit, ColorEditor};
-use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::{
     AppearanceMode, ChineseVariant, DateModePreference, ExportScale, MotionMode, UiScale,
     WindowLayout, WorkspacePreferences,
@@ -264,11 +263,6 @@ impl Workspace {
         self.preferences.chinese_variant = variant;
     }
 
-    /// 读取命盘及其图片输出使用的独立用字标准。
-    pub(crate) fn chart_chinese_variant(&self) -> ChineseVariant {
-        self.preferences.chart_chinese_variant
-    }
-
     /// 更新命盘用字，不改变界面文案、原始排盘数据或用户标注。
     pub(crate) fn set_chart_chinese_variant(&mut self, variant: ChineseVariant) {
         self.preferences.chart_chinese_variant = variant;
@@ -392,16 +386,23 @@ impl Workspace {
         &self.session
     }
 
+    /// 取得屏幕当前的盘面外观，图片捕获时冻结同一组参数。
+    pub(crate) fn chart_appearance(&self) -> ChartAppearance {
+        ChartAppearance {
+            night: self.night_mode(),
+            chinese_variant: self.preferences.chart_chinese_variant,
+            inward_label_position: self.preferences.inward_label_position,
+            seal: self.preferences.seal_appearance,
+        }
+    }
+
     /// 冻结命盘、可见标注和实际主题，隐藏标注不进入图片。
     fn image_snapshot(&self) -> ImageSnapshot {
         ImageSnapshot::new(
             self.session.snapshot(),
             self.marking().visible_marks().to_vec(),
-            self.ui.night.get(),
-            self.preferences.chinese_variant,
-            self.preferences.chart_chinese_variant,
-            self.preferences.inward_label_position,
-            self.preferences.seal_appearance,
+            self.chart_appearance(),
+            self.chinese_variant(),
         )
     }
 

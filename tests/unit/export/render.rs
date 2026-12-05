@@ -5,8 +5,8 @@ use crate::app::AppState;
 #[ignore = "requires a GPU adapter for offscreen rendering"]
 /// 验证导出与复制按发起时的主题与印色绘制，并区分印底与篆文。
 fn image_renders_the_captured_seal_appearance() {
+    use crate::chart::{SealAppearance, SealPreset};
     use crate::color::Rgb;
-    use crate::preferences::seal::{SealAppearance, SealPreset};
 
     let mut appearance = SealAppearance::default();
     appearance.select_preset(SealPreset::Celadon);
@@ -233,7 +233,7 @@ fn snapshot_keeps_the_requested_chart_without_interactive_palaces() {
 
     let state = ExportView {
         snapshot,
-        seal_images: crate::assets::seal_images(Arc::new(|| {})),
+        seal_images: crate::chart::seal_images(Arc::new(|| {})),
     };
     let mut runtime = Runtime::new(state, view, (660.0, 660.0), Env::new(false, 1.0));
     runtime.frame(0.0);
@@ -259,7 +259,7 @@ fn export_renders_annotations_without_selection_handles() {
         .with_annotations(app.workspace.marking_for_test().marks().to_vec());
     let state = ExportView {
         snapshot,
-        seal_images: crate::assets::seal_images(Arc::new(|| {})),
+        seal_images: crate::chart::seal_images(Arc::new(|| {})),
     };
     let mut runtime = Runtime::new(state, view, (660.0, 660.0), Env::new(false, 1.0));
     runtime.frame(0.0);

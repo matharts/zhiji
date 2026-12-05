@@ -5,8 +5,7 @@ use zhiji_ui::{ColorToken, color, input, menu_item, menu_panel};
 
 use super::WorkspaceHost;
 use crate::annotation::{Marking, Tool, selection::SelectionAction};
-use crate::assets::SealGraphic;
-use crate::chart::{Layout, SIZE, palace_rect, render_with_motion};
+use crate::chart::{Layout, SIZE, SealImages, palace_rect, render_with_motion};
 use crate::i18n::{LocalizedEl, t};
 use crate::session::Action;
 use crate::workspace::Workspace;
@@ -115,7 +114,7 @@ pub(crate) fn comment_entry<S: WorkspaceHost>(
 /// 在命盘绘制上叠加宫位点击、标注手势、文字输入和选择层。
 pub(crate) fn render_interactive<S: WorkspaceHost>(
     host: &S,
-    seal: Option<SealGraphic<'_>>,
+    seal_images: Option<&SealImages>,
     scale: f32,
     layout: Layout,
     animate_scale: bool,
@@ -124,18 +123,14 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
     let workspace = host.workspace();
     let view = workspace.session().view();
     let marking = workspace.marking();
-    // 仅盘内生成文字切换用字作用域，交互名称和用户标注仍沿用界面上下文。
-    let mut board = {
-        let _locale = crate::i18n::scope(workspace.chart_chinese_variant());
-        render_with_motion(
-            view,
-            seal,
-            scale,
-            workspace.night_mode(),
-            !cx.is_reduced_motion(),
-            workspace.preferences().inward_label_position,
-        )
-    };
+    let appearance = workspace.chart_appearance();
+    let mut board = render_with_motion(
+        view,
+        seal_images,
+        scale,
+        appearance,
+        !cx.is_reduced_motion(),
+    );
     board = board.child(
         el().key("chart-comment-surface")
             .size(SIZE, SIZE)
@@ -182,11 +177,7 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
         .iter()
         .enumerate()
         .filter_map(|(index, mark)| (marking.editing_index() != Some(index)).then_some(mark));
-    board = crate::annotation::annotate(
-        board,
-        marks.chain(marking.preview()),
-        workspace.night_mode(),
-    );
+    board = crate::annotation::annotate(board, marks.chain(marking.preview()), appearance.night);
     for (index, mark) in marking.visible_marks().iter().enumerate() {
         board = board.child(crate::annotation::selection::accessible_object::<S>(
             index,

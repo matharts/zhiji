@@ -28,7 +28,7 @@ fn measure_hue_drag() {
     state
         .workspace
         .set_settings_category(crate::preferences::Category::Appearance);
-    state.seal_images = Some(crate::assets::seal_images(std::sync::Arc::new(|| {})));
+    state.seal_images = Some(crate::chart::seal_images(std::sync::Arc::new(|| {})));
     let mut runtime = Runtime::with_text(state, view, (1300.0, 800.0), Env::new(false, 1.0), text);
     runtime.set_font_smoothing(rune::FontSmoothing::Off);
     runtime.frame(0.0);

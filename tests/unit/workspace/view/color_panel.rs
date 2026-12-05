@@ -3,9 +3,9 @@ use super::*;
 #[test]
 /// 在紧凑窗口中切换来因预设并自定义颜色，保留草稿与飞宫色。
 fn seal_presets_and_custom_color_are_independent_of_the_draft() {
+    use crate::chart::SealPreset;
     use crate::color::Rgb;
     use crate::preferences::color_editor::ColorTarget;
-    use crate::preferences::seal::SealPreset;
 
     let mut state = preferences_state(AppState::with_input(sample_input(false)));
     state

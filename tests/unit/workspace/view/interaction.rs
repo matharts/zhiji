@@ -1484,7 +1484,7 @@ fn interface_and_chart_variants_are_independent() {
         ChineseVariant::Traditional
     );
     assert_eq!(
-        runtime.state.workspace.chart_chinese_variant(),
+        runtime.state.workspace.chart_appearance().chinese_variant,
         ChineseVariant::Simplified
     );
     for expected in ["介面簡繁體", "命盤簡繁體", "盤面配色"] {
