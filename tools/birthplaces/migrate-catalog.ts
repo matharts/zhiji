@@ -39,23 +39,36 @@ export interface MigrationResult {
   localized: number;
 }
 
-/** 在内存中完成迁移；任一输入不一致都抛出，调用方不会写入半个目录。 */
+/**
+ * 完整校验后才更新传入的地点与时区目录；验证失败时两者保持原样。
+ * 每批旧 ID 和目标 ID 各自唯一且互不重叠，已迁移地点允许按新身份重放。
+ */
 export function applyMigration(
   world: WorldCatalog,
   zones: ZoneCatalog,
   migration: MigrationSnapshot,
 ): MigrationResult {
-  const oldIndex = new Map(world.places.map((place, index) => [place[0], index]));
-  if (oldIndex.size !== world.places.length) throw Error('Duplicate existing place IDs');
-  const selected = new Set<string>();
+  const existingIndex = new Map(world.places.map((place, index) => [place[0], index]));
+  if (existingIndex.size !== world.places.length) throw Error('Duplicate existing place IDs');
+  const places = [...world.places];
+  const oldIds = new Set<string>();
+  const targetZones = new Map<string, string[]>();
   for (const item of migration.places) {
-    if (selected.has(item.id)) throw Error(`Duplicate migration QID: ${item.id}`);
-    selected.add(item.id);
-    const old = oldIndex.get(item.oldId);
-    const current = oldIndex.get(item.id);
-    if ((old === undefined) === (current === undefined)) throw Error(`Missing or ambiguous migration ${item.id}`);
+    if (typeof item.oldId !== 'string' || !item.oldId || typeof item.id !== 'string' || !item.id) {
+      throw Error('Migration source and target IDs must be nonempty strings');
+    }
+    if (oldIds.has(item.oldId)) throw Error(`Duplicate migration source: ${item.oldId}`);
+    if (targetZones.has(item.id)) throw Error(`Duplicate migration target: ${item.id}`);
+    if (item.oldId === item.id || oldIds.has(item.id) || targetZones.has(item.oldId)) {
+      throw Error(`Overlapping migration IDs: ${item.oldId} → ${item.id}`);
+    }
+    const old = existingIndex.get(item.oldId);
+    const current = existingIndex.get(item.id);
+    if (old !== undefined && (current !== undefined || Object.hasOwn(zones, item.id))) {
+      throw Error(`Migration target already exists: ${item.id}`);
+    }
     const index = old ?? current;
-    if (index === undefined) throw Error(`Missing migration index ${item.id}`);
+    if (index === undefined) throw Error(`Missing migration: ${item.oldId} → ${item.id}`);
     const original = world.places[index];
     if (old !== undefined && (original[2] !== item.oldEnglish || original[4] !== item.oldCountry || original[5] !== item.oldLongitude)) {
       throw Error(`Existing record changed: ${item.oldId}`);
@@ -66,19 +79,27 @@ export function applyMigration(
     if (!Number.isFinite(item.longitude) || item.longitude < -180 || item.longitude > 180 || !item.timezones.length || !Number.isSafeInteger(item.population) || item.population < 0) {
       throw Error(`Invalid migration: ${item.id}`);
     }
-    const place: Place = [item.id, item.name, item.english, item.region, item.country, item.longitude, item.population];
-    world.places[index] = place;
-    zones[item.id] = [...new Set(item.timezones)].sort();
-    delete zones[item.oldId];
+    places[index] = [item.id, item.name, item.english, item.region, item.country, item.longitude, item.population];
+    oldIds.add(item.oldId);
+    targetZones.set(item.id, [...new Set(item.timezones)].sort());
   }
-  for (const place of world.places) {
+  for (const [index, place] of places.entries()) {
     const region = migration.regionNames[`${place[4]}|${place[3]}`];
-    if (region) place[3] = region;
+    if (region && region !== place[3]) {
+      const localizedPlace: Place = [...place];
+      localizedPlace[3] = region;
+      places[index] = localizedPlace;
+    }
   }
+  const localized = Object.keys(migration.regionNames).length;
+
+  world.places = places;
+  for (const id of oldIds) delete zones[id];
+  for (const [id, timezones] of targetZones) zones[id] = timezones;
   world.source = 'GeoNames cities15000; selected places from Wikidata, OpenStreetMap and Natural Earth';
   world.sourceUrl = 'https://www.wikidata.org/; https://www.openstreetmap.org/; https://download.geonames.org/export/dump/; https://www.naturalearthdata.com/';
   world.license = 'CC BY 4.0; CC0; ODbL 1.0';
-  return { migrated: migration.places.length, localized: Object.keys(migration.regionNames).length };
+  return { migrated: migration.places.length, localized };
 }
 
 /** CLI 只负责读取固定快照并委托共享提交层。 */
