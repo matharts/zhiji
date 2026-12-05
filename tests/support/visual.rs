@@ -35,6 +35,29 @@ impl Image {
             rgba,
         }
     }
+
+    /// 检查图片的宽高以及与尺寸一致的完整 RGBA 数据。
+    fn validate_rgba_buffer(&self, label: &str) -> Result<(), String> {
+        let (width, height) = (self.width as usize, self.height as usize);
+        if width == 0 || height == 0 {
+            return Err(format!(
+                "{label} image has invalid dimensions: {width}x{height}"
+            ));
+        }
+        let expected = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| {
+                format!("{label} image RGBA buffer length overflow: {width}x{height}")
+            })?;
+        let actual = self.rgba.len();
+        if actual != expected {
+            return Err(format!(
+                "{label} image RGBA buffer length mismatch for {width}x{height}: expected {expected} bytes, got {actual}"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// 核验边线交点，确保各宫隐藏信息后的布局与像素仍符合预期。
@@ -103,6 +126,8 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
 
 /// 按既有图像容差比较尺寸与像素，失败返回差异诊断。
 pub(crate) fn compare(expected: &Image, actual: &Image) -> Result<(), String> {
+    expected.validate_rgba_buffer("reference")?;
+    actual.validate_rgba_buffer("actual")?;
     if (expected.width, expected.height) != (actual.width, actual.height) {
         return Err(format!(
             "image dimensions changed: {}x{} versus {}x{}",
