@@ -78,6 +78,26 @@ test('无脚本时首页和次页可到达公开测试版安装包', { skip: !as
   });
 });
 
+test('官网指南在无脚本时保留公开锚点并显示桌面帮助内容', { timeout: 15000 }, async () => {
+  await withSite(false, async (page, origin) => {
+    await page.goto(origin + '/guide/');
+    for (const id of ['start', 'view', 'annotate', 'save', 'export', 'shortcuts', 'help']) {
+      assert.equal(await page.locator(`#${id}`).count(), 1);
+      await page.locator(`.document-nav a[href="#${id}"]`).click();
+      assert.equal(new URL(page.url()).hash, `#${id}`);
+    }
+    assert.equal(await page.getByRole('heading', { name: '草稿批注', exact: true }).isVisible(), true);
+    const shortcuts = page.locator('#shortcuts tbody tr');
+    assert.equal(await shortcuts.filter({ hasText: '取消当前操作或关闭弹层' }).count(), 1);
+    assert.equal(await shortcuts.filter({ hasText: '重做标注' }).getByText('或').count(), 1);
+    const expected = await shortcuts.filter({ hasText: /保存草稿|导出图片|撤销标注/u }).allTextContents();
+    assert.equal(expected.length, 3);
+
+    await page.goto(origin + '/experience/');
+    assert.deepEqual(await page.locator('.desktop-keys tbody tr').allTextContents(), expected);
+  });
+});
+
 test('旧架构检测结果不能覆盖已到达的正式版直链', {
   skip: !publicBetaRelease?.groups.macos.length,
   timeout: 15000,

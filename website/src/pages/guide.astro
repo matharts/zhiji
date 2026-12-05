@@ -1,8 +1,11 @@
 ---
 import ProductLayout from '../layouts/ProductLayout.astro';
 import Icon from '../components/Icon.astro';
-import { guideTopics, shortcuts } from '../data/product.ts';
+import ShortcutTable from '../components/product/ShortcutTable.astro';
+import { guideSections } from '../data/guide.ts';
 import '../styles/product-documents.css';
+
+const sections = await guideSections();
 ---
 <ProductLayout title="使用指南 — 知几" description="按任务查阅知几的排盘、飞化、标注、草稿、导出和快捷键操作。">
   <main id="main" class="product-document product-wrap guide-document">
@@ -12,29 +15,39 @@ import '../styles/product-documents.css';
     </header>
     <div class="document-layout">
       <nav class="document-nav" aria-label="指南目录">
-        {guideTopics.map(topic => <a href={`#${topic.id}`}>{topic.title}</a>)}
-        <a href="#shortcuts">键盘快捷键</a>
+        {sections.map(({ id, title }) => (
+          <>
+            <a href={`#${id}`}>{title}</a>
+            {id === 'start' && <a href="#view">调整盘面与飞化</a>}
+            {id === 'annotate' && <a href="#export">导出与复制图片</a>}
+          </>
+        ))}
       </nav>
       <div class="document-content guide-sheets">
-        {guideTopics.map(topic => (
-          <section id={topic.id} class="guide-topic" aria-labelledby={`${topic.id}-title`}>
-            <h2 id={`${topic.id}-title`}>{topic.title}</h2>
-            <p>{topic.intro}</p>
-            <ol>{topic.steps.map(step => <li>{step}</li>)}</ol>
-            {topic.note && <p class="guide-aside">{topic.note}</p>}
-            {topic.link && <a class="product-link" href={`https://github.com/matharts/zhiji/blob/main/${topic.link}`}>{topic.linkLabel} <Icon name="arrow-up-right" /></a>}
-          </section>
+        {sections.map(({ id, title, body, afterTable }) => (
+          <>
+            <section id={id} class="guide-topic" aria-labelledby={`${id}-title`}>
+              {id === 'annotate' && <span id="export" class="guide-anchor" aria-hidden="true"></span>}
+              <h2 id={`${id}-title`}>{title}</h2>
+              <Fragment set:html={body} />
+              {id === 'start' && (
+                <>
+                  <p class="guide-aside">公历选填出生地时涉及时区和真太阳时。干支反推使用固定北京时间。历史资料与分界附近需结合计算范围判断。</p>
+                  <a class="product-link" href="https://github.com/matharts/zhiji/blob/main/crates/zhiji_calendar/README.md">查看计算范围与口径 <Icon name="arrow-up-right" /></a>
+                </>
+              )}
+              {id === 'annotate' && <p>使用选择工具移动或调整已有标注。导出倍率可选 1×、2× 或 3×。</p>}
+              {id === 'shortcuts' && <ShortcutTable class="guide-keys" />}
+              {afterTable && <Fragment set:html={afterTable} />}
+            </section>
+            {id === 'start' && (
+              <section id="view" class="guide-topic" aria-labelledby="view-title">
+                <h2 id="view-title">调整盘面与飞化</h2>
+                <p>在显示设置中调整星曜、大限和流年。选择宫位观察四化，可按禄、权、科、忌筛选，也可分别显示向心和离心自化。</p>
+              </section>
+            )}
+          </>
         ))}
-        <section id="shortcuts" class="guide-topic" aria-labelledby="shortcuts-title">
-          <h2 id="shortcuts-title">键盘快捷键</h2>
-          <p>弹窗或文字编辑中，按键优先作用于当前操作。</p>
-          <table class="guide-keys">
-            <thead><tr><th scope="col">操作</th><th scope="col">macOS</th><th scope="col">Windows / Linux</th></tr></thead>
-            <tbody>{shortcuts.map(item => (
-              <tr><th scope="row">{item.action}</th><td>{item.mac.map(key => <kbd>{key}</kbd>)}</td><td>{item.other.map(key => <kbd>{key}</kbd>)}</td></tr>
-            ))}</tbody>
-          </table>
-        </section>
       </div>
     </div>
   </main>

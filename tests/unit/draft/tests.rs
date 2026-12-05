@@ -433,6 +433,85 @@ fn save_reports_exceeded_annotation_limits() {
 }
 
 #[test]
+/// 读取和保存按整份草稿计算通用标注与各批注的总额度。
+fn draft_annotation_limits_cover_all_layers() {
+    let (session, marking) = example();
+    let mut draft = Draft::capture(&session, &marking);
+    let mark = draft.marks[0].clone();
+    draft.comments = serde_json::from_value(serde_json::json!([
+        {"position": [20.0, 40.0], "title": "批注一", "body": ""},
+        {"position": [40.0, 60.0], "title": "批注二", "body": ""}
+    ]))
+    .unwrap();
+    draft.marks = vec![mark.clone(); 9_999];
+    draft.comments[0].marks.push(mark.clone());
+    assert!(draft.validate_for_save().is_ok());
+    draft.comments[1].marks.push(mark);
+    assert!(matches!(
+        draft.validate_for_save(),
+        Err(DraftError::Annotations(ValidationError::TooManyMarks))
+    ));
+    assert!(matches!(
+        draft.decode_content(),
+        Err(DraftError::Annotations(ValidationError::TooManyMarks))
+    ));
+
+    let mut draft = Draft::capture(&session, &marking);
+    let mut path = draft.marks[0].clone();
+    path.kind = crate::annotation::MarkKind::Pen(vec![[1.0, 1.0]; 500_000]);
+    draft.marks = vec![path.clone()];
+    let mut comment: crate::workspace::comments::Comment = serde_json::from_value(
+        serde_json::json!({"position": [20.0, 40.0], "title": "批注", "body": ""}),
+    )
+    .unwrap();
+    comment.marks.push(path.clone());
+    draft.comments.push(comment);
+    assert!(draft.validate_for_save().is_ok());
+    path.kind = crate::annotation::MarkKind::Pen(vec![[1.0, 1.0]]);
+    draft.comments[0].marks.push(path);
+    assert!(matches!(
+        draft.validate_for_save(),
+        Err(DraftError::Annotations(ValidationError::TooManyPoints))
+    ));
+    assert!(matches!(
+        draft.decode_content(),
+        Err(DraftError::Annotations(ValidationError::TooManyPoints))
+    ));
+}
+
+#[test]
+/// 同一草稿有多种错误时，读取和保存分别给出既有优先顺序的错误。
+fn draft_validation_preserves_error_order_for_each_operation() {
+    let (session, marking) = example();
+    let mut draft = Draft::capture(&session, &marking);
+    draft.marks[0].stroke_width = f32::INFINITY;
+    draft.comments = serde_json::from_value(serde_json::json!([
+        {"position": [20.0, 40.0], "title": " ", "body": ""}
+    ]))
+    .unwrap();
+    assert!(matches!(
+        draft.validate_for_save(),
+        Err(DraftError::Comments(_))
+    ));
+    assert!(matches!(
+        draft.decode_content(),
+        Err(DraftError::Annotations(ValidationError::InvalidStroke))
+    ));
+
+    let mut draft = Draft::capture(&session, &marking);
+    draft.input.branch = Some(1);
+    draft.flying.as_mut().unwrap().branch = u8::MAX;
+    assert!(matches!(
+        draft.validate_for_save(),
+        Err(DraftError::BirthPair)
+    ));
+    assert!(matches!(
+        draft.decode_content(),
+        Err(DraftError::InvalidFlyingBranch)
+    ));
+}
+
+#[test]
 /// 验证总大小超限的合法数据不会替换目标。
 fn oversized_valid_draft_is_rejected_without_touching_the_target() {
     let directory = tempfile::tempdir().unwrap();
