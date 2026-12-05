@@ -8,5 +8,5 @@ for (const args of [
   ['clippy', '--locked', '--offline', '--manifest-path', manifest, '--all-targets', '--', '-D', 'warnings'],
   ['test', '--locked', '--offline', '--manifest-path', manifest],
 ]) execFileSync('cargo', args, { cwd: root, stdio: 'inherit' });
-execFileSync(process.execPath, ['--test', 'tools/calendar-validation/references.test.ts'], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', 'tools/calendar-validation/references.test.ts', 'tools/calendar-validation/evaluate.test.ts'], { cwd: root, stdio: 'inherit' });
 console.log('HARNESS_CHECK_COMPLETE');
