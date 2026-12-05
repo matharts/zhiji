@@ -147,9 +147,8 @@ fn exchange(replacement: &Path, target: &Path) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let replacement = CString::new(replacement.as_os_str().as_bytes())?;
     let target = CString::new(target.as_os_str().as_bytes())?;
-    // 安全：两个以零结尾的路径在同步调用期间保持有效；调用方持有安装锁，
-    // 两个路径都在同一文件系统，失败时不会退回到删除原应用的流程。
     #[cfg(target_os = "macos")]
+    // SAFETY: 调用同步借用两个有效的 C 字符串；调用方持有安装锁。
     let result = unsafe {
         libc::renameatx_np(
             libc::AT_FDCWD,
@@ -160,6 +159,7 @@ fn exchange(replacement: &Path, target: &Path) -> io::Result<()> {
         )
     };
     #[cfg(target_os = "linux")]
+    // SAFETY: 调用同步借用两个有效的 C 字符串；调用方持有安装锁。
     let result = unsafe {
         libc::renameat2(
             libc::AT_FDCWD,
@@ -338,7 +338,7 @@ pub(crate) fn finish_restart() -> bool {
         };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
-            // 安全：信号零只检查指定 PID 是否存在，不向旧进程发送实际信号。
+            // SAFETY: 信号零只检查指定 PID 是否存在，不向旧进程发送实际信号。
             if unsafe { libc::kill(parent, 0) } != 0 {
                 break;
             }

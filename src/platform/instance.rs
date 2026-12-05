@@ -190,6 +190,7 @@ impl Instance {
 }
 
 impl Drop for Instance {
+    /// 在释放锁前停止监听并移除本实例的投递地址。
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {

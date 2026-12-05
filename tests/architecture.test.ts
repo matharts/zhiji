@@ -63,3 +63,48 @@ test('内部计算包与控件包保持独立的直接依赖', () => {
     }
   }
 });
+
+test('Rust 具名函数和方法附带中文注释', () => {
+  const rule = 'tools/checks/rules/rust-comments.yml';
+  const args = ['scan', '--rule', rule, '--report-style', 'short'];
+  const actual = spawnSync('ast-grep', [...args, 'src', 'crates', 'tests', 'build.rs', 'tools/calendar-validation/src'], {
+    cwd: root, encoding: 'utf8',
+  });
+  assert.ifError(actual.error);
+  assert.equal(actual.status, 0, actual.stdout + actual.stderr);
+
+  // 属性和多行注释可用，普通标识符、字符串和前一个方法的注释不能抵消违规。
+  const fixture = [
+    'trait Sample {',
+    '  /* 生命周期由调用方负责。 */',
+    '  #[allow(dead_code)]',
+    '  fn valid(&self);',
+    '  fn missing(&self);',
+    '}',
+    'fn unrelated() { let message = "中文字符串"; }',
+  ].join('\n');
+  const probe = spawnSync('ast-grep', [...args, '--stdin'], { cwd: root, encoding: 'utf8', input: fixture });
+  assert.ifError(probe.error);
+  assert.equal(probe.status, 1, probe.stdout + probe.stderr);
+  const findings = probe.stdout + probe.stderr;
+  assert.match(findings, /:5:3: error\[rust-named-function-comment\]/);
+  assert.match(findings, /:7:1: error\[rust-named-function-comment\]/);
+  assert.doesNotMatch(findings, /:4:3: error/);
+});
+
+test('内嵌使用帮助提供分平台快捷键表', () => {
+  const guide = readFileSync(join(root, 'docs/user-guide.md'), 'utf8');
+  const sections = guide.split(/^## /mu).filter(section => /^快捷键\r?\n/u.test(section));
+  assert.equal(sections.length, 1);
+  const table = sections[0].split(/\r?\n/u).filter(line => line.startsWith('|'));
+  assert.match(table[0] ?? '', /^\|\s*操作\s*\|\s*macOS\s*\|\s*Windows \/ Linux\s*\|$/u);
+  assert.match(table[1] ?? '', /^\|(?:\s*-{3,}\s*\|){3}$/u);
+  assert.ok(table.length > 2, '快捷键表缺少数据行');
+  const actions = new Set<string>();
+  for (const line of table.slice(2)) {
+    const [, action, mac, other, trailing, ...extra] = line.split('|').map(cell => cell.trim());
+    assert.ok(action && mac && other && trailing === '' && extra.length === 0, line);
+    assert.ok(!actions.has(action), `快捷键表重复操作：${action}`);
+    actions.add(action);
+  }
+});

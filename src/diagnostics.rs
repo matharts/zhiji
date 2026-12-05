@@ -273,7 +273,7 @@ fn open_directory(directory: &Path) -> io::Result<()> {
         }
         path.push(0);
         let operation: Vec<u16> = "open\0".encode_utf16().collect();
-        // 同步调用期间 UTF-16 缓冲区保持有效；空 HWND 不借用应用窗口。
+        // SAFETY: 同步调用期间 UTF-16 缓冲区保持有效；空 HWND 不借用应用窗口。
         // 直接打开目录路径，避免 Explorer 命令行将逗号等文件名字符当作参数。
         let result = unsafe {
             ShellExecuteW(

@@ -6,6 +6,9 @@ authors = ["lzm0x219"]
 description = "知几（Zhiji）——紫微斗数排盘与研习桌面应用"
 license = "MIT"
 
+[lints]
+workspace = true
+
 [features]
 # Opt-in native-window measurement; ordinary builds retain the normal lifecycle.
 perf-probe = []
@@ -159,6 +162,12 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352b
 
 [workspace.package]
 edition = "2024"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
 
 [profile.dev.package."*"]
 debug = false

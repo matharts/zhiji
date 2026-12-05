@@ -1,6 +1,6 @@
 # 官网完整版设计与验收记录
 
-当前页面结构与动效约定见[官网设计](../../website/DESIGN.md)。
+当前页面结构与动效约定见[官网设计](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/website/DESIGN.md)。
 
 以下记录保留单屏首页启用前的完整版设计和各轮验证。展厅、长页和门户三套探索稿已下线。
 

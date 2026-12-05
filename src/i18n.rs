@@ -319,20 +319,26 @@ pub(crate) fn regular_label(value: impl AsRef<str>, size: f32, ink: ColorToken) 
 
 /// 为 Rune 元素设置本地化后的可访问名称、提示或描述。
 pub(crate) trait LocalizedEl {
+    /// 按界面用字设置元素的可访问名称。
     fn local_label(self, value: impl AsRef<str>) -> Self;
+    /// 按界面用字设置操作提示。
     fn local_help(self, value: impl AsRef<str>) -> Self;
+    /// 按界面用字设置补充说明。
     fn local_description(self, value: impl AsRef<str>) -> Self;
 }
 
 impl LocalizedEl for El {
+    /// 将可访问名称交给 Rune，无须在调用点重复转换。
     fn local_label(self, value: impl AsRef<str>) -> Self {
         self.label(t(value))
     }
 
+    /// 交给 Rune 呈现当前界面用字下的提示。
     fn local_help(self, value: impl AsRef<str>) -> Self {
         self.help(t(value))
     }
 
+    /// 在保留 Rune 元素的同时追加本地化说明。
     fn local_description(self, value: impl AsRef<str>) -> Self {
         self.description(t(value))
     }

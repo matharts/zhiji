@@ -52,13 +52,11 @@ jobs:
       - name: Check overseas data tooling
         run: mise exec -- node --test tests/overseas_candidate_audit.test.ts tests/overseas_priority_migration.test.ts tests/china_divisions.test.ts tests/places_pipeline.test.ts tests/name_assignments.test.ts
       - name: Install Rust check components
-        if: runner.os == 'macOS' && matrix.os == 'macos-15'
         run: mise exec -- rustup component add rustfmt clippy
       - name: Check formatting
         if: runner.os == 'macOS' && matrix.os == 'macos-15'
         run: mise exec -- cargo fmt --all -- --check
       - name: Run Clippy
-        if: runner.os == 'macOS' && matrix.os == 'macos-15'
         run: mise exec -- cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Run tests
         run: mise exec -- cargo test --locked --workspace --all-targets --all-features -- --test-threads=1
