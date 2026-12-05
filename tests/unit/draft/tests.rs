@@ -383,6 +383,41 @@ fn invalid_or_future_drafts_are_rejected_before_session_replacement() {
 }
 
 #[test]
+/// 默认草稿诊断只保留错误类别，不复制私人路径、日期或批注文字。
+fn default_draft_diagnostics_exclude_private_payloads() {
+    const SECRET: &str = "/Users/private/2026-12-06 私人批注";
+    let decode = serde_json::from_str::<serde_json::Value>(SECRET).unwrap_err();
+    for (error, expected) in [
+        (
+            DraftError::Decode(decode),
+            "draft save failed reason=decode kind=Syntax",
+        ),
+        (
+            DraftError::Comments(SECRET),
+            "draft save failed reason=invalid_comments",
+        ),
+        (
+            DraftError::Annotations(ValidationError::TextTooLong),
+            "draft save failed reason=invalid_annotations kind=TextTooLong",
+        ),
+        (
+            DraftError::Panicked,
+            "draft save failed reason=worker_panicked",
+        ),
+    ] {
+        let line = crate::diagnostics::DiagnosticEvent::DraftFailed {
+            operation: crate::diagnostics::DraftOperation::Save,
+            failure: error.diagnostic(),
+        }
+        .line();
+        assert!(line.contains(expected));
+        assert!(!line.contains(SECRET));
+        assert!(!line.contains("/Users/private"));
+        assert!(!line.contains("2026-12-06"));
+    }
+}
+
+#[test]
 /// 验证嵌套草稿数据拒绝未知字段。
 fn unknown_fields_in_nested_draft_data_are_rejected() {
     let (session, marking) = example();

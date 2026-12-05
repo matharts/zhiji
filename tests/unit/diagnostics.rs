@@ -99,6 +99,47 @@ fn existing_file_is_not_replaced_by_a_log_directory() {
 }
 
 #[test]
+/// 每个默认事件只格式化声明过的阶段、类别和固定标记。
+fn structured_events_keep_only_their_declared_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let events = [
+        DiagnosticEvent::Startup,
+        DiagnosticEvent::PreferencesReadFailed(PreferenceReadFailure::Io(
+            io::ErrorKind::PermissionDenied,
+        )),
+        DiagnosticEvent::PreferencesWriteFailed(io::ErrorKind::StorageFull),
+        DiagnosticEvent::DraftFailed {
+            operation: DraftOperation::Save,
+            failure: DraftFailure::Decode(SerializationFailure::Data),
+        },
+        DiagnosticEvent::DateInputFailed(DateInputFailure::Calendar(
+            zhiji_calendar::Error::InvalidSolarDate,
+        )),
+        DiagnosticEvent::ExportFailed(ExportFailure::WorkerPanic {
+            operation: ExportWorkerOperation::Replace,
+        }),
+        DiagnosticEvent::DiagnosticsOpenFailed(io::ErrorKind::NotFound),
+        DiagnosticEvent::Panic(PanicThread::Worker),
+    ];
+    for event in events {
+        append_event(root.path(), event).unwrap();
+    }
+
+    let text = fs::read_to_string(root.path().join("zhiji.log")).unwrap();
+    assert!(text.contains("startup version="));
+    assert!(text.contains("preferences read failed reason=io kind=PermissionDenied"));
+    assert!(text.contains("preferences write failed kind=StorageFull"));
+    assert!(text.contains("draft save failed reason=decode kind=Data"));
+    assert!(text.contains("date input conversion failed reason=calendar error=InvalidSolarDate"));
+    assert!(text.contains("export worker panic operation=Replace"));
+    assert!(text.contains("diagnostics open failed kind=NotFound"));
+    assert!(text.contains("rust panic observed thread=worker"));
+    for private in ["/Users/", "2026-", "私人批注", "设备丢失", "原始异常描述"] {
+        assert!(!text.contains(private));
+    }
+}
+
+#[test]
 /// 显式详细日志不能复用默认日志位置或默认日志的符号链接。
 fn automatic_log_paths_are_reserved_for_redacted_records() {
     let root = tempfile::tempdir().unwrap();

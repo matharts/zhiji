@@ -52,6 +52,6 @@ GitHub 正式 Release 资产齐全后，在 `main` 手动运行 [Website 工作�
 
 ## 草稿兼容与诊断
 
-现场反馈可在「设置 → 关于」打开诊断日志。收集日志前检查其中是否含私人信息，尤其是显式指定 `ZHIJI_DIAGNOSTICS` 后保存的详细日志。
+现场反馈可在「设置 → 关于」打开诊断日志。默认日志只记录结构化事件、失败阶段和错误类别；显式指定 `ZHIJI_DIAGNOSTICS` 后保存的详细日志仍可能含私人信息，分享前应检查。
 
 [草稿样例](../tests/fixtures/draft/README.md) · [使用帮助](user-guide.md)

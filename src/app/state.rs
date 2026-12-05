@@ -5,10 +5,11 @@ use std::time::Duration;
 use zhiji_core::Input;
 
 use crate::chart::{SealAppearance, SealImages, seal_images};
+use crate::diagnostics::{DiagnosticEvent, PreferenceReadFailure};
 use crate::preferences::PreferencesHost;
 use crate::preferences::color_editor::ColorEdit;
 use crate::preferences::settings::{
-    AppearanceMode, PreferenceChange, PreferenceValues, Preferences, WindowLayout,
+    AppearanceMode, PreferenceChange, PreferenceValues, Preferences, ReadError, WindowLayout,
 };
 use crate::session::Session;
 use crate::workspace::Workspace;
@@ -244,14 +245,14 @@ impl AppState {
         if !headless {
             crate::diagnostics::enable();
             if let super::preferences::Recovery::Blocked(error) = state.preferences_recovery {
-                crate::diagnostics::record(format!("preferences read failed reason={error:?}"));
+                crate::diagnostics::record(DiagnosticEvent::PreferencesReadFailed(match error {
+                    ReadError::Missing => PreferenceReadFailure::Missing,
+                    ReadError::Io(kind) => PreferenceReadFailure::Io(kind),
+                    ReadError::TooLarge => PreferenceReadFailure::TooLarge,
+                    ReadError::Invalid => PreferenceReadFailure::Invalid,
+                }));
             }
-            crate::diagnostics::record(format!(
-                "startup version={} os={} arch={}",
-                env!("CARGO_PKG_VERSION"),
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-            ));
+            crate::diagnostics::record(DiagnosticEvent::Startup);
             state.launch =
                 super::launch::Launch::first_run(crate::preferences::settings::config_dir());
         }
@@ -401,7 +402,7 @@ impl AppState {
             );
         if let Some(kind) = self.preference_writer.failure() {
             eprintln!("无法保存设置: {kind:?}");
-            crate::diagnostics::record(format!("preferences write failed kind={kind:?}"));
+            crate::diagnostics::record(DiagnosticEvent::PreferencesWriteFailed(kind));
         }
     }
 

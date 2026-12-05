@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 
 use super::WorkKind;
 use crate::annotation::ValidationError;
+use crate::diagnostics::{AnnotationFailure, DraftFailure, SerializationFailure};
 
 #[derive(Debug)]
 pub(super) enum DraftError {
@@ -78,29 +79,52 @@ impl DraftError {
         format!("草稿处理失败。{detail}")
     }
 
-    /// 只记录失败阶段和可枚举类别，避免写入路径、文件内容或异常载荷。
-    pub(super) fn diagnostic(&self) -> String {
+    /// 只交付失败阶段和可枚举类别，避免路径、文件内容或异常载荷进入默认日志。
+    pub(super) fn diagnostic(&self) -> DraftFailure {
         match self {
-            Self::UnsupportedVersion(version) => format!("unsupported_version version={version}"),
-            Self::Path(kind) => format!("path kind={kind:?}"),
-            Self::Read(kind) => format!("read kind={kind:?}"),
-            Self::Write(kind) => format!("write kind={kind:?}"),
-            Self::Decode(error) => format!("decode kind={:?}", error.classify()),
-            Self::Encode(error) => format!("encode kind={:?}", error.classify()),
-            Self::Start(kind) => format!("start kind={kind:?}"),
-            Self::Comments(_) => "invalid_comments".into(),
-            Self::Annotations(error) => format!("invalid_annotations kind={error:?}"),
-            Self::TooLarge => "too_large".into(),
-            Self::InvalidInput => "invalid_input".into(),
-            Self::BirthPair => "invalid_birth_pair".into(),
-            Self::InvalidFlyingBranch => "invalid_flying_branch".into(),
-            Self::InvalidFlyingStars => "invalid_flying_stars".into(),
-            Self::UnavailableLink => "unavailable_symlink_target".into(),
-            Self::UnverifiedSaveTarget => "unverified_save_target".into(),
-            Self::Panicked => "worker_panicked".into(),
-            Self::Disconnected => "worker_disconnected".into(),
-            Self::Dialog(_) => "file_dialog".into(),
+            Self::UnsupportedVersion(version) => DraftFailure::UnsupportedVersion(*version),
+            Self::Path(kind) => DraftFailure::Path(*kind),
+            Self::Read(kind) => DraftFailure::Read(*kind),
+            Self::Write(kind) => DraftFailure::Write(*kind),
+            Self::Decode(error) => DraftFailure::Decode(serialization_failure(error)),
+            Self::Encode(error) => DraftFailure::Encode(serialization_failure(error)),
+            Self::Start(kind) => DraftFailure::Start(*kind),
+            Self::Comments(_) => DraftFailure::InvalidComments,
+            Self::Annotations(error) => {
+                DraftFailure::InvalidAnnotations(annotation_failure(*error))
+            }
+            Self::TooLarge => DraftFailure::TooLarge,
+            Self::InvalidInput => DraftFailure::InvalidInput,
+            Self::BirthPair => DraftFailure::BirthPair,
+            Self::InvalidFlyingBranch => DraftFailure::InvalidFlyingBranch,
+            Self::InvalidFlyingStars => DraftFailure::InvalidFlyingStars,
+            Self::UnavailableLink => DraftFailure::UnavailableLink,
+            Self::UnverifiedSaveTarget => DraftFailure::UnverifiedSaveTarget,
+            Self::Panicked => DraftFailure::WorkerPanicked,
+            Self::Disconnected => DraftFailure::WorkerDisconnected,
+            Self::Dialog(_) => DraftFailure::FileDialog,
         }
+    }
+}
+
+/// serde_json 的分类枚举不含原始输入，可安全进入默认日志。
+fn serialization_failure(error: &serde_json::Error) -> SerializationFailure {
+    match error.classify() {
+        serde_json::error::Category::Io => SerializationFailure::Io,
+        serde_json::error::Category::Syntax => SerializationFailure::Syntax,
+        serde_json::error::Category::Data => SerializationFailure::Data,
+        serde_json::error::Category::Eof => SerializationFailure::Eof,
+    }
+}
+
+/// 标注校验错误只保留固定类别，不携带文字或几何内容。
+fn annotation_failure(error: ValidationError) -> AnnotationFailure {
+    match error {
+        ValidationError::TooManyMarks => AnnotationFailure::TooManyMarks,
+        ValidationError::TooManyPoints => AnnotationFailure::TooManyPoints,
+        ValidationError::TextTooLong => AnnotationFailure::TextTooLong,
+        ValidationError::InvalidStroke => AnnotationFailure::InvalidStroke,
+        ValidationError::InvalidMark => AnnotationFailure::InvalidMark,
     }
 }
 

@@ -642,7 +642,17 @@ fn date_input_status(error: calculation::DateInputError) -> InputStatus {
     use calculation::DateInputError;
     use zhiji_calendar::{Error, UnsupportedReason};
 
-    crate::diagnostics::record(format!("date input conversion failed: {error}"));
+    let diagnostic = match error {
+        DateInputError::InvalidHour => crate::diagnostics::DateInputFailure::InvalidHour,
+        DateInputError::SolarTime(error) => crate::diagnostics::DateInputFailure::SolarTime(error),
+        DateInputError::Calendar(error) => crate::diagnostics::DateInputFailure::Calendar(error),
+        DateInputError::MissingFiveElement => {
+            crate::diagnostics::DateInputFailure::MissingFiveElement
+        }
+    };
+    crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::DateInputFailed(
+        diagnostic,
+    ));
     match error {
         DateInputError::SolarTime(Error::UnsupportedDate(UnsupportedReason::SolarModelRange))
         | DateInputError::Calendar(Error::UnsupportedDate(UnsupportedReason::SolarModelRange)) => {

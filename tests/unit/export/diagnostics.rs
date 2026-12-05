@@ -39,10 +39,14 @@ fn automatic_summary_excludes_external_error_text() {
             "/private/用户资料/命盘.ziwei",
         ),
     );
-    let text = summary(&error);
+    let text = event(&error).line();
     assert!(text.contains("EncodePng") && text.contains("PermissionDenied"));
     assert!(!text.contains("用户资料") && !text.contains("/private"));
     let error = ExportError::panicked(WorkerOperation::Replace, Box::new("私人标注内容"));
-    assert!(!summary(&error).contains("私人标注"));
-    assert!(!summary(&ExportError::Render("原始命盘".into())).contains("原始命盘"));
+    assert!(!event(&error).line().contains("私人标注"));
+    assert!(
+        !event(&ExportError::Render("原始命盘".into()))
+            .line()
+            .contains("原始命盘")
+    );
 }
