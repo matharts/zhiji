@@ -1,5 +1,6 @@
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Tool, ValidationError, Weight};
+use crate::workspace::comments::Comment;
 
 /// 创建可驱动标注交互的应用运行时。
 fn runtime() -> Runtime<AppState> {
@@ -232,12 +233,13 @@ fn rejected_shape_can_be_retried_after_freeing_capacity_in_another_layer() {
         kind: MarkKind::Rectangle([5.0, 5.0], [10.0, 10.0]),
     };
     state.workspace.marking.restore(vec![mark; 9_999], false);
-    state.workspace.comments.restore(
-        serde_json::from_value(serde_json::json!([
-            {"position": [20.0, 40.0], "title": "批注一", "body": ""},
-        ]))
-        .unwrap(),
-    );
+    state.workspace.comments.restore(vec![Comment {
+        position: [20.0, 40.0],
+        title: "批注一".into(),
+        body: String::new(),
+        marks: Vec::new(),
+        visible: true,
+    }]);
     assert!(state.workspace.select_comment(Some(0)));
     let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
     runtime.poll = Some(AppState::poll);
@@ -282,12 +284,13 @@ fn rejected_draw_in_hidden_comment_cannot_be_silently_discarded() {
         kind: MarkKind::Pen(vec![[10.0, 10.0]; 1_000_000]),
     };
     state.workspace.marking.restore(vec![mark], false);
-    state.workspace.comments.restore(
-        serde_json::from_value(serde_json::json!([
-            {"position": [20.0, 40.0], "title": "未提交的批注", "body": ""},
-        ]))
-        .unwrap(),
-    );
+    state.workspace.comments.restore(vec![Comment {
+        position: [20.0, 40.0],
+        title: "未提交的批注".into(),
+        body: String::new(),
+        marks: Vec::new(),
+        visible: true,
+    }]);
     assert!(state.workspace.select_comment(Some(0)));
     state.document.mark_clean(state.workspace.draft_snapshot());
     let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));

@@ -1,4 +1,5 @@
 use super::document::VERSION;
+use super::format::{DraftComment, DraftMarkKind};
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Marking, Tool, ValidationError, Weight};
 use crate::color::Rgb;
@@ -504,7 +505,7 @@ fn save_reports_exceeded_annotation_limits() {
     ));
 
     let mut excessive_path = mark;
-    excessive_path.kind = crate::annotation::MarkKind::Pen(vec![[1.0, 1.0]; 1_000_001]);
+    excessive_path.kind = DraftMarkKind::Pen(vec![[1.0, 1.0]; 1_000_001]);
     draft.marks = vec![excessive_path];
     assert!(matches!(
         draft.validate_for_save(),
@@ -538,16 +539,16 @@ fn draft_annotation_limits_cover_all_layers() {
 
     let mut draft = Draft::capture(&session, &marking);
     let mut path = draft.marks[0].clone();
-    path.kind = crate::annotation::MarkKind::Pen(vec![[1.0, 1.0]; 500_000]);
+    path.kind = DraftMarkKind::Pen(vec![[1.0, 1.0]; 500_000]);
     draft.marks = vec![path.clone()];
-    let mut comment: crate::workspace::comments::Comment = serde_json::from_value(
+    let mut comment: DraftComment = serde_json::from_value(
         serde_json::json!({"position": [20.0, 40.0], "title": "批注", "body": ""}),
     )
     .unwrap();
     comment.marks.push(path.clone());
     draft.comments.push(comment);
     assert!(draft.validate_for_save().is_ok());
-    path.kind = crate::annotation::MarkKind::Pen(vec![[1.0, 1.0]]);
+    path.kind = DraftMarkKind::Pen(vec![[1.0, 1.0]]);
     draft.comments[0].marks.push(path);
     assert!(matches!(
         draft.validate_for_save(),
@@ -600,7 +601,7 @@ fn oversized_valid_draft_is_rejected_without_touching_the_target() {
     let (session, marking) = example();
     let mut draft = Draft::capture(&session, &marking);
     let mut mark = draft.marks[1].clone();
-    let crate::annotation::MarkKind::Text { value, .. } = &mut mark.kind else {
+    let DraftMarkKind::Text { value, .. } = &mut mark.kind else {
         panic!("expected a text annotation");
     };
     *value = "x".repeat(100_000);

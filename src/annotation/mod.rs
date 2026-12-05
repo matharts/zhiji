@@ -23,7 +23,9 @@ use geometry::Handle;
 use interaction::Interaction;
 pub(crate) use model::{Ink, Mark, MarkKind, Point, Tool, Weight};
 pub(crate) use render::{annotate, text_style as annotation_text_style};
-pub(crate) use validation::{MarkValidation, ValidatedMarks, ValidationError};
+pub(crate) use validation::{
+    MarkValidation, StoredMark, StoredMarkKind, ValidatedMarks, ValidationError,
+};
 
 impl Ink {
     /// 返回内置墨色的语义颜色，自定义 RGB 不映射到主题 token。

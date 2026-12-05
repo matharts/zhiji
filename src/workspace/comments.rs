@@ -1,43 +1,21 @@
 //! 草稿批注及本次查看、编辑的状态。
 
-use rune::{TextEdit, Waker};
-use serde::{Deserialize, Serialize};
-
 use crate::annotation::{Mark, MarkValidation, Marking};
 use crate::chart::SIZE;
+use rune::{TextEdit, Waker};
 
 const MAX_COMMENTS: usize = 256;
 const MAX_TITLE: usize = 80;
 const MAX_BODY: usize = 4000;
 
 /// 批注绑定基准命盘的局部坐标，窗口缩放不改变保存的位置。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Comment {
-    pub(super) position: [f32; 2],
-    pub(super) title: String,
-    pub(super) body: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) position: [f32; 2],
+    pub(crate) title: String,
+    pub(crate) body: String,
     pub(crate) marks: Vec<Mark>,
-    #[serde(default = "marks_visible", skip_serializing_if = "is_visible")]
-    visible: bool,
-}
-
-/// 旧草稿中的批注没有自己的可见性字段，默认显示。
-fn marks_visible() -> bool {
-    true
-}
-
-/// 只在批注标注被隐藏时写出可见性字段。
-fn is_visible(value: &bool) -> bool {
-    *value
-}
-
-impl Comment {
-    /// 检查盘面坐标与字数，供编辑和草稿读写共用。
-    fn valid(&self) -> bool {
-        valid_note(self.position, &self.title, &self.body)
-    }
+    pub(crate) visible: bool,
 }
 
 /// 校验批注位置及文字字段，编辑和读盘共用。
@@ -51,10 +29,26 @@ fn valid_note(position: [f32; 2], title: &str, body: &str) -> bool {
 
 /// 在接收外部草稿或写盘前验证全部批注。
 pub(crate) fn validate(comments: &[Comment]) -> Result<(), &'static str> {
-    if comments.len() > MAX_COMMENTS {
+    validate_fields(comments.iter().map(|comment| {
+        (
+            comment.position,
+            comment.title.as_str(),
+            comment.body.as_str(),
+        )
+    }))
+}
+
+/// 只验证批注元数据；标注层由统一额度校验单独扫描。
+pub(crate) fn validate_fields<'a>(
+    fields: impl ExactSizeIterator<Item = ([f32; 2], &'a str, &'a str)>,
+) -> Result<(), &'static str> {
+    if fields.len() > MAX_COMMENTS {
         return Err("草稿批注过多");
     }
-    if !comments.iter().all(Comment::valid) {
+    if !fields
+        .into_iter()
+        .all(|(position, title, body)| valid_note(position, title, body))
+    {
         return Err("草稿中的批注数据无效");
     }
     Ok(())

@@ -1,6 +1,7 @@
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Tool, ValidationError, Weight};
 use crate::preferences::color_editor::{ColorField, EditPhase};
+use crate::workspace::comments::Comment;
 use rune::Phase;
 use zhiji_core::Transformation;
 
@@ -15,13 +16,22 @@ fn cross_layer_point_limit_keeps_rejected_history_available() {
         kind: MarkKind::Pen(vec![[1.0, 1.0]; 999_998]),
     };
     workspace.marking.restore(vec![pen], false);
-    workspace.comments.restore(
-        serde_json::from_value(serde_json::json!([
-            {"position": [10.0, 20.0], "title": "批注一", "body": ""},
-            {"position": [30.0, 40.0], "title": "批注二", "body": ""}
-        ]))
-        .unwrap(),
-    );
+    workspace.comments.restore(vec![
+        Comment {
+            position: [10.0, 20.0],
+            title: "批注一".into(),
+            body: String::new(),
+            marks: Vec::new(),
+            visible: true,
+        },
+        Comment {
+            position: [30.0, 40.0],
+            title: "批注二".into(),
+            body: String::new(),
+            marks: Vec::new(),
+            visible: true,
+        },
+    ]);
     assert!(workspace.select_comment(Some(0)));
     let marking = workspace.marking_edit();
     marking.select(Tool::Pen);
