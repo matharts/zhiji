@@ -19,12 +19,56 @@ pub(super) enum ExitIntent {
     Update,
 }
 
+/// 一次退出请求携带自己的复制反馈，随草稿确认进入关闭收尾。
+pub(super) struct ExitAttempt {
+    intent: ExitIntent,
+    copy_completed: bool,
+}
+
+impl ExitAttempt {
+    /// 开始新的退出请求，之前的复制反馈不再影响本次退出。
+    pub(super) fn new(intent: ExitIntent) -> Self {
+        Self {
+            intent,
+            copy_completed: false,
+        }
+    }
+
+    /// 记住本次请求等待期间完成的复制，以便给用户展示结果。
+    pub(super) fn note_copy_completion(&mut self, completed: bool) {
+        self.copy_completed |= completed;
+    }
+}
+
 enum ClosePurpose {
-    Hide,
+    Hide {
+        copy_completed: bool,
+    },
     Exit {
-        intent: ExitIntent,
+        attempt: ExitAttempt,
         approved: DraftSnapshot,
     },
+}
+
+impl ClosePurpose {
+    /// 返回经过草稿确认的退出类型，窗口隐藏没有退出意图。
+    fn exit_intent(&self) -> Option<ExitIntent> {
+        match self {
+            Self::Exit { attempt, .. } => Some(attempt.intent),
+            Self::Hide { .. } => None,
+        }
+    }
+
+    /// 窗口隐藏和退出各自持有本次关闭的复制完成标记。
+    fn copy_completed_mut(&mut self) -> &mut bool {
+        match self {
+            Self::Hide { copy_completed }
+            | Self::Exit {
+                attempt: ExitAttempt { copy_completed, .. },
+                ..
+            } => copy_completed,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -48,7 +92,6 @@ enum CloseDecision {
 /// 已通过草稿确认的关闭阶段，与等待用户决定的文件意图同属文件流程。
 pub(super) struct Closing {
     deadline: Instant,
-    copy_completed: bool,
     purpose: ClosePurpose,
     stage: CloseStage,
 }
@@ -58,7 +101,6 @@ impl Closing {
     fn new(purpose: ClosePurpose) -> Self {
         Self {
             deadline: Instant::now() + CLOSE_GRACE,
-            copy_completed: false,
             purpose,
             stage: CloseStage::default(),
         }
@@ -71,28 +113,22 @@ impl Closing {
 
     /// 决定收尾完成后的动作；最后复核用户批准的草稿内容。
     fn after_drain(&mut self, preferences_error: bool, workspace: &Workspace) -> CloseDecision {
-        if self.copy_completed {
+        if *self.purpose.copy_completed_mut() {
             return CloseDecision::Reopen;
         }
         if preferences_error && !matches!(self.stage, CloseStage::DiscardingPreferences) {
-            if matches!(
-                self.purpose,
-                ClosePurpose::Exit {
-                    intent: ExitIntent::Update,
-                    ..
-                }
-            ) {
+            if self.purpose.exit_intent() == Some(ExitIntent::Update) {
                 return CloseDecision::RejectUpdate;
             }
             self.stage = CloseStage::WaitingPreferences;
             return CloseDecision::RecoverPreferences;
         }
         match &self.purpose {
-            ClosePurpose::Exit { intent, approved } if !workspace.matches_draft(approved) => {
-                CloseDecision::RetryExit(*intent)
+            ClosePurpose::Exit { attempt, approved } if !workspace.matches_draft(approved) => {
+                CloseDecision::RetryExit(attempt.intent)
             }
-            ClosePurpose::Exit { intent, .. } => CloseDecision::Exit(*intent),
-            ClosePurpose::Hide => CloseDecision::Hide,
+            ClosePurpose::Exit { attempt, .. } => CloseDecision::Exit(attempt.intent),
+            ClosePurpose::Hide { .. } => CloseDecision::Hide,
         }
     }
 }
@@ -119,14 +155,7 @@ impl AppState {
     /// 只有普通退出允许用户明确放弃本次设置写入。
     pub(crate) fn preferences_close_can_discard(&self) -> bool {
         self.file_flow.closing.as_ref().is_some_and(|closing| {
-            closing.waiting_preferences()
-                && matches!(
-                    closing.purpose,
-                    ClosePurpose::Exit {
-                        intent: ExitIntent::Quit,
-                        ..
-                    }
-                )
+            closing.waiting_preferences() && closing.purpose.exit_intent() == Some(ExitIntent::Quit)
         })
     }
 
@@ -187,7 +216,7 @@ impl AppState {
                 }
             };
         }
-        closing.copy_completed |= events.copy_completed;
+        *closing.purpose.copy_completed_mut() |= events.copy_completed;
         let deadline = closing.deadline;
         if self.tasks.export.conflict().is_some() {
             self.tasks.export.request_close(self.waker.clone());
@@ -295,11 +324,12 @@ impl AppState {
         self.launch.finish();
         if cfg!(target_os = "macos") {
             self.save_preferences_on_close();
-            let closing = self
-                .file_flow
-                .closing
-                .get_or_insert_with(|| Closing::new(ClosePurpose::Hide));
-            closing.copy_completed = false;
+            let closing = self.file_flow.closing.get_or_insert_with(|| {
+                Closing::new(ClosePurpose::Hide {
+                    copy_completed: false,
+                })
+            });
+            *closing.purpose.copy_completed_mut() = false;
             self.tasks.export.request_close(self.waker.clone());
             self.poll(0.0, tx);
         } else {
@@ -307,16 +337,22 @@ impl AppState {
         }
     }
 
-    /// 冻结用户批准的文档及退出目的，异步收尾后再次确认内容未变化。
-    pub(super) fn finish_exit(&mut self, intent: ExitIntent, tx: &mut Tx) {
+    /// 草稿批准后进入收尾，复制已完成时则保留窗口供用户查看结果。
+    pub(super) fn approve_exit(&mut self, attempt: ExitAttempt, tx: &mut Tx) {
+        if attempt.copy_completed {
+            if let Some(handle) = &self.app_handle {
+                handle.open();
+            }
+            tx.instant();
+            return;
+        }
         self.launch.finish();
         let approved = self.workspace.capture_draft();
         self.save_preferences_on_close();
-        let purpose = ClosePurpose::Exit { intent, approved };
+        let purpose = ClosePurpose::Exit { attempt, approved };
         if let Some(closing) = &mut self.file_flow.closing {
             // 已在收尾时沿用原宽限期和设置处理决定。
             closing.purpose = purpose;
-            closing.copy_completed = false;
         } else {
             self.file_flow.closing = Some(Closing::new(purpose));
         }
@@ -334,7 +370,7 @@ impl AppState {
     pub(super) fn expire_close_grace(&mut self) {
         let closing = self.file_flow.closing.get_or_insert_with(|| {
             Closing::new(ClosePurpose::Exit {
-                intent: ExitIntent::Quit,
+                attempt: ExitAttempt::new(ExitIntent::Quit),
                 approved: self.workspace.draft_snapshot(),
             })
         });
