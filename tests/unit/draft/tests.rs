@@ -705,6 +705,69 @@ fn overwrite_commits_the_original_snapshot_and_keeps_new_edits_dirty() {
 }
 
 #[test]
+/// 外部版本在确认期间变化时，重新询问并继续使用同一份冻结草稿。
+fn changed_overwrite_target_requires_fresh_confirmation() {
+    for (save_as, prior_bytes) in [
+        (false, None),
+        (false, Some(b"first external revision".as_slice())),
+        (true, Some(b"first external revision".as_slice())),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.ziwei");
+        let mut workspace = Workspace::with_input(Default::default());
+        let mut store = DraftState::default();
+        assert!(store.begin_save(workspace.capture_draft()));
+        store.save_answer(Ok(Some(path.clone())), None);
+        wait(&mut store);
+        assert_eq!(store.take_save_outcome(), Some(SaveOutcome::Saved));
+
+        if let Some(prior_bytes) = prior_bytes {
+            std::fs::write(&path, prior_bytes).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        workspace.apply(Action::Toggle(Visibility::Palace));
+        let frozen = workspace.capture_draft();
+        let frozen_bytes =
+            serde_json::to_vec_pretty(&Draft::from_snapshot(frozen.clone())).unwrap();
+        if save_as {
+            assert!(store.begin_save(frozen));
+            store.save_answer(Ok(Some(path.clone())), None);
+        } else {
+            assert!(store.save_current(frozen, None));
+        }
+        wait(&mut store);
+        assert!(matches!(
+            (save_as, store.confirmation()),
+            (true, Some(Confirmation::ReplaceFile(_)))
+                | (false, Some(Confirmation::ExternalChange(_)))
+        ));
+
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| std::fs::write(&path, b"new external revision").unwrap())
+                .join()
+                .unwrap();
+        });
+        workspace.apply(Action::Toggle(Visibility::Palace));
+        store.confirm(true, None);
+        wait(&mut store);
+        assert!(matches!(
+            store.confirmation(),
+            Some(Confirmation::ExternalChange(target)) if target == path
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"new external revision");
+        assert_eq!(store.take_save_outcome(), None);
+
+        store.confirm(true, None);
+        wait(&mut store);
+        assert_eq!(store.take_save_outcome(), Some(SaveOutcome::Saved));
+        assert_eq!(std::fs::read(&path).unwrap(), frozen_bytes);
+        assert!(store.is_modified(&workspace));
+    }
+}
+
+#[test]
 /// 验证删除后的目标需确认，另存为只在成功后变更路径。
 fn deleted_current_file_requires_confirmation_and_save_as_adopts_only_successful_paths() {
     let dir = tempfile::tempdir().unwrap();
@@ -763,6 +826,41 @@ fn saving_an_opened_symlink_updates_the_target_without_replacing_the_link() {
         saved["display"],
         serde_json::to_value(workspace.session().display()).unwrap()
     );
+}
+
+#[cfg(unix)]
+#[test]
+/// 链接改指相同内容的另一文件时，旧授权不会覆盖新目标。
+fn retargeting_a_symlink_requires_fresh_overwrite_confirmation() {
+    let directory = tempfile::tempdir().unwrap();
+    let old = directory.path().join("old.ziwei");
+    let new = directory.path().join("new.ziwei");
+    let link = directory.path().join("link.ziwei");
+    let original = b"same contents";
+    std::fs::write(&old, original).unwrap();
+    std::fs::write(&new, original).unwrap();
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+    let mut workspace = Workspace::with_input(Default::default());
+    let mut store = DraftState::default();
+    assert!(store.begin_save(workspace.capture_draft()));
+    store.save_answer(Ok(Some(link.clone())), None);
+    wait(&mut store);
+    assert!(matches!(
+        store.confirmation(),
+        Some(Confirmation::ReplaceFile(_))
+    ));
+
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&new, &link).unwrap();
+    store.confirm(true, None);
+    wait(&mut store);
+    assert!(matches!(
+        store.confirmation(),
+        Some(Confirmation::ExternalChange(target)) if target == link
+    ));
+    assert_eq!(std::fs::read_link(&link).unwrap(), new);
+    assert_eq!(std::fs::read(old).unwrap(), original);
+    assert_eq!(std::fs::read(new).unwrap(), original);
 }
 
 #[cfg(unix)]
