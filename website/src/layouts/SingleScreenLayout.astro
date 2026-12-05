@@ -75,37 +75,11 @@ const features = [
     </div>
     <script>
       import { loadReleaseLinks } from '../scripts/release-links.ts';
+      import { bindSceneLifecycle } from '../scripts/scene-lifecycle.ts';
       import { mountScene } from '../scripts/scene.ts';
 
       void loadReleaseLinks();
-      const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-      let revision = 0;
-      // 首次挂载前使用空回调，使离页与切换动效偏好共用清理入口。
-      let disposeScene = () => {};
-
-      /** 取消待完成的挂载，并释放已经启用的场景。 */
-      function removeScene() {
-        revision += 1;
-        disposeScene();
-        disposeScene = () => {};
-      }
-
-      /** 动效偏好变化后重新挂载，丢弃在此期间返回的旧场景。 */
-      async function updateScene() {
-        removeScene();
-        if (motionPreference.matches) return;
-        const requested = revision;
-        const dispose = await mountScene();
-        if (requested === revision) disposeScene = dispose;
-        else dispose();
-      }
-
-      motionPreference.addEventListener('change', updateScene);
-      window.addEventListener('pagehide', removeScene);
-      window.addEventListener('pageshow', (event) => {
-        if (event.persisted) void updateScene();
-      });
-      void updateScene();
+      bindSceneLifecycle(mountScene, window.matchMedia('(prefers-reduced-motion: reduce)'));
     </script>
   </body>
 </html>
