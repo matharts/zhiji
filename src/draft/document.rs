@@ -5,7 +5,7 @@ use zhiji_core::{Branch, Gender, Input, Month, Stem};
 
 #[cfg(test)]
 use crate::annotation::Marking;
-use crate::annotation::{Mark, ValidatedMarks};
+use crate::annotation::{Mark, MarkValidation, ValidatedMarks};
 use crate::color::Palette;
 #[cfg(test)]
 use crate::session::Session;
@@ -151,33 +151,27 @@ impl Draft {
 
     /// 保存前校验版本、标注、批注、年干支及飞宫，避免写出无法恢复的草稿。
     pub(super) fn validate_for_save(&self) -> Result<(), DraftError> {
-        if self.version != VERSION {
-            return Err(DraftError::UnsupportedVersion(self.version));
-        }
+        self.check_version()?;
         comments::validate(&self.comments).map_err(DraftError::Comments)?;
-        crate::annotation::validate_layers(
-            std::iter::once(self.marks.as_slice())
-                .chain(self.comments.iter().map(|comment| comment.marks.as_slice())),
-        )
-        .map_err(DraftError::Annotations)?;
+        MarkValidation::default()
+            .check_layers(
+                std::iter::once(self.marks.as_slice()).chain(comments::mark_layers(&self.comments)),
+            )
+            .map_err(DraftError::Annotations)?;
         let input: Input = self.input.try_into()?;
         if !crate::session::valid_birth_branch(&input) {
             return Err(DraftError::BirthPair);
         }
-        if let Some(flying) = &self.flying {
-            flying.decode()?;
-        }
+        Self::decode_flying(self.flying.as_ref())?;
         Ok(())
     }
 
     /// 解码并校验完整的文档内容，供工作区在用户确认后应用。
     pub(super) fn decode_content(self) -> Result<ValidatedWorkspaceContent, DraftError> {
-        if self.version != VERSION {
-            return Err(DraftError::UnsupportedVersion(self.version));
-        }
+        self.check_version()?;
         let marks = ValidatedMarks::try_from(self.marks).map_err(DraftError::Annotations)?;
         let input = self.input.try_into()?;
-        let flying = self.flying.as_ref().map(DraftFlying::decode).transpose()?;
+        let flying = Self::decode_flying(self.flying.as_ref())?;
         ValidatedWorkspaceContent::try_from_content(WorkspaceContent {
             input,
             display: self.display,
@@ -193,5 +187,19 @@ impl Draft {
             RestoreError::Comments(message) => DraftError::Comments(message),
             RestoreError::Annotations(error) => DraftError::Annotations(error),
         })
+    }
+
+    /// 读写均只接受当前文件格式。
+    fn check_version(&self) -> Result<(), DraftError> {
+        if self.version == VERSION {
+            Ok(())
+        } else {
+            Err(DraftError::UnsupportedVersion(self.version))
+        }
+    }
+
+    /// 保留未选飞宫，对已保存值按同一规则进行校验。
+    fn decode_flying(flying: Option<&DraftFlying>) -> Result<Option<Flying>, DraftError> {
+        flying.map(DraftFlying::decode).transpose()
     }
 }

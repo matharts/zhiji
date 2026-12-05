@@ -46,17 +46,10 @@ impl ValidatedWorkspaceContent {
             return Err(RestoreError::InvalidFlying);
         }
         comments::validate(&content.comments).map_err(RestoreError::Comments)?;
-        if !content.comments.is_empty() {
-            crate::annotation::validate_layers(
-                std::iter::once(content.marks.as_slice()).chain(
-                    content
-                        .comments
-                        .iter()
-                        .map(|comment| comment.marks.as_slice()),
-                ),
-            )
+        content
+            .marks
+            .check_additional_layers(comments::mark_layers(&content.comments))
             .map_err(RestoreError::Annotations)?;
-        }
         Ok(Self(content))
     }
 

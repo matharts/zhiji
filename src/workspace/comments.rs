@@ -60,6 +60,11 @@ pub(crate) fn validate(comments: &[Comment]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// 按草稿顺序借用每条批注的标注层，供整份文档累计资源用量。
+pub(crate) fn mark_layers(comments: &[Comment]) -> impl Iterator<Item = &[Mark]> {
+    comments.iter().map(|comment| comment.marks.as_slice())
+}
+
 pub(super) struct Editor {
     position: [f32; 2],
     pub(super) index: Option<usize>,

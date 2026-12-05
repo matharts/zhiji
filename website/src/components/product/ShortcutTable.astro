@@ -1,0 +1,23 @@
+---
+import { guideShortcuts } from '../../data/guide.ts';
+
+interface Props {
+  class?: string;
+  actions?: readonly string[];
+}
+
+const { class: className, actions } = Astro.props;
+const { headings, rows } = guideShortcuts;
+const visibleRows = actions ? rows.filter(([action]) => actions.includes(action)) : rows;
+---
+<table class={className}>
+  <thead><tr>{headings.map(heading => <th scope="col">{heading}</th>)}</tr></thead>
+  <tbody>{visibleRows.map(([action, ...platforms]) => (
+    <tr>
+      <th scope="row">{action}</th>
+      {platforms.map(value => <td>{value.split(' 或 ').map((combination, index) => (
+        <>{index > 0 && ' 或 '}{combination.split(/(?<=\w)\+|\s+/u).map(key => <kbd>{key}</kbd>)}</>
+      ))}</td>)}
+    </tr>
+  ))}</tbody>
+</table>

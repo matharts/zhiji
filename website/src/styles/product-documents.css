@@ -12,9 +12,13 @@
 
 /* 指南依靠标题与留白定位，提示只用一层底色。 */
 .guide-sheets { max-width: 760px; }
+.guide-anchor { display: block; scroll-margin-top: 8px; }
+.guide-topic:has(> .guide-anchor:target) h2 { color: var(--product-accent); }
 .guide-topic + .guide-topic { margin-top: clamp(36px, 7vw, 78px); }
 .guide-topic p { max-width: 45em; margin-top: 15px; color: var(--product-soft); font-size: 14px; }
-.guide-topic ol { display: grid; gap: 10px; margin: 17px 0 0; padding-inline-start: 1.65em; color: #e0d6e9; font-size: 14px; line-height: 1.85; list-style: decimal; }
+.guide-topic :is(ol, ul) { display: grid; gap: 10px; margin: 17px 0 0; padding-inline-start: 1.65em; color: #e0d6e9; font-size: 14px; line-height: 1.85; }
+.guide-topic ol { list-style: decimal; }
+.guide-topic ul { list-style: disc; }
 .guide-topic li { padding-inline-start: 6px; }
 .guide-topic li::marker { color: var(--product-accent); font-size: 13px; font-weight: 650; }
 .guide-topic .guide-aside { margin-top: 21px; padding: 10px 12px; background: #a086b721; font-size: 13px; }
