@@ -25,6 +25,19 @@ Linux 使用 [Desktop 工作流](../.github/workflows/desktop.yml) 中已校验�
 
 在 `main` 手动运行 [Desktop 工作流](https://github.com/matharts/zhiji/actions/workflows/desktop.yml) 的 `verify_update_signing` 演练完整签名和客户端验签。正式版本使用与 Cargo 版本一致的正式标签，聚合四个构建目标的更新清单、包和签名，再发布同一次 Release。
 
+打标签前，将面向用户的更新说明写入 `packaging/updates/notes/<版本号>.txt`，例如 `packaging/updates/notes/0.2.0.txt`。使用 UTF-8 纯文本，总长度最多 4 KiB。打包时会把同版本的说明写入签名清单。应用在更新弹窗显示说明，用户也可以从「设置 → 关于」打开这个弹窗。GitHub 发布页可沿用这份说明。
+
+少量改动可以逐行写。较长的说明用 `##` 分组、`-` 引出改动标题，需要补充时另起一行并缩进两个空格。应用按文件顺序显示说明，内容较长时可以在更新提醒内滚动阅读。
+
+```text
+## 新增
+- 调整向心标记的位置
+  在「设置 → 外观」选择箭尖旁或线身内。
+
+## 修复
+- 缩放命盘后仍可保存草稿
+```
+
 [更新协议与密钥](../packaging/updates/README.md) · [签名工具](../tools/release/updates.ts)
 
 ### 国内更新镜像

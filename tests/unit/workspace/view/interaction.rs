@@ -284,23 +284,41 @@ fn about_links_remain_reachable_and_open_the_expected_pages() {
 }
 
 #[test]
-/// 更新结果在小窗口及大字号可见，更新入口不打开浏览器。
-fn update_results_fit_the_about_page_and_offer_download_only_when_available() {
-    use crate::updates::{UpdateError, UpdateStatus, Updates};
-    for status in [
-        UpdateStatus::Checking,
-        UpdateStatus::Current,
-        UpdateStatus::Failed(UpdateError::Unavailable),
-        UpdateStatus::Failed(UpdateError::Network),
-        UpdateStatus::Ready,
-        UpdateStatus::Available {
-            version: "0.2.0".into(),
-        },
+/// 更新入口打开统一弹窗，关于页在大字号下仍可使用。
+fn about_opens_the_update_dialog_for_each_step() {
+    use crate::updates::{ReleaseDetails, UpdateError, UpdateStatus, Updates};
+    let release = || ReleaseDetails {
+        version: "0.2.0".into(),
+        notes: None,
+    };
+    for (status, action) in [
+        (UpdateStatus::Checking, "update-cancel"),
+        (UpdateStatus::Current, "update-close"),
+        (UpdateStatus::Unpublished, "update-close"),
+        (
+            UpdateStatus::Failed(UpdateError::Unavailable),
+            "update-close",
+        ),
+        (UpdateStatus::Failed(UpdateError::Install), "update-retry"),
+        (UpdateStatus::Ready(release()), "update-restart"),
+        (UpdateStatus::Available(release()), "update-download"),
+        (
+            UpdateStatus::Downloading {
+                release: release(),
+                percent: 48,
+            },
+            "update-background",
+        ),
     ] {
-        let available = matches!(status, UpdateStatus::Available { .. } | UpdateStatus::Ready);
-        let checking = matches!(status, UpdateStatus::Checking);
+        let checked = matches!(status, UpdateStatus::Current | UpdateStatus::Unpublished);
+        let message = status.message().unwrap();
         let mut state = AppState::default();
         state.updates = Updates::with_status(status);
+        if checked {
+            state.updates.show_dialog();
+        } else {
+            state.updates.dismiss_dialog();
+        }
         state
             .workspace
             .set_ui_scale(crate::preferences::settings::UiScale::Large);
@@ -310,20 +328,36 @@ fn update_results_fit_the_about_page_and_offer_download_only_when_available() {
             .set_settings_category(crate::preferences::Category::About);
         let mut runtime = Runtime::new(state, view, (900.0, 600.0), Env::new(false, 1.0));
         runtime.frame(0.0);
-        assert_eq!(runtime.find("settings-update-result").is_some(), !checking);
-        assert_eq!(
-            runtime.find("settings-download-update").is_some(),
-            available
-        );
+        assert!(runtime.find("settings-update-result").is_none());
+        assert!(runtime.find("settings-update-notes").is_none());
+        assert!(runtime.find("settings-download-update").is_none());
         for key in ["settings-version", "settings-license", "settings-help"] {
             let ([x, y, w, h], _) = runtime.presented(key).unwrap();
             assert!(x >= 0.0 && y >= 0.0 && x + w <= 900.0 && y + h <= 600.0);
         }
-        if available {
-            tap(&mut runtime, "settings-download-update");
-            assert!(runtime.take_url_requests().is_empty());
-        } else {
-            assert!(runtime.take_url_requests().is_empty());
+        if !checked {
+            assert!(runtime.find("update-dialog").is_none());
+            tap(&mut runtime, "settings-releases");
+        }
+        assert!(runtime.find("update-dialog").is_some());
+        assert!(runtime.find(action).is_some());
+        assert!(runtime.elements().iter().any(|element| {
+            element.text.as_deref() == Some(message.as_str()) && element.visible == element.rect
+        }));
+        assert!(runtime.take_url_requests().is_empty());
+
+        if action == "update-background" {
+            tap(&mut runtime, "update-background");
+            assert!(runtime.find("update-dialog").is_none());
+            assert!(matches!(
+                runtime.state.updates.status(),
+                UpdateStatus::Downloading { percent: 48, .. }
+            ));
+            tap(&mut runtime, "settings-releases");
+            assert!(runtime.find("update-background").is_some());
+            tap(&mut runtime, "update-cancel");
+            assert_eq!(runtime.state.updates.status(), &UpdateStatus::Idle);
+            assert!(runtime.find("update-dialog").is_none());
         }
     }
 }
@@ -340,17 +374,28 @@ fn manual_update_button_reports_unavailable_without_opening_a_browser() {
         .set_settings_category(crate::preferences::Category::About);
     let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
     runtime.poll = Some(AppState::poll);
+    runtime.on_key = Some(on_key);
     runtime.frame(0.0);
     assert_eq!(runtime.state.updates.status(), &UpdateStatus::Idle);
-    for _ in 0..2 {
+    for close_with_key in [false, true] {
         tap(&mut runtime, "settings-releases");
         assert_eq!(
             runtime.state.updates.status(),
             &UpdateStatus::Failed(UpdateError::Unavailable)
         );
-        assert!(runtime.find("settings-update-result").is_some());
+        assert!(runtime.find("update-dialog").is_some());
+        assert!(runtime.find("settings-update-result").is_none());
         assert!(runtime.take_url_requests().is_empty());
-        runtime.frame(0.0);
+        if close_with_key {
+            runtime.key(KeyEvent {
+                key: Key::Escape,
+                mods: Mods::default(),
+            });
+            runtime.frame(0.0);
+        } else {
+            tap(&mut runtime, "update-close");
+        }
+        assert!(runtime.find("update-dialog").is_none());
     }
 }
 

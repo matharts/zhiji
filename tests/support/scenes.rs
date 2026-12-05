@@ -39,7 +39,7 @@ pub(crate) fn select_sample(state: &mut AppState, female: bool) {
 #[cfg(feature = "visual-test")]
 /// 固定更新结果以审阅界面，不访问网络或改变用户配置。
 pub(crate) fn update_preview(state: &mut AppState, failed: bool) {
-    use crate::updates::{UpdateError, UpdateStatus, Updates};
+    use crate::updates::{ReleaseDetails, UpdateError, UpdateStatus, Updates};
     select_sample(state, false);
     state.workspace.set_settings_open(true);
     state
@@ -48,8 +48,10 @@ pub(crate) fn update_preview(state: &mut AppState, failed: bool) {
     state.updates = Updates::with_status(if failed {
         UpdateStatus::Failed(UpdateError::Network)
     } else {
-        UpdateStatus::Available {
+        UpdateStatus::Available(ReleaseDetails {
             version: "0.2.0".into(),
-        }
+            notes: None,
+        })
     });
+    state.updates.show_dialog();
 }

@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const localKey = join(homedir(), '.config/zhiji-updater/updater.key');
 const publicKeyFile = join(root, 'packaging/updates/public-key.txt');
 const mirrorTargets = ['macos-aarch64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64'];
+const maxNotesBytes = 4096;
 
 interface ReleaseInput {
   version: string;
@@ -19,6 +20,7 @@ interface ReleaseInput {
   filename: string;
   signature: string;
   size: number;
+  notes?: string;
 }
 
 interface ReleaseManifest {
@@ -28,6 +30,7 @@ interface ReleaseManifest {
   size: number;
   signature: string;
   url: string;
+  notes?: string;
 }
 
 interface RunOptions {
@@ -89,7 +92,13 @@ export function manifest(input: ReleaseInput): ReleaseManifest {
   if (format !== expected || !/^[A-Za-z0-9._-]+$/.test(filename)) throw Error('格式或文件名不匹配');
   if (!Number.isSafeInteger(size) || size <= 0 || size > 256 * 1024 * 1024) throw Error('更新包大小超限');
   if (!signature) throw Error('缺少更新包签名');
-  return { version, target, format, size, signature, url: `https://github.com/matharts/zhiji/releases/download/v${version}/${filename}` };
+  const notes = input.notes?.trim();
+  if (notes && Buffer.byteLength(notes) > maxNotesBytes) throw Error('更新说明超过 4 KiB');
+  return {
+    version, target, format, size, signature,
+    url: `https://github.com/matharts/zhiji/releases/download/v${version}/${filename}`,
+    ...(notes ? { notes } : {}),
+  };
 }
 
 /** 仅在四个构建目标的清单和包全部验签后返回镜像上传清单。 */
@@ -151,6 +160,8 @@ function prepare(): void {
   const version = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(root, 'Cargo.toml'), 'utf8'))?.[1];
   if (!version || !/^\d+\.\d+\.\d+$/.test(version)) throw Error('Cargo 版本不是正式三段版本');
   if (process.env.GITHUB_REF_NAME?.startsWith('v') && process.env.GITHUB_REF_NAME !== `v${version}`) throw Error('发布 tag 与应用版本不一致');
+  const notesFile = join(root, 'packaging/updates/notes', `${version}.txt`);
+  const notes = existsSync(notesFile) ? readFileSync(notesFile, 'utf8') : undefined;
   const output = join(root, 'target/updates');
   const build = join(root, 'target/release');
   const key = readFileSync(publicKeyFile, 'utf8').trim();
@@ -171,7 +182,7 @@ function prepare(): void {
   const artifact = join(output, filename);
   const signature = sign(artifact, key);
   const bytes = readFileSync(artifact);
-  const payload = JSON.stringify(manifest({ version, target, format, filename, signature, size: bytes.length }));
+  const payload = JSON.stringify(manifest({ version, target, format, filename, signature, size: bytes.length, notes }));
   const temporary = mkdtempSync(join(tmpdir(), 'zhiji-manifest-'));
   try {
     const payloadFile = join(temporary, 'payload.json');

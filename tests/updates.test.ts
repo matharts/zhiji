@@ -28,6 +28,15 @@ test('签名校验拒绝缺失、损坏及非 Minisign 输入', () => {
   assert.equal(verifySignature(Buffer.from('update'), 'not-a-signature', 'not-a-key'), false);
 });
 
+test('更新清单保留多行更新说明，并兼容没有说明的发布', () => {
+  const input = { version: '1.2.3', target: 'linux-x86_64', format: 'appimage', filename: 'zhiji.AppImage', signature: 'test', size: 10 };
+  const notes = '修复缩放后保存草稿的问题。\n可调整向心标记的位置。';
+  assert.equal(manifest({ ...input, notes: `\n${notes}\n` }).notes, notes);
+  assert.equal('notes' in manifest({ ...input, notes: ' \n' }), false);
+  assert.equal('notes' in manifest(input), false);
+  assert.throws(() => manifest({ ...input, notes: '新'.repeat(1366) }), /更新说明超过 4 KiB/);
+});
+
 test('国内镜像先完整验签，拒绝混入损坏或其他版本的发布资产', t => {
   const directory = mkdtempSync(join(tmpdir(), 'zhiji-mirror-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
