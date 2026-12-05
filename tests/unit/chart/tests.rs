@@ -56,14 +56,8 @@ fn decade_labels_match_static_output_at_desktop_scales() {
 /// 验证夜间命盘文字可读且飞宫高亮文字保持白色。
 fn night_chart_uses_readable_ink_and_keeps_flying_text_white() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
-    let drawing = chart_drawing_with_mode(
-        &chart,
-        None,
-        &Display::default(),
-        &Palette::default(),
-        1.0,
-        true,
-    );
+    let drawing =
+        chart_drawing_with_mode(&chart, None, &Display::default(), &Palette::default(), true);
     assert!(
         drawing
             .labels
@@ -91,6 +85,15 @@ fn contains(drawing: &Drawing, value: &str, x: f32, y: f32) -> bool {
         .any(|label| label.value == value && label.x == x && label.y == y)
 }
 
+/// 还原标签实际绘制的笔画中心。
+fn label_ink_center(label: &Label) -> [f32; 2] {
+    let [left, top, width, height] = ink_bounds(&label.value, text_style(label.size, label.weight));
+    [
+        label.left() + left + width / 2.0,
+        label.y + top + height / 2.0,
+    ]
+}
+
 #[test]
 /// 验证选中流年时流命与自化同色，清除选择后恢复年龄。
 fn yearly_selection_highlights_only_yearly_life_palace() {
@@ -102,7 +105,7 @@ fn yearly_selection_highlights_only_yearly_life_palace() {
             let branch = branch.parse().unwrap();
             input.yearly = Some(branch);
             let chart = zhiji_core::calculate(&input);
-            let drawing = chart_drawing_with_mode(&chart, None, &display, &palette, 1.0, night);
+            let drawing = chart_drawing_with_mode(&chart, None, &display, &palette, night);
             let mut names = 0;
             for label in &drawing.labels {
                 if let motion::LabelMotion::Palace(palace, "yearly", _) = label.motion {
@@ -119,7 +122,7 @@ fn yearly_selection_highlights_only_yearly_life_palace() {
         }
         input.yearly = None;
         let chart = zhiji_core::calculate(&input);
-        let drawing = chart_drawing_with_mode(&chart, None, &display, &palette, 1.0, night);
+        let drawing = chart_drawing_with_mode(&chart, None, &display, &palette, night);
         assert!(drawing.labels.iter().all(|label| label.value != "流命"));
         assert!(
             drawing
@@ -134,12 +137,12 @@ fn yearly_selection_highlights_only_yearly_life_palace() {
 /// 验证天相与天府使用相同默认灰色。
 fn tianxiang_and_tianfu_share_default_gray_ink() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
-    let drawing = chart_drawing(&chart, None, &Display::default(), &Palette::default(), 1.0);
-    for character in ["相", "府"] {
+    let drawing = chart_drawing(&chart, None, &Display::default(), &Palette::default());
+    for (name, character) in [("天相", "相"), ("天府", "府")] {
         let label = drawing
             .labels
             .iter()
-            .find(|label| label.value == character)
+            .find(|label| label.key == format!("star-{name}-1"))
             .unwrap();
         assert_eq!(
             label.ink,
@@ -149,7 +152,7 @@ fn tianxiang_and_tianfu_share_default_gray_ink() {
         let first = drawing
             .labels
             .iter()
-            .find(|other| other.value == "天" && other.x == label.x && other.y == label.y - 16.0)
+            .find(|other| other.key == format!("star-{name}-0"))
             .unwrap();
         assert_eq!(first.ink, label.ink, "天{character}");
     }
@@ -161,10 +164,18 @@ fn display_controls_change_chart_content_and_single_character_alignment() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
     let mut display = Display::default();
     let palette = Palette::default();
-    let full = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let full = chart_drawing(&chart, None, &display, &palette);
     assert!(!full.seals.is_empty());
-    assert!(contains(&full, "丙", 34.25, 589.0));
-    assert!(contains(&full, "寅", 34.25, 607.0));
+    let rail_centers = |drawing: &Drawing, value: &str| {
+        drawing
+            .labels
+            .iter()
+            .filter(|label| label.value == value && label.x < 55.0 && label.y > 580.0)
+            .map(label_ink_center)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rail_centers(&full, "丙")[0][0], 42.5);
+    assert_eq!(rail_centers(&full, "寅")[0][0], 42.5);
     assert!(full.labels.iter().any(|label| label.value.ends_with('岁')));
     assert!(
         full.labels
@@ -174,7 +185,7 @@ fn display_controls_change_chart_content_and_single_character_alignment() {
     assert!(full.labels.iter().any(|label| label.size == 14.0));
 
     display.yearly = false;
-    let no_yearly = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let no_yearly = chart_drawing(&chart, None, &display, &palette);
     assert!(
         !no_yearly
             .labels
@@ -187,10 +198,10 @@ fn display_controls_change_chart_content_and_single_character_alignment() {
     display.palace = false;
     display.birth = [false; 4];
     display.self_transform = [false; 4];
-    let hidden = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let hidden = chart_drawing(&chart, None, &display, &palette);
     assert!(hidden.seals.is_empty());
-    assert!(!contains(&hidden, "丙", 34.25, 589.0));
-    assert!(contains(&hidden, "寅", 34.25, 607.0));
+    assert!(rail_centers(&hidden, "丙").is_empty());
+    assert_eq!(rail_centers(&hidden, "寅"), [[42.5, 617.5]]);
     assert!(
         !hidden
             .labels
@@ -206,9 +217,9 @@ fn display_controls_change_chart_content_and_single_character_alignment() {
 
     display.stem = true;
     display.branch = false;
-    let stem_only = chart_drawing(&chart, None, &display, &palette, 1.0);
-    assert!(contains(&stem_only, "丙", 34.25, 607.0));
-    assert!(!contains(&stem_only, "寅", 34.25, 607.0));
+    let stem_only = chart_drawing(&chart, None, &display, &palette);
+    assert_eq!(rail_centers(&stem_only, "丙"), [[42.5, 617.5]]);
+    assert!(rail_centers(&stem_only, "寅").is_empty());
 }
 
 #[test]
@@ -222,7 +233,7 @@ fn chart_labels_follow_chinese_variant() {
 
     let traditional = {
         let _locale = scope(ChineseVariant::Traditional);
-        chart_drawing(&chart, None, &display, &palette, 1.0)
+        chart_drawing(&chart, None, &display, &palette)
     };
     assert!(
         traditional
@@ -235,7 +246,7 @@ fn chart_labels_follow_chinese_variant() {
     assert!(traditional.labels.iter().any(|label| label.value == "丑"));
     assert!(!traditional.labels.iter().any(|label| label.value == "醜"));
 
-    let simplified = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let simplified = chart_drawing(&chart, None, &display, &palette);
     assert!(
         simplified
             .labels
@@ -257,7 +268,7 @@ fn chart_drawing_uses_chart_chinese_variant() {
     let mixed = {
         let _interface = scope(ChineseVariant::Traditional);
         let _chart = scope(ChineseVariant::Simplified);
-        chart_drawing(&chart, None, &display, &palette, 1.0)
+        chart_drawing(&chart, None, &display, &palette)
     };
     assert!(mixed.labels.iter().any(|label| label.value.ends_with('岁')));
     assert!(mixed.labels.iter().any(|label| label.value == "财"));
@@ -266,7 +277,7 @@ fn chart_drawing_uses_chart_chinese_variant() {
     let mixed = {
         let _interface = scope(ChineseVariant::Simplified);
         let _chart = scope(ChineseVariant::Traditional);
-        chart_drawing(&chart, None, &display, &palette, 1.0)
+        chart_drawing(&chart, None, &display, &palette)
     };
     assert!(mixed.labels.iter().any(|label| label.value.ends_with('歲')));
     assert!(mixed.labels.iter().any(|label| label.value == "財"));
@@ -279,9 +290,9 @@ fn hiding_birth_marks_does_not_move_outward_arrows() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
     let palette = Palette::default();
     let mut display = Display::default();
-    let visible = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let visible = chart_drawing(&chart, None, &display, &palette);
     display.birth = [false; 4];
-    let hidden = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let hidden = chart_drawing(&chart, None, &display, &palette);
     assert_eq!(visible.shape, hidden.shape);
     assert!(
         visible
@@ -317,7 +328,7 @@ fn direction_filter_preserves_the_positions_of_the_remaining_marks() {
             .map(|label| (label.value.clone(), label.x, label.y))
             .collect::<Vec<_>>()
     };
-    let all = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let all = chart_drawing(&chart, None, &display, &palette);
     let inward = marks(&all, false);
     let outward = marks(&all, true);
     assert!(
@@ -325,11 +336,11 @@ fn direction_filter_preserves_the_positions_of_the_remaining_marks() {
         "the sample must contain both directions"
     );
     display.self_direction = SelfDirection::Inward;
-    let filtered = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let filtered = chart_drawing(&chart, None, &display, &palette);
     assert_eq!(marks(&filtered, false), inward);
     assert!(marks(&filtered, true).is_empty());
     display.self_direction = SelfDirection::Outward;
-    let filtered = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let filtered = chart_drawing(&chart, None, &display, &palette);
     assert_eq!(marks(&filtered, true), outward);
     assert!(marks(&filtered, false).is_empty());
 }
@@ -340,9 +351,9 @@ fn hiding_one_transformation_keeps_other_outward_labels_in_place() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
     let palette = Palette::default();
     let mut display = Display::default();
-    let all = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let all = chart_drawing(&chart, None, &display, &palette);
     display.self_transform[0] = false;
-    let filtered = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let filtered = chart_drawing(&chart, None, &display, &palette);
     let other_outward_labels = |drawing: &Drawing| {
         drawing
             .labels
@@ -382,18 +393,22 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
     ];
     let palette = Palette::default();
     let mut display = Display::default();
-    let both = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let both = chart_drawing(&chart, None, &display, &palette);
     let combined = both
         .labels
         .iter()
         .find(|label| label.value == "BA")
         .unwrap();
-    let position = [combined.x, combined.y];
+    let position = label_ink_center(combined);
 
     display.self_transform[0] = false;
-    let one = chart_drawing(&chart, None, &display, &palette, 1.0);
+    let one = chart_drawing(&chart, None, &display, &palette);
     assert_eq!(both.shape, one.shape);
-    assert!(contains(&one, "B", position[0], position[1]));
+    assert!(
+        one.labels
+            .iter()
+            .any(|label| label.value == "B" && label_ink_center(label) == position)
+    );
     assert!(!one.labels.iter().any(|label| label.value == "BA"));
 }
 
@@ -464,7 +479,7 @@ fn outward_labels_follow_the_visible_star_order() {
             },
         ];
         let mut display = Display::default();
-        let drawing = chart_drawing(&chart, None, &display, &palette, 2.0);
+        let drawing = chart_drawing(&chart, None, &display, &palette);
         let label = |key: &str| {
             drawing
                 .labels
@@ -477,13 +492,13 @@ fn outward_labels_follow_the_visible_star_order() {
         if matches!(index, 1 | 2 | 7 | 8) {
             assert!(left.y < right.y, "palace {index}");
         } else {
-            assert_eq!(left.x, label("birth-巨門-D").x);
-            assert_eq!(right.x, label("birth-天同-B").x);
+            assert_eq!(label_ink_center(left)[0], label("birth-巨門-D").x);
+            assert_eq!(label_ink_center(right)[0], label("birth-天同-B").x);
             assert!(left.x < right.x, "palace {index}");
         }
 
         display.self_transform[3] = false;
-        let filtered = chart_drawing(&chart, None, &display, &palette, 2.0);
+        let filtered = chart_drawing(&chart, None, &display, &palette);
         assert!(contains(&filtered, "B", right.x, right.y));
         assert!(!filtered.labels.iter().any(|label| label.key == left.key));
         chart.palaces[index].stars.clear();

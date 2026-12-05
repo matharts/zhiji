@@ -298,13 +298,13 @@ geometry.rs[KU6L]: F:处理基准盘面坐标下的标注命中、边界和缩�
 history.rs[PD7M]: F:保存撤销重做记录，在 UI 内存和后台匿名临时文件间分层存取 | R:code:src/annotation/history/record.rs,code:src/annotation/edit.rs,code:src/annotation/mod.rs | A:History::push,History::pop,History::poll,History::clear,Pop | S:常驻阈值 16 MiB，溢写分批；磁盘记录在读取完成前不视为已弹出
 interaction.rs[AU6M]: F:将命盘指针手势解释为创建、套用约束、移动及缩放事务 | R:code:src/annotation/geometry.rs,code:src/annotation/edit.rs | A:Marking::interact,Interaction | S:位置限定于命盘基准坐标；取消恢复手势开始时的状态
 menu.rs[EU4T]: F:在指针处布置标注右键菜单并承接宿主额外操作 | R:code:src/annotation/mod.rs,code:src/app/view/mod.rs | A:context,ContextAction | S:-
-mod.rs[AD8M]: F:聚合标注工具、当前标注层、取色、选择、指针和可撤销历史 | R:code:src/annotation/edit.rs,code:src/annotation/history.rs,code:src/annotation/text.rs,code:src/workspace/comments.rs | A:Marking,Marking::restore,Marking::finish_layer_edit,Marking::visible_marks,Marking::poll_history | S:临时预览和选择不随草稿保存；切换层前完成暂存编辑；隐藏层仍保留标注
+mod.rs[AD8M]: F:聚合标注工具、当前标注层、取色、选择、指针和撤销历史，并导出草稿所需的校验入口 | R:code:src/annotation/edit.rs,code:src/annotation/history.rs,code:src/annotation/validation.rs,code:src/workspace/comments.rs | A:Marking,Marking::restore,Marking::finish_layer_edit,Marking::visible_marks,Marking::poll_history | S:临时预览和选择不随草稿保存；切换层前完成暂存编辑；隐藏层仍保留标注
 model.rs[DD6S]: F:表达命盘标注的点、工具、颜色、粗细及可序列化图形和文字 | R:code:src/annotation/render.rs,code:src/draft/document.rs,code:src/color.rs | A:Point,Tool,Mark,MarkKind,Ink,Weight | S:屏幕、草稿和图片复用同一数据模型
 render.rs[CU6S]: F:以统一坐标绘制屏幕和离屏图片的标注笔画、图形及文字 | R:code:src/annotation/geometry.rs,code:src/annotation/model.rs,code:src/chart/coordinates.rs | A:annotate,text_style | S:固定标注字号不随界面缩放；夜盘低亮墨色加描边而不改变原色
 selection.rs[EU5S]: F:绘制标注选择边框和缩放柄，暴露可命名的无障碍选择操作 | R:code:src/annotation/geometry.rs,code:src/workspace/view/chart_workspace.rs | A:render,accessible_object,SelectionAction | S:边框和柄不进入导出图
 text.rs[AD6S]: F:管理文字标注新增、编辑、取消、提交及未保存检查 | R:code:src/annotation/edit.rs,code:src/annotation/mod.rs,code:src/draft/document.rs | A:has_pending_text_changes,begin_edit_text,commit_text,text_edit | S:未提交的文字也参与未保存判断
 toolbar.rs[EU6L]: F:组装标注、颜色、撤销重做和导出控件，并向宿主派发动作 | R:code:src/annotation/mod.rs,code:src/annotation/custom_color.rs,code:src/app/view/mod.rs | A:ToolbarAction,Dispatch,RESERVED_HEIGHT | S:工具栏几何与盘面布局的预留高度联动
-validation.rs[DD6T]: F:验证可恢复标注集合的数量、路径点、文字资源与几何边界 | R:code:src/annotation/model.rs,code:src/draft/document.rs,code:src/workspace/comments.rs | A:ValidatedMarks,ValidationError,validate_layers | S:最多 10000 个标注、1000000 个点和 100000 文字计量单位
+validation.rs[DD6S]: F:校验标注文字、描边、数值和盘面边界，并在各层之间累计文档资源用量 | R:code:src/annotation/model.rs,code:src/draft/document.rs,code:src/workspace/snapshot.rs | A:ValidatedMarks,ValidationError,MarkValidation::check_layers,ValidatedMarks::check_additional_layers | S:各层合计最多 10000 个标注和 1000000 个点；单条文字上限 100000 字节。读取时复用通用层已校验的计数，追加验证批注层
 
 ===/<repository>/src/annotation/history/===
 record.rs[PD6M]: F:将撤销记录写入匿名暂存文件并按偏移读回校验 | R:code:src/annotation/history.rs,code:src/annotation/change.rs,code:src/task.rs | A:- | S:定位读写不共享游标；记录尾有长度和 BLAKE3 摘要
@@ -349,16 +349,16 @@ transformation.rs[CB5T]: F:统一四化标签及禄权科忌的稳定数组索�
 
 ===/<repository>/src/chart/===
 coordinates.rs[CU6T]: F:定义命盘、标注和图片共用的 660 点未缩放坐标边长 | R:code:src/chart/geometry.rs,code:src/annotation/geometry.rs | A:SIZE | S:二维基准坐标与窗口缩放分离
-geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位与向心离心箭头几何 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead | S:向心中轴直接用基准盘面坐标，实际箭尖按内框和线宽计算。缩放不能改变标注与命中共享的基准坐标
-grid.rs[CU5S]: F:枚举十二宫格线和宫内分隔线，并给出大限宫职横栏中心 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main,internal,DECADE_LABEL_CENTER | S:共边只绘一次以避免叠色。横栏中心与宫内分隔线从同一组边界坐标计算
-inward.rs[KU7M]: F:根据向心箭尖安放横排自化字母，计算嵌入缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，先给含筛掉项的完整组合占位，再绘制可见内容。侧标朝落点所在边中间，四角朝盘心的竖向侧，等距换边后才后退。双向共线只画一根箭身，两端按各自可见字宽留缺口
-mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs,code:src/assets.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态。来因印的布局尺寸与 SVG 解码共用资产尺寸。嵌入向心字母通过分段箭身留缺口，避免盖住其他路径
-motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
-palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。印章的原点补偿 SVG 左上留白以贴齐宫格。大限宫职先本地化再测字形墨迹，使用墨迹中心对齐横栏中心，测不到墨迹时回退到排版尺寸。其字框原点由窗口动画与离屏终态共用
+geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位、飞化箭头几何及离心字母对齐点 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead,outward | S:向心中轴使用基准盘面坐标，实际箭尖按内框和线宽计算。离心字母对齐到外框之外留白的中线及相应箭身，缩放不改变标注与命中共享的基准坐标
+grid.rs[CU5M]: F:枚举十二宫格线、宫内分隔线和宫内文字栏的中心 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main,internal | S:共边只绘一次以避免叠色。大限横栏和两侧竖栏的文字中心与分隔线采用同一组边界坐标
+inward.rs[KU7M]: F:根据向心箭尖定位自化字母的墨迹中心、留出缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，用完整组合安放，筛选后保留中心并缩短缺口。侧标优先朝落宫边中间，四角朝盘心的竖向侧。双向共线只画一根箭身
+mod.rs[EU8L]: F:将命盘数据和显示选项组合为 Rune 画板，提供按可见墨迹定位的动静态绘制 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs,code:src/assets.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:静态输出和动画共用文字坐标。竖排逐字水平居中，整列按笔画上下边缘对齐，并补偿低倍率栅格化偏移。墨迹不可用时回退到排版尺寸。来因印布局与 SVG 解码共享资产尺寸
+motion.rs[CU6S]: F:令盘面宫名、星曜、年龄及飞化标记按稳定身份过渡，并复用静态文字定位 | R:code:src/chart/mod.rs,code:src/chart/palace.rs | A:LabelMotion,arrow_transition,palace,star | S:宫名整组移动，逐字偏移保留。飞化色块与星名共用动画组，图片输出绘制终态
+palace.rs[CU6M]: F:绘制单宫背景、格线、来因印、宫职、年龄、星曜及四化，并按几何中心对齐文字 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:宫干支和本命宫职按整列笔画居中，单个干或支居下半栏。星名与飞化底框共享中心，选中不移动。向外箭头仍为隐藏标记预留位次和生年避让。来因印补偿 SVG 左上留白贴齐宫格
 
 ===/<repository>/src/draft/===
 confirm.rs[EU5T]: F:按草稿冲突类型呈现覆盖、替换后果及可用操作 | R:code:src/app/files.rs,code:src/draft/document.rs | A:render | S:外部修改冲突提供另存为动作
-document.rs[PD8S]: F:序列化 v4 草稿并在保存和恢复时校验快照、标注与工作区内容 | R:code:src/workspace/mod.rs,code:src/workspace/comments.rs,code:src/annotation/validation.rs | A:Draft,VERSION,from_snapshot,validate_for_save,decode_content | S:草稿持有全部标注可见状态和批注；只保存日期取数生效后的参数，恢复前统一校验
+document.rs[PD8M]: F:序列化 v4 草稿并以共享规则校验文档版本、标注资源、排盘参数及飞宫 | R:code:src/workspace/mod.rs,code:src/workspace/comments.rs,code:src/annotation/validation.rs | A:Draft,VERSION,from_snapshot,validate_for_save,decode_content | S:只有生效后的排盘参数进入草稿。保存先检验批注，再累计通用与批注标注；读取先验通用标注再验证待安装内容，保留各自的错误优先顺序
 error.rs[DD5S]: F:区分草稿错误并生成对应操作提示和脱敏诊断 | R:code:src/draft/file.rs,code:src/annotation/validation.rs | A:DraftError,message,diagnostic | S:同一种标注错误在读取与保存侧使用不同提示
 file.rs[PD7S]: F:完成后台草稿读取、校验、暂存和按确认结果原子提交 | R:code:src/draft/document.rs,code:src/draft/mod.rs | A:open_file,save_file,save_checked,persist_confirmed,WorkOutcome | S:读写编码均限制 16 MiB；临时文件放目标同一文件系统，冲突结果保有临时文件
 mod.rs[AD8L]: F:追踪草稿路径、磁盘指纹、保存基线、后台任务与显式替换确认 | R:code:src/draft/file.rs,code:src/draft/document.rs,code:src/app/files.rs | A:DraftState,Confirmation,OpenedDraft,SaveOutcome | S:只在成功保存或打开后推进身份和基线；等待覆盖确认仍是未完成状态
@@ -403,10 +403,10 @@ transport.rs[IV8M]: F:用有界 HTTPS 从国内镜像或 GitHub 查找、下载�
 
 ===/<repository>/src/workspace/===
 actions.rs[AU7M]: F:协调工作区菜单、紫占、排盘选择、标注动作及布局交互 | R:code:src/workspace/mod.rs,code:src/session/mod.rs,code:src/annotation/toolbar.rs,code:src/workspace/input/divination.rs | A:WorkspaceMenu,cast_divination | S:排盘变更先收尾临时标注与颜色编辑；紫占沿用当前性别
-comments.rs[AD7M]: F:定义持久批注和主题、查看、暂存编辑及标注层切换 | R:code:src/annotation/mod.rs,code:src/draft/document.rs,code:src/workspace/mod.rs | A:Comment | S:位置使用未缩放命盘坐标；限制 256 个批注及标题、正文长度，切换前提交文字
+comments.rs[AD7M]: F:管理持久批注、暂存编辑与独立标注层，并提供按草稿顺序借用各标注层的接口 | R:code:src/annotation/mod.rs,code:src/draft/document.rs,code:src/workspace/mod.rs | A:Comment,mark_layers,validate | S:位置使用未缩放命盘坐标；限制 256 个批注及标题、正文长度，切换前提交文字。标注层资源额度由草稿跨层累计
 keyboard.rs[AU5S]: F:处理工作区内部的分层取消、标注快捷键与撤销和重做 | R:code:src/app/keyboard.rs,code:src/annotation/edit.rs,code:src/workspace/mod.rs | A:Workspace::on_key | S:-
 mod.rs[AG9L]: F:协调工作区会话、标注、批注、日期输入、偏好及草稿和图片快照 | R:code:src/session/mod.rs,code:src/workspace/snapshot.rs,code:src/workspace/actions.rs,code:src/workspace/comments.rs | A:Workspace,WorkspacePresentation,capture_draft,capture_export_image,capture_copy_image,restore | S:恢复只接受校验通过的数据并一次安装；草稿含各组标注，图片仅含当前可见标注并冻结向心标记外观；图片和草稿入口结束暂存编辑的范围不同
-snapshot.rs[CD7M]: F:定义独立的草稿、图片快照及可安装的校验工作区内容 | R:code:src/workspace/mod.rs,code:src/draft/document.rs,code:src/session/snapshot.rs,code:src/annotation/validation.rs,code:src/chart/mod.rs | A:DraftSnapshot,ImageSnapshot,WorkspaceContent,ValidatedWorkspaceContent,RestoreError | S:保存任务与未保存基线共享只读草稿，恢复要求 ValidatedMarks。主题、两套用字和向心标记位置仅由图片快照冻结
+snapshot.rs[CD7S]: F:定义草稿与图片的独立快照，并校验待恢复的工作区内容 | R:code:src/workspace/mod.rs,code:src/draft/document.rs,code:src/session/snapshot.rs,code:src/annotation/validation.rs,code:src/chart/mod.rs | A:DraftSnapshot,ImageSnapshot,WorkspaceContent,ValidatedWorkspaceContent,RestoreError | S:保存任务与未保存基线共享只读草稿。恢复时沿用通用标注计数，再验批注标注层。主题、两套用字与向心标记位置由图片快照冻结
 state.rs[CD5T]: F:单独表达可恢复的侧栏布局及当前视图交互状态 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs | A:WorkspaceLayout,WorkspaceUi | S:窗口坐标和尺寸归应用；临时交互不进草稿或配置
 
 ===/<repository>/src/workspace/input/===
@@ -532,6 +532,7 @@ Icon.astro[CU3T]: F:按名称提供官网复用的 SVG 线条图标 | R:code:web
 
 ===/<repository>/website/src/components/product/===
 ChartExperience.astro[EU6T]: F:用同一参考命盘组合四化、读盘、标注及输出演示 | R:code:website/src/components/site/FlightDemo.astro,code:website/src/components/site/FlightControls.astro,code:website/src/data/flight-example.ts | A:- | S:标注示例锚点按实际四化落宫推得
+ShortcutTable.astro[EU4T]: F:从共享使用指南渲染带表头的分平台快捷键表格，可按动作筛选行 | R:code:website/src/data/guide.ts,code:website/src/pages/guide.astro,code:website/src/pages/experience.astro | A:actions,class | S:筛选保留原文档行顺序；每种组合以 kbd 标记按键，保留原有的或关系
 
 ===/<repository>/website/src/components/site/===
 FlightControls.astro[EU4T]: F:呈现四化选择、自动演示按钮和当前宫位结果播报 | R:code:website/src/data/chart-example.ts,code:website/src/scripts/flight-demo.ts | A:data-flight-play,data-flight-origin,data-flight-result | S:静态态先禁用选项，脚本挂载后才交互
@@ -541,7 +542,8 @@ SceneArt.astro[EU5T]: F:由固定参考盘生成三维场景前的静态退化�
 ===/<repository>/website/src/data/===
 chart-example.ts[DB6T]: F:保存官网用固定命盘配置、十二宫星曜和本宫四化落点 | R:code:website/src/data/flight-example.ts,code:website/src/components/site/SceneArt.astro,code:tests/fixtures/simulator/README.md | A:chartExample,Branch,ChartCell,TransformationKind,Transformation | S:取自固定 jiazi-male-month-hour 参考，不执行实时排盘
 flight-example.ts[DB6T]: F:扩展固定命盘的宫干、四化、自化、读盘年龄和大限数据 | R:code:website/src/data/chart-example.ts,code:website/src/scripts/flight-demo.ts | A:palaceStems,selfTransformationExample,readingDecadeRanges,readingYearlyAges | S:只提供基准实际存在的流年年龄，不当作已选择流年
-product.ts[CD5T]: F:共享官网各产品能力、指南主题和分平台快捷键的事实内容 | R:code:docs/user-guide.md,code:website/src/pages/features.astro,code:website/src/pages/guide.astro | A:productFeatures,shortcuts,guideTopics,ProductFeature | S:开发中能力和演示不记作正式能力
+guide.ts[CD6T]: F:从桌面共享 Markdown 生成官网指南章节及各平台快捷键数据 | R:code:docs/user-guide.md,code:website/src/pages/guide.astro,code:website/src/components/product/ShortcutTable.astro | A:guideSections,guideShortcuts | S:二级标题对应公开锚点，既有锚点保留；快捷键须包含操作列与两个平台列，正文中的表格由共享组件替换
+product.ts[CD5T]: F:定义官网功能页展示的桌面能力、任务分组和指南链接 | R:code:docs/user-guide.md,code:website/src/pages/features.astro,code:website/src/pages/guide.astro | A:productFeatures,ProductFeature | S:仅列已记录的桌面能力，指南链接依赖公开章节锚点
 
 ===/<repository>/website/src/layouts/===
 ProductLayout.astro[EU6S]: F:为产品子页提供共享导航、移动菜单、星空背景、元数据与即时可见的公开测试版入口 | R:code:website/src/styles/product-site.css,code:website/src/components/Cosmos.astro,code:website/src/scripts/release-links.ts,code:website/src/scripts/release.ts | A:data-product-header,data-product-menu,data-download | S:测试版在静态 HTML 中即可启用下载导航；移动菜单保留原生 details 行为，Escape 归还焦点
@@ -549,9 +551,9 @@ SingleScreenLayout.astro[EU7M]: F:组合单屏首页、静态参考盘、三盘�
 
 ===/<repository>/website/src/pages/===
 download.astro[EU5T]: F:预渲染公开测试版各桌面包及其安装说明，并提供平台选择和正式版更新挂载点 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/scripts/download.ts,code:website/src/scripts/download-data.ts,code:website/src/scripts/release.ts | A:data-release-status,data-assets,data-macos-beta-note | S:无 JavaScript 时仍可使用已公开测试版的全部安装包链接；平台切换控件由脚本启用
-experience.astro[EU6S]: F:组合完整版官网的三盘场景、固定参考盘、日期流程、桌面操作与推荐下载 | R:code:website/src/components/product/ChartExperience.astro,code:website/src/components/site/SceneArt.astro,code:website/src/scripts/product-home.ts,code:website/src/scripts/release-links.ts | A:data-recommended-download | S:接收旧首页章节跳转目标，保留按桌面系统选择下载的入口
+experience.astro[EU6S]: F:组合官网三盘场景、固定参考盘、取数流程、常用快捷键与推荐下载 | R:code:website/src/components/product/ChartExperience.astro,code:website/src/components/site/SceneArt.astro,code:website/src/components/product/ShortcutTable.astro,code:website/src/scripts/product-home.ts,code:website/src/scripts/release-links.ts | A:data-recommended-download | S:保留旧首页章节跳转目标，常用快捷键从完整共享表筛取保存、导出与撤销三行
 features.astro[EU4T]: F:按起盘、看盘、留存和桌面组织产品功能与说明 | R:code:website/src/data/product.ts,code:website/src/layouts/ProductLayout.astro | A:- | S:主题链接使用共享功能 ID
-guide.astro[EU4T]: F:按任务提供网页上手说明和分平台快捷键 | R:code:website/src/data/product.ts,code:website/src/layouts/ProductLayout.astro,code:docs/user-guide.md | A:- | S:-
+guide.astro[EU4T]: F:将共享使用指南渲染为网页章节、目录和分平台快捷键表格 | R:code:website/src/data/guide.ts,code:website/src/layouts/ProductLayout.astro,code:website/src/components/product/ShortcutTable.astro | A:#view,#export,#shortcuts | S:共享正文仍沿用公开锚点；另补独立的盘面段落和导出锚点
 index.astro[EU6T]: F:挂载单屏官网首页，并将历史章节锚点转到参考盘体验页 | R:code:website/src/layouts/SingleScreenLayout.astro,code:website/src/pages/experience.astro | A:/ | S:只重定向已知旧锚点，保留查询字符串和片段
 one-screen.astro[EU3T]: F:挂载与首页共用的单屏布局预览变体 | R:code:website/src/layouts/SingleScreenLayout.astro | A:/one-screen/ | S:预览模式标 noindex
 
@@ -572,7 +574,7 @@ scene.ts[EU7L]: F:挂载官网三盘 WebGPU 场景，渲染参考盘、飞化、
 ===/<repository>/website/src/styles/===
 demos.css[CU4T]: F:设置参考命盘飞化模块、选中宫位、箭头和选择控件焦点样式 | R:code:website/src/components/site/FlightDemo.astro,code:website/src/components/site/FlightControls.astro | A:- | S:SVG 覆盖层不拦截宫位指针操作
 global.css[CU3T]: F:导入 Astro 页面共享的 Tailwind 样式入口 | R:code:website/astro.config.ts | A:- | S:-
-product-documents.css[CU4T]: F:定义功能分组、使用指南、快捷键及下载文档的响应式版式 | R:code:website/src/pages/features.astro,code:website/src/pages/guide.astro,code:website/src/pages/download.astro | A:- | S:-
+product-documents.css[CU4T]: F:定义功能分组、指南列表、快捷键表和下载文档的响应式布局 | R:code:website/src/pages/features.astro,code:website/src/pages/guide.astro,code:website/src/pages/download.astro | A:- | S:导出锚点被链接选中时强调所在指南标题
 product-home.css[CU5S]: F:定义完整版的三盘封面、参考盘体验、产品章节与控制样式 | R:code:website/src/pages/experience.astro,code:website/src/components/product/ChartExperience.astro | A:- | S:封面三维层不吞掉控制区交互
 product-site.css[CU5T]: F:统一产品子页的字号配色、导航、页脚和可访问焦点 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/styles/zhiji.css | A:- | S:滚动锚点留出固定导航空间
 scene.css[CU5T]: F:设定 WebGPU 场景画布与静态参考盘海报的层叠和过渡 | R:code:website/src/components/site/SceneArt.astro,code:website/src/scripts/scene.ts | A:.hero-art,.hero-canvas,.hero-poster | S:仅场景进入 is-ready 后才隐藏静态盘

@@ -306,27 +306,32 @@ pub(super) fn outward(
     let arrow_y = first_y + interval * spacing.ordinal as f32;
     let side_start = if spacing.has_birth { 55.0 } else { 38.0 };
     let bottom_start = side_start;
-    let (points, label) = match index {
+    // 字母放在外框边缘之外的留白中心，侧边字母与横向箭身同高。
+    let margin_center = (FRAME_MIN - FRAME_WIDTH / 2.0) / 2.0;
+    let (points, label_center) = match index {
         1 | 2 => {
             let exit = -local_x - 8.0;
             (
                 vec![[8.0, side_start], [8.0, arrow_y], [exit, arrow_y]],
-                [exit - 13.0, arrow_y + 4.9],
+                [margin_center, y + arrow_y],
             )
         }
         7 | 8 => {
             let exit = PALACE - local_x + 8.0;
             (
                 vec![[8.0, side_start], [8.0, arrow_y], [exit, arrow_y]],
-                [exit + 13.0, arrow_y + 4.9],
+                [SIZE - margin_center, y + arrow_y],
             )
         }
-        3..=6 => (vec![[8.0, 0.0], [8.0, -13.0]], [8.0, -20.5]),
-        _ => (vec![[8.0, bottom_start], [8.0, 154.0]], [8.0, 172.5]),
+        3..=6 => (vec![[8.0, 0.0], [8.0, -13.0]], [x + 8.0, margin_center]),
+        _ => (
+            vec![[8.0, bottom_start], [8.0, 154.0]],
+            [x + 8.0, SIZE - margin_center],
+        ),
     };
     (
         points.into_iter().map(|p| [x + p[0], y + p[1]]).collect(),
-        [x + label[0], y + label[1]],
+        label_center,
     )
 }
 

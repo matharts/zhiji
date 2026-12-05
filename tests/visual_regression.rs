@@ -239,77 +239,138 @@ fn chart_matches_original_reference_independently_of_window_layout() {
     .unwrap_or_else(|error| panic!("original chart: {error}"));
 }
 
+/// 测量边框内笔画的外接矩形中心，排除格线和抗锯齿边缘。
+fn assert_ink_center(
+    image: &Image,
+    scale: usize,
+    area: [usize; 4],
+    expected: [f32; 2],
+    is_ink: impl Fn(&[u8], &[u8]) -> bool,
+) {
+    let [left, top, right, bottom] = area;
+    let origin = (top * scale * image.width as usize + left * scale) * 4;
+    let background = &image.rgba[origin..origin + 3];
+    let (mut min_x, mut min_y) = (usize::MAX, usize::MAX);
+    let (mut max_x, mut max_y) = (0, 0);
+    for y in top * scale..bottom * scale {
+        for x in left * scale..right * scale {
+            let offset = (y * image.width as usize + x) * 4;
+            let channels = &image.rgba[offset..offset + 3];
+            if is_ink(channels, background) {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    assert_ne!(min_x, usize::MAX, "{scale}x missing label in {area:?}");
+    let dx = (min_x + max_x + 1) as f32 / (2 * scale) as f32 - expected[0];
+    let dy = (min_y + max_y + 1) as f32 / (2 * scale) as f32 - expected[1];
+    let tolerance = 1.0 / scale as f32;
+    assert!(
+        dx.abs() <= tolerance && dy.abs() <= tolerance,
+        "{scale}x label in {area:?}: center offset ({dx}, {dy})"
+    );
+}
+
 #[test]
 #[ignore = "requires a GPU adapter for headless screenshots"]
-/// 按真实渲染像素核对大限宫职与横栏的水平、垂直中心。
-fn decade_label_ink_is_centered_in_the_cell() {
+/// 核对十二宫的竖栏、横栏及四种飞化底色中的可见笔画中心。
+fn framed_chart_labels_are_centered_by_ink() {
     let binary = Path::new(env!("CARGO_BIN_EXE_zhiji"));
     let directory = tempfile::tempdir().unwrap();
+    let night_script = directory.path().join("night-traditional.json");
+    std::fs::write(
+        &night_script,
+        r#"{"events":[
+            {"t":0.1,"type":"tap","key":"open-settings"},
+            {"t":0.2,"type":"tap","key":"settings-category-appearance"},
+            {"t":0.3,"type":"tap","key":"setting-chinese-variant-traditional"},
+            {"t":0.4,"type":"tap","key":"setting-chart-chinese-variant-traditional"},
+            {"t":0.5,"type":"move","x":20,"y":700},
+            {"t":0.6,"type":"tap","key":"settings-back"},
+            {"t":0.7,"type":"tap","key":"night-mode"},
+            {"t":0.8,"type":"tap","key":"palace-0"}
+        ]}"#,
+    )
+    .unwrap();
     let cells = [
-        (55, 130),
-        (205, 130),
-        (355, 130),
-        (505, 130),
-        (55, 280),
-        (505, 280),
-        (55, 430),
-        (505, 430),
-        (55, 580),
-        (205, 580),
-        (355, 580),
-        (505, 580),
+        (30, 30),
+        (180, 30),
+        (330, 30),
+        (480, 30),
+        (30, 180),
+        (480, 180),
+        (30, 330),
+        (480, 330),
+        (30, 480),
+        (180, 480),
+        (330, 480),
+        (480, 480),
     ];
-    for scale in [1usize, 2] {
-        let output = directory.path().join(format!("decade-{scale}.png"));
-        run(
-            binary,
-            &[
-                "--scene",
-                "reference",
-                "--crop",
-                "chart",
-                "--snap",
-                output.to_str().unwrap(),
-                "--at",
-                "0",
-                "--size",
-                "1300x800",
-                "--scale",
-                &scale.to_string(),
-            ],
-        );
-        let image = Image::read(&output);
-        for (left, top) in cells {
-            let (mut min_x, mut min_y) = (usize::MAX, usize::MAX);
-            let (mut max_x, mut max_y) = (0, 0);
-            // 留出格线周围的像素，只统计横栏内文字的深色笔画。
-            for y in (top + 3) * scale..(top + 22) * scale {
-                for x in (left + 20) * scale..(left + 80) * scale {
-                    let offset = (y * image.width as usize + x) * 4;
-                    if image.rgba[offset..offset + 3]
-                        .iter()
-                        .all(|&channel| channel < 120)
-                    {
-                        min_x = min_x.min(x);
-                        min_y = min_y.min(y);
-                        max_x = max_x.max(x);
-                        max_y = max_y.max(y);
-                    }
+    for (night, script) in [(false, fixture("flying.json")), (true, night_script)] {
+        for scale in [1usize, 2] {
+            let output = directory.path().join(format!("flying-{night}-{scale}.png"));
+            run(
+                binary,
+                &[
+                    "--scene",
+                    "reference",
+                    "--crop",
+                    "chart",
+                    "--snap",
+                    output.to_str().unwrap(),
+                    "--at",
+                    "1",
+                    "--size",
+                    "1300x800",
+                    "--scale",
+                    &scale.to_string(),
+                    "--script",
+                    script.to_str().unwrap(),
+                ],
+            );
+            let image = Image::read(&output);
+            for (x, y) in cells {
+                let x0 = x as f32;
+                let y0 = y as f32;
+                for (area, center) in [
+                    ([x + 2, y + 102, x + 23, y + 148], [x0 + 12.5, y0 + 125.0]),
+                    (
+                        [x + 127, y + 102, x + 148, y + 148],
+                        [x0 + 137.5, y0 + 125.0],
+                    ),
+                    ([x + 28, y + 103, x + 122, y + 122], [x0 + 75.0, y0 + 112.5]),
+                    ([x + 28, y + 128, x + 122, y + 147], [x0 + 75.0, y0 + 137.5]),
+                ] {
+                    assert_ink_center(&image, scale, area, center, |channels, background| {
+                        // 相对底色识别笔画，避免夜间深浅两种宫格在不同后端截断细笔画。
+                        if night {
+                            channels
+                                .iter()
+                                .zip(background)
+                                .all(|(ink, base)| ink.saturating_sub(*base) >= 85)
+                                && channels.iter().max().unwrap() - channels.iter().min().unwrap()
+                                    < 45
+                        } else {
+                            channels
+                                .iter()
+                                .zip(background)
+                                .all(|(ink, base)| base.saturating_sub(*ink) >= 105)
+                        }
+                    });
                 }
             }
-            assert_ne!(
-                min_x,
-                usize::MAX,
-                "{scale}x missing label at ({left}, {top})"
-            );
-            let center_x = (min_x + max_x + 1) as f32 / (2 * scale) as f32;
-            let center_y = (min_y + max_y + 1) as f32 / (2 * scale) as f32;
-            let dx = center_x - (left as f32 + 50.0);
-            let dy = center_y - (top as f32 + 12.5);
-            assert!(
-                dx.abs() <= 1.0 && dy.abs() <= 1.0,
-                "{scale}x label at ({left}, {top}): center offset ({dx}, {dy})"
-            );
+            for (x, y) in [(615, 30), (165, 330), (577, 330), (615, 480)] {
+                assert_ink_center(
+                    &image,
+                    scale,
+                    [x - 8, y + 5, x + 8, y + 37],
+                    [x as f32, y as f32 + 21.2],
+                    |channels, _| channels.iter().all(|&channel| channel > 210),
+                );
+            }
         }
     }
 }

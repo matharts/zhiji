@@ -32,13 +32,12 @@ impl Mark {
             opposite.map(|_| index < 6),
             [opposite.and_then(|mark| mark.gap), self.gap],
         );
-        out.label(
+        out.ink_centered_label(
             &self.codes,
-            [self.center[0], self.center[1] - FONT_SIZE / 2.0],
+            self.center,
             FONT_SIZE,
             SELF_WEIGHT,
             TRANSFORM_INK,
-            true,
         )
         .identify(
             format!("inward-code-{index}-{}", self.codes),

@@ -58,6 +58,7 @@ struct Drawing {
     seals: Vec<[f32; 2]>,
     night: bool,
     animated: bool,
+    vertical_ink_offset: f32,
     arrows: Vec<(String, Shape)>,
     highlights: Vec<(&'static str, [f32; 4], Color)>,
 }
@@ -65,6 +66,29 @@ struct Drawing {
 /// 创建命盘固定字号的字体样式，与界面字号缩放分离。
 fn text_style(size: f32, weight: f32) -> TextStyle {
     zhiji_ui::fixed_font(size, weight, size)
+}
+
+/// 返回可见笔画的边界，没有墨迹时使用排版尺寸兜底。
+fn ink_bounds(value: &str, style: TextStyle) -> [f32; 4] {
+    rune::text::ink(value, style).map_or_else(
+        || {
+            let (width, height) = rune::text::measure(value, &[], style, None);
+            [0.0, 0.0, width, height]
+        },
+        |ink| ink.bounds,
+    )
+}
+
+impl Label {
+    /// 将横向居中的锚点转换为实际文字盒的左沿。
+    fn left(&self) -> f32 {
+        if self.centered {
+            let [left, _, width, _] = ink_bounds(&self.value, text_style(self.size, self.weight));
+            self.x - left - width / 2.0
+        } else {
+            self.x
+        }
+    }
 }
 
 impl Drawing {
@@ -164,6 +188,59 @@ impl Drawing {
         &mut self.labels[index]
     }
 
+    /// 将一行文字的可见笔画对齐到指定中心。
+    fn ink_centered_label(
+        &mut self,
+        value: impl Into<String>,
+        [x, y]: [f32; 2],
+        size: f32,
+        weight: f32,
+        ink: ColorToken,
+    ) -> &mut Label {
+        let value = value.into();
+        let [left, top, width, height] = ink_bounds(&value, text_style(size, weight));
+        self.label(
+            value,
+            [x - left - width / 2.0, y - top - height / 2.0],
+            size,
+            weight,
+            ink,
+            false,
+        )
+    }
+
+    /// 逐字水平居中并以整列笔画上下边缘垂直居中，保留原有字距。
+    fn vertical_labels(
+        &mut self,
+        glyphs: impl IntoIterator<Item = String>,
+        [x, y]: [f32; 2],
+        spacing: f32,
+        ink: ColorToken,
+    ) -> &mut [Label] {
+        let style = text_style(FONT, 600.0);
+        let start = self.labels.len();
+        let mut top = f32::INFINITY;
+        let mut bottom = f32::NEG_INFINITY;
+        for (index, value) in glyphs.into_iter().enumerate() {
+            let [left, ink_top, width, height] = ink_bounds(&value, style);
+            let row = index as f32 * spacing;
+            top = top.min(row + ink_top);
+            bottom = bottom.max(row + ink_top + height);
+            self.label(
+                value,
+                [x - left - width / 2.0, y + row],
+                FONT,
+                600.0,
+                ink,
+                false,
+            );
+        }
+        for label in &mut self.labels[start..] {
+            label.y += self.vertical_ink_offset - (top + bottom) / 2.0;
+        }
+        &mut self.labels[start..]
+    }
+
     /// 按宫界绘制箭尖和箭身，线身标记只在对应路径上留缺口。
     fn arrow(
         &mut self,
@@ -250,9 +327,8 @@ fn chart_drawing(
     flying: Option<Flying>,
     display: &Display,
     palette: &Palette,
-    scale: f32,
 ) -> Drawing {
-    chart_drawing_with_mode(chart, flying, display, palette, scale, false)
+    chart_drawing_with_mode(chart, flying, display, palette, false)
 }
 
 #[cfg(test)]
@@ -262,7 +338,6 @@ fn chart_drawing_with_mode(
     flying: Option<Flying>,
     display: &Display,
     palette: &Palette,
-    scale: f32,
     night: bool,
 ) -> Drawing {
     chart_drawing_with_motion(
@@ -272,14 +347,14 @@ fn chart_drawing_with_mode(
             palette,
             flying,
         },
-        scale,
+        2.0,
         night,
         false,
         InwardLabelPosition::default(),
     )
 }
 
-/// 分层生成背景、宫格和内容，统一处理 DPI 基线及双向向心箭头。
+/// 在基准盘面坐标中分层生成背景、宫格和内容。
 fn chart_drawing_with_motion(
     view: ChartView<'_>,
     scale: f32,
@@ -290,11 +365,10 @@ fn chart_drawing_with_motion(
     let mut out = Drawing {
         night,
         animated,
+        // 低倍率文字栅格化时，逐字排版的笔画比高倍率测量结果向上取整。
+        vertical_ink_offset: (2.0 - scale).clamp(0.0, 1.0),
         ..Drawing::default()
     };
-    // 低 DPI 下 Chrome 与 Rune 的字体基线不同，按测得的 1×、2× 偏移插值。
-    // 图片输出使用 2× 对应的基线位置。
-    let baseline_offset = (2.0 - scale).clamp(0.0, 1.0);
     out.rect(0.0, 0.0, SIZE, SIZE, Some(PAPER), 0.0);
     let frame_side = geometry::FRAME_MAX - geometry::FRAME_MIN;
     out.rect(
@@ -306,13 +380,7 @@ fn chart_drawing_with_motion(
         geometry::FRAME_WIDTH,
     );
     let marks = inward::marks(view, inward_label_position);
-    let mut painter = palace::Painter::new(
-        &mut out,
-        view.display,
-        view.palette,
-        view.flying,
-        baseline_offset,
-    );
+    let mut painter = palace::Painter::new(&mut out, view.display, view.palette, view.flying);
     for (index, palace) in view.chart.palaces.iter().enumerate() {
         painter.frame(index, palace, view.chart.decade);
     }
@@ -411,11 +479,7 @@ pub(crate) fn render_with_motion(
             continue;
         }
         let style = text_style(label.size, label.weight);
-        let x = if label.centered {
-            label.x - rune::text::advance(&label.value, style) / 2.0
-        } else {
-            label.x
-        };
+        let x = label.left();
         content = content.child(
             text(label.value)
                 .font(style)
