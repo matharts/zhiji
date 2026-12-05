@@ -172,6 +172,20 @@ undocumented_unsafe_blocks = "deny"
 [profile.dev.package."*"]
 debug = false
 
+# 界面测试会反复布局和绘制字形，开发构建与测试复用优化后的依赖。
+[profile.dev.package.rune]
+opt-level = 1
+
+[profile.dev.package.rune-text]
+opt-level = 1
+
+[profile.dev.package.skrifa]
+opt-level = 1
+
+# 公农历往返测试覆盖近四万个日期，优化反复调用的历法后端。
+[profile.dev.package.tyme4rs]
+opt-level = 1
+
 [[test]]
 name = "visual_regression"
 required-features = ["visual-test"]

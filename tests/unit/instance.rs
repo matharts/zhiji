@@ -80,8 +80,22 @@ fn slow_reader_obeys_the_absolute_deadline() {
 /// 已有实例拒绝请求时，次实例不能获得工作区所有权。
 fn rejected_request_does_not_create_a_second_owner() {
     let directory = tempfile::tempdir().unwrap();
-    let _primary = Instance::open(directory.path(), Request::Activate, |_| false).unwrap();
-    assert!(Instance::open(directory.path(), Request::Activate, |_| panic!("不得接管")).is_err());
+    let (sender, receiver) = mpsc::channel();
+    let _primary = Instance::open(directory.path(), Request::Activate, move |request| {
+        sender.send(request).unwrap();
+        false
+    })
+    .unwrap();
+    let error = Instance::open_with_retry_window(
+        directory.path(),
+        Request::Activate,
+        Duration::ZERO,
+        |_| panic!("不得接管"),
+    )
+    .err()
+    .expect("次实例必须在截止时返回错误");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(receiver.try_recv().unwrap(), Request::Activate);
 }
 
 #[test]
