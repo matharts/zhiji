@@ -2,7 +2,7 @@ name: Desktop
 
 on:
   push:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
     inputs:
       verify_update_signing:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.verify_update_signing && 'signing' || 'build' }}
+  group: desktop-${{ github.ref }}-${{ inputs.verify_update_signing && 'signing' || 'build' }}
   cancel-in-progress: true
 
 jobs:
@@ -63,18 +63,19 @@ jobs:
       - name: Check release scene configuration
         run: mise exec -- cargo test --locked -p zhiji --test scene_configuration
       - name: Build release binary
+        if: github.event_name != 'pull_request'
         run: mise exec -- cargo build --locked --release -p zhiji
       - name: Package macOS app
-        if: runner.os == 'macOS'
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
         run: |
           mise exec -- cargo packager --release --formats app
           codesign --verify --deep --strict 'target/release/知几.app'
           ditto -c -k --keepParent 'target/release/知几.app' target/release/zhiji-macos.zip
       - name: Package Windows installer
-        if: runner.os == 'Windows'
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
         run: mise exec -- cargo packager --release --formats nsis
       - name: Package Linux apps
-        if: runner.os == 'Linux'
+        if: github.event_name != 'pull_request' && runner.os == 'Linux'
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
@@ -97,7 +98,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || inputs.verify_update_signing
         run: mise exec -- node tools/verify.ts updates
       - name: Upload desktop package
-        if: ${{ !inputs.verify_update_signing }}
+        if: ${{ github.event_name != 'pull_request' && !inputs.verify_update_signing }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
