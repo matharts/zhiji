@@ -3,7 +3,7 @@
 pub(crate) mod confirm;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rune::{FileDialogError, Waker};
@@ -17,7 +17,7 @@ mod file;
 use document::Draft;
 use error::DraftError;
 pub(crate) use file::OpenedDraft;
-use file::{WorkOutcome, open_file, save_file};
+use file::{SaveResult, open_file, save_checked};
 
 const SUCCESS_FEEDBACK: Duration = Duration::from_secs(3);
 const FAILURE_FEEDBACK: Duration = Duration::from_secs(8);
@@ -28,17 +28,53 @@ enum WorkKind {
     Open,
 }
 
+type WorkReceiver<T> = mpsc::Receiver<Result<T, DraftError>>;
+
 enum Pending {
     SaveDialog(DraftSnapshot),
     OpenDialog,
-    Working(WorkKind, mpsc::Receiver<Result<WorkOutcome, DraftError>>),
+    Saving {
+        snapshot: DraftSnapshot,
+        receiver: WorkReceiver<SaveResult>,
+    },
+    Opening(WorkReceiver<Box<OpenedDraft>>),
     ReplaceFile {
+        snapshot: DraftSnapshot,
         file: tempfile::NamedTempFile,
         path: PathBuf,
         fingerprint: blake3::Hash,
         external: bool,
     },
     OpenDraft(Box<OpenedDraft>),
+}
+
+/// 后台任务先交付结果再唤醒窗口，线程异常与启动失败均有明确结果。
+fn spawn_work<T: Send + 'static>(
+    wake: Option<Waker>,
+    work: impl FnOnce() -> Result<T, DraftError> + Send + 'static,
+) -> Result<WorkReceiver<T>, DraftError> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("chart-draft".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                .unwrap_or(Err(DraftError::Panicked));
+            let _ = sender.send(result);
+            if let Some(wake) = wake {
+                wake();
+            }
+        })
+        .map_err(|error| DraftError::Start(error.kind()))?;
+    Ok(receiver)
+}
+
+/// 非阻塞获取任务结果，断开时交付失败以便退出当前阶段。
+fn take_work_result<T>(receiver: &WorkReceiver<T>) -> Option<Result<T, DraftError>> {
+    match receiver.try_recv() {
+        Ok(result) => Some(result),
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => Some(Err(DraftError::Disconnected)),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +98,6 @@ pub(crate) struct DraftState {
     path: Option<PathBuf>,
     fingerprint: Option<blake3::Hash>,
     baseline: Option<DraftSnapshot>,
-    saving_snapshot: Option<DraftSnapshot>,
     save_outcome: Option<SaveOutcome>,
     feedback: Option<(bool, String, Instant)>,
 }
@@ -83,7 +118,6 @@ impl DraftState {
         self.pending = None;
         self.path = None;
         self.fingerprint = None;
-        self.saving_snapshot = None;
         self.save_outcome = None;
         self.feedback = None;
         self.baseline = Some(snapshot);
@@ -111,10 +145,7 @@ impl DraftState {
         };
         self.feedback = None;
         self.save_outcome = None;
-        self.saving_snapshot = Some(snapshot.clone());
-        self.start_work(WorkKind::Save, wake, move || {
-            file::save_checked(Draft::from_snapshot(snapshot), path, Some(expected))
-        });
+        self.save_to(snapshot, path, Some(expected), wake);
         true
     }
 
@@ -148,7 +179,7 @@ impl DraftState {
             return false;
         }
         self.feedback = None;
-        self.start_work(WorkKind::Open, wake, move || open_file(path));
+        self.start_open(path, wake);
         true
     }
 
@@ -202,77 +233,110 @@ impl DraftState {
     }
     /// 判断草稿是否仍有后台读写任务。
     pub(crate) fn is_working(&self) -> bool {
-        matches!(self.pending, Some(Pending::Working(..)))
+        matches!(
+            self.pending,
+            Some(Pending::Saving { .. } | Pending::Opening(_))
+        )
     }
     /// 仅在草稿写入线程运行时为真，不包含等待覆盖确认。
     pub(crate) fn is_saving(&self) -> bool {
-        matches!(self.pending, Some(Pending::Working(WorkKind::Save, _)))
+        matches!(self.pending, Some(Pending::Saving { .. }))
     }
     /// 仅在草稿读取线程运行时为真。
     pub(crate) fn is_opening(&self) -> bool {
-        matches!(self.pending, Some(Pending::Working(WorkKind::Open, _)))
+        matches!(self.pending, Some(Pending::Opening(_)))
     }
-    /// 启动捕获异常的后台草稿操作，完成后发送结果并唤醒窗口。
-    fn start_work(
+
+    /// 后台用冻结快照编码，保存阶段持有同一快照以便提交基线。
+    fn save_to(
         &mut self,
-        kind: WorkKind,
+        snapshot: DraftSnapshot,
+        path: PathBuf,
+        expected: Option<blake3::Hash>,
         wake: Option<Waker>,
-        work: impl FnOnce() -> Result<WorkOutcome, DraftError> + Send + 'static,
     ) {
-        let (sender, receiver) = mpsc::channel();
-        let wake = wake.unwrap_or_else(|| Arc::new(|| {}));
-        match std::thread::Builder::new()
-            .name("chart-draft".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                    .unwrap_or(Err(DraftError::Panicked));
-                let _ = sender.send(result);
-                wake();
-            }) {
-            Ok(_) => self.pending = Some(Pending::Working(kind, receiver)),
-            Err(error) => self.fail(kind, DraftError::Start(error.kind())),
+        let for_disk = snapshot.clone();
+        self.start_save(snapshot, wake, move || {
+            save_checked(Draft::from_snapshot(for_disk), path, expected)
+        });
+    }
+
+    /// 启动写入并将快照和此次后台结果绑定到同一个阶段。
+    fn start_save(
+        &mut self,
+        snapshot: DraftSnapshot,
+        wake: Option<Waker>,
+        work: impl FnOnce() -> Result<SaveResult, DraftError> + Send + 'static,
+    ) {
+        match spawn_work(wake, work) {
+            Ok(receiver) => self.pending = Some(Pending::Saving { snapshot, receiver }),
+            Err(error) => self.fail(WorkKind::Save, error),
         }
     }
+
+    /// 启动读取，后台只交付校验后的待打开草稿。
+    fn start_open(&mut self, path: PathBuf, wake: Option<Waker>) {
+        match spawn_work(wake, move || open_file(path)) {
+            Ok(receiver) => self.pending = Some(Pending::Opening(receiver)),
+            Err(error) => self.fail(WorkKind::Open, error),
+        }
+    }
+
     /// 轮询后台结果；仅成功保存对应的冻结快照成为新基线，不清除之后的新编辑。
     pub(crate) fn poll(&mut self) -> bool {
-        let Some(Pending::Working(kind, receiver)) = &self.pending else {
-            return false;
-        };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => Err(DraftError::Disconnected),
-        };
-        let kind = *kind;
-        self.pending = None;
+        match &self.pending {
+            Some(Pending::Opening(receiver)) => {
+                let Some(result) = take_work_result(receiver) else {
+                    return false;
+                };
+                self.pending = None;
+                match result {
+                    Ok(draft) => self.pending = Some(Pending::OpenDraft(draft)),
+                    Err(error) => self.fail(WorkKind::Open, error),
+                }
+            }
+            Some(Pending::Saving { receiver, .. }) => {
+                let Some(result) = take_work_result(receiver) else {
+                    return false;
+                };
+                let Some(Pending::Saving { snapshot, .. }) = self.pending.take() else {
+                    unreachable!();
+                };
+                self.finish_save(snapshot, result);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// 成功时更新文件基线，遇到冲突则把同一快照交给覆盖确认。
+    fn finish_save(&mut self, snapshot: DraftSnapshot, result: Result<SaveResult, DraftError>) {
         match result {
-            Ok(WorkOutcome::Saved { path, fingerprint }) => {
+            Ok(SaveResult::Saved { path, fingerprint }) => {
                 self.path = Some(path);
                 self.fingerprint = Some(fingerprint);
-                if let Some(snapshot) = self.saving_snapshot.take() {
-                    self.baseline = Some(snapshot);
-                }
+                self.baseline = Some(snapshot);
                 self.save_outcome = Some(SaveOutcome::Saved);
                 self.set_feedback(true, "草稿已保存".into());
             }
-            Ok(WorkOutcome::Conflict {
+            Ok(SaveResult::Conflict {
                 file,
                 path,
                 fingerprint,
                 external,
             }) => {
                 self.pending = Some(Pending::ReplaceFile {
+                    snapshot,
                     file,
                     path,
                     fingerprint,
                     external,
-                })
+                });
             }
-            Ok(WorkOutcome::Opened(draft)) => self.pending = Some(Pending::OpenDraft(draft)),
-            Err(error) => self.fail(kind, error),
+            Err(error) => self.fail(WorkKind::Save, error),
         }
-        true
     }
+
     /// 将内部待确认状态映射为文件覆盖、外部修改或会话替换类型。
     pub(crate) fn confirmation(&self) -> Option<Confirmation<'_>> {
         match &self.pending {
@@ -293,7 +357,6 @@ impl DraftState {
         }
         self.feedback = None;
         self.save_outcome = None;
-        self.saving_snapshot = Some(snapshot.clone());
         self.pending = Some(Pending::SaveDialog(snapshot));
         true
     }
@@ -327,7 +390,7 @@ impl DraftState {
                 path
             }
             Ok(None) => {
-                self.cancel_save();
+                self.save_outcome = Some(SaveOutcome::Cancelled);
                 return;
             }
             Err(error) => {
@@ -335,9 +398,7 @@ impl DraftState {
                 return;
             }
         };
-        self.start_work(WorkKind::Save, wake, move || {
-            save_file(Draft::from_snapshot(snapshot), path)
-        });
+        self.save_to(snapshot, path, None, wake);
     }
     /// 处理当前打开面板结果，读取和校验成功前保留原会话。
     pub(crate) fn open_answer(
@@ -357,7 +418,7 @@ impl DraftState {
                 return;
             }
         };
-        self.start_work(WorkKind::Open, wake, move || open_file(path));
+        self.start_open(path, wake);
     }
     /// 执行当前确认：覆盖交给后台，接受已校验文档时移交打开结果。
     pub(crate) fn confirm(&mut self, accept: bool, wake: Option<Waker>) -> Option<OpenedDraft> {
@@ -369,34 +430,29 @@ impl DraftState {
         }
         match self.pending.take()? {
             Pending::ReplaceFile {
+                snapshot,
                 file,
                 path,
                 fingerprint,
                 ..
-            } if accept => {
-                self.start_work(WorkKind::Save, wake, move || {
-                    file::persist_confirmed(file, path, fingerprint)
-                });
+            } => {
+                if accept {
+                    self.start_save(snapshot, wake, move || {
+                        file::persist_confirmed(file, path, fingerprint)
+                    });
+                } else {
+                    self.save_outcome = Some(SaveOutcome::Cancelled);
+                }
                 None
             }
             Pending::OpenDraft(draft) if accept => Some(*draft),
-            _ => {
-                self.cancel_save();
-                None
-            }
-        }
-    }
-    /// 放弃保存快照，并向等待保存的应用流程报告取消。
-    fn cancel_save(&mut self) {
-        if self.saving_snapshot.take().is_some() {
-            self.save_outcome = Some(SaveOutcome::Cancelled);
+            _ => None,
         }
     }
     /// 保留最终失败类别，分别生成操作反馈和脱敏诊断。
     fn fail(&mut self, kind: WorkKind, error: DraftError) {
         let operation = match kind {
             WorkKind::Save => {
-                self.saving_snapshot = None;
                 self.save_outcome = Some(SaveOutcome::Failed);
                 "save"
             }
@@ -411,11 +467,11 @@ impl DraftState {
 
     #[cfg(test)]
     /// 创建由通道信号控制结束时机的保存任务，供生命周期交错测试使用。
-    pub(crate) fn saving_until(signal: mpsc::Receiver<()>) -> Self {
+    pub(crate) fn saving_until(snapshot: DraftSnapshot, signal: mpsc::Receiver<()>) -> Self {
         let mut state = Self::default();
-        state.start_work(WorkKind::Save, None, move || {
+        state.start_save(snapshot, None, move || {
             signal.recv().map_err(|_| DraftError::Disconnected)?;
-            Ok(WorkOutcome::Saved {
+            Ok(SaveResult::Saved {
                 path: PathBuf::from("test.ziwei"),
                 fingerprint: blake3::hash(b"test"),
             })

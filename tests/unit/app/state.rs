@@ -749,7 +749,8 @@ fn completed_copy_is_remembered_while_close_waits_for_draft() {
         },
         ..AppState::default()
     };
-    state.document = crate::draft::DraftState::saving_until(draft_wait);
+    state.document =
+        crate::draft::DraftState::saving_until(state.workspace.draft_snapshot(), draft_wait);
     let mut runtime = rune::Runtime::new(
         state,
         crate::app::view::render,
@@ -960,9 +961,13 @@ fn closing_eventually_quits_even_if_the_export_worker_stalls() {
 /// 验证关闭等待尚未完成的草稿保存。
 fn closing_waits_for_pending_draft_save() {
     let (sender, receiver) = mpsc::channel();
+    let state = AppState::default();
     let state = AppState {
-        document: crate::draft::DraftState::saving_until(receiver),
-        ..AppState::default()
+        document: crate::draft::DraftState::saving_until(
+            state.workspace.draft_snapshot(),
+            receiver,
+        ),
+        ..state
     };
     let mut runtime = rune::Runtime::new(
         state,
@@ -1195,9 +1200,13 @@ fn settings_command_expands_the_sidebar_and_respects_the_date_modal() {
 /// 验证 macOS 关闭窗口等待保存但不退出进程。
 fn closing_a_mac_window_drains_a_save_without_quitting() {
     let (sender, receiver) = mpsc::channel();
+    let state = AppState::default();
     let state = AppState {
-        document: crate::draft::DraftState::saving_until(receiver),
-        ..AppState::default()
+        document: crate::draft::DraftState::saving_until(
+            state.workspace.draft_snapshot(),
+            receiver,
+        ),
+        ..state
     };
     let mut runtime = rune::Runtime::new(
         state,

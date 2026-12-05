@@ -161,9 +161,7 @@ fn saved_flying_is_preserved_until_input_changes() {
         let path = dir.path().join(format!("flying-v{version}.ziwei"));
         std::fs::write(&path, serde_json::to_vec(&draft).unwrap()).unwrap();
 
-        let WorkOutcome::Opened(restored) = open_file(path.clone()).unwrap() else {
-            panic!("expected an opened draft");
-        };
+        let restored = open_file(path.clone()).unwrap();
         let mut restored = install(restored.into_parts().0);
         assert_eq!(restored.session().view().flying.unwrap().stars, saved_stars);
         restored.apply(Action::Stem(restored.session().input().stem.unwrap()));
@@ -404,9 +402,7 @@ fn text_at_the_draft_limit_saves_and_restores() {
     store.save_answer(Ok(Some(path.clone())), None);
     wait(&mut store);
     assert!(matches!(store.feedback(), Some((true, _))));
-    let WorkOutcome::Opened(restored) = open_file(path).unwrap() else {
-        panic!("expected an opened draft");
-    };
+    let restored = open_file(path).unwrap();
     let workspace = install(restored.into_parts().0);
     assert_eq!(workspace.marking_for_test().marks(), marking.marks());
 }
@@ -527,7 +523,7 @@ fn oversized_valid_draft_is_rejected_without_touching_the_target() {
     draft.marks = vec![mark; 168];
 
     assert!(matches!(
-        save_file(draft, path.clone()),
+        save_checked(draft, path.clone(), None),
         Err(DraftError::TooLarge)
     ));
     assert_eq!(std::fs::read(path).unwrap(), b"existing");
@@ -543,8 +539,8 @@ fn valid_draft_serialization_keeps_the_existing_format() {
     let draft = Draft::capture(&session, &marking);
     let expected = serde_json::to_vec_pretty(&draft).unwrap();
     assert!(matches!(
-        save_file(draft, path.clone()),
-        Ok(WorkOutcome::Saved { .. })
+        save_checked(draft, path.clone(), None),
+        Ok(SaveResult::Saved { .. })
     ));
     assert_eq!(std::fs::read(path).unwrap(), expected);
 }
@@ -600,6 +596,37 @@ fn saved_snapshot_does_not_clear_new_edits() {
     store.save_answer(Ok(None), None);
     assert_eq!(store.path(), Some(path.as_path()));
     assert!(store.is_modified(&workspace));
+}
+
+#[test]
+/// 覆盖确认等待期间产生的新编辑不会进入已冻结的文件或保存基线。
+fn overwrite_commits_the_original_snapshot_and_keeps_new_edits_dirty() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("existing.ziwei");
+    std::fs::write(&path, b"existing").unwrap();
+    let mut workspace = Workspace::with_input(Default::default());
+    let mut store = DraftState::default();
+    store.mark_clean(workspace.draft_snapshot());
+
+    workspace.apply(Action::Toggle(Visibility::Palace));
+    assert!(store.begin_save(workspace.capture_draft()));
+    store.save_answer(Ok(Some(path.clone())), None);
+    wait(&mut store);
+    assert!(matches!(
+        store.confirmation(),
+        Some(Confirmation::ReplaceFile(_))
+    ));
+    assert!(store.is_modified(&workspace));
+    assert_eq!(std::fs::read(&path).unwrap(), b"existing");
+
+    workspace.apply(Action::Toggle(Visibility::Palace));
+    assert!(!store.is_modified(&workspace));
+    store.confirm(true, None);
+    wait(&mut store);
+    assert_eq!(store.take_save_outcome(), Some(SaveOutcome::Saved));
+    assert!(store.is_modified(&workspace));
+    let (saved, _, _) = open_file(path).unwrap().into_parts();
+    assert!(!store.is_modified(&install(saved)));
 }
 
 #[test]

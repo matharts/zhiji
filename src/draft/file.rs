@@ -32,8 +32,8 @@ impl Write for BoundedBuffer {
     }
 }
 
-/// 后台读写结果；冲突时临时文件仍由结果持有，等待确认或自动清理。
-pub(super) enum WorkOutcome {
+/// 后台保存结果；冲突时临时文件仍由结果持有，等待确认或自动清理。
+pub(super) enum SaveResult {
     Saved {
         path: PathBuf,
         fingerprint: blake3::Hash,
@@ -44,7 +44,6 @@ pub(super) enum WorkOutcome {
         fingerprint: blake3::Hash,
         external: bool,
     },
-    Opened(Box<OpenedDraft>),
 }
 
 /// 已校验的草稿内容、文档路径及原始文件指纹。
@@ -61,17 +60,12 @@ impl OpenedDraft {
     }
 }
 
-/// 保存到新路径；已有目标返回冲突结果，等待覆盖确认。
-pub(super) fn save_file(draft: Draft, path: PathBuf) -> Result<WorkOutcome, DraftError> {
-    save_checked(draft, path, None)
-}
-
 /// 校验并编码草稿；提供预期指纹时检查外部修改，否则禁止覆盖已有文件。
 pub(super) fn save_checked(
     draft: Draft,
     document_path: PathBuf,
     expected: Option<blake3::Hash>,
-) -> Result<WorkOutcome, DraftError> {
+) -> Result<SaveResult, DraftError> {
     let document_path =
         std::path::absolute(document_path).map_err(|error| DraftError::Path(error.kind()))?;
     let path = write_target(&document_path)?;
@@ -102,7 +96,7 @@ pub(super) fn save_checked(
         // 替换前比较上次打开或保存的内容；目标缺失或不可读也须确认。
         let current = read_bytes(&path).map(|bytes| blake3::hash(&bytes));
         if current.as_ref().ok() != Some(&expected) {
-            return Ok(WorkOutcome::Conflict {
+            return Ok(SaveResult::Conflict {
                 file,
                 path: document_path,
                 fingerprint,
@@ -113,12 +107,12 @@ pub(super) fn save_checked(
     }
     // 对话框关闭后目标仍可能被创建，因此使用不覆盖的方式提交。
     match file.persist_noclobber(&path) {
-        Ok(_) => Ok(WorkOutcome::Saved {
+        Ok(_) => Ok(SaveResult::Saved {
             path: document_path,
             fingerprint,
         }),
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            Ok(WorkOutcome::Conflict {
+            Ok(SaveResult::Conflict {
                 file: error.file,
                 path: document_path,
                 fingerprint,
@@ -134,7 +128,7 @@ pub(super) fn persist_confirmed(
     file: tempfile::NamedTempFile,
     document_path: PathBuf,
     fingerprint: blake3::Hash,
-) -> Result<WorkOutcome, DraftError> {
+) -> Result<SaveResult, DraftError> {
     let path = write_target(&document_path)?;
     // 已确认覆盖的临时文件也必须先落盘，再原子替换目标。
     file.as_file()
@@ -142,7 +136,7 @@ pub(super) fn persist_confirmed(
         .map_err(|error| DraftError::Write(error.kind()))?;
     file.persist(&path)
         .map_err(|error| DraftError::Write(error.error.kind()))?;
-    Ok(WorkOutcome::Saved {
+    Ok(SaveResult::Saved {
         path: document_path,
         fingerprint,
     })
@@ -177,15 +171,15 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, DraftError> {
 }
 
 /// 有界读取、解析并校验草稿；后台任务只返回文档内容和磁盘身份。
-pub(super) fn open_file(path: PathBuf) -> Result<WorkOutcome, DraftError> {
+pub(super) fn open_file(path: PathBuf) -> Result<Box<OpenedDraft>, DraftError> {
     let path = std::path::absolute(path).map_err(|error| DraftError::Path(error.kind()))?;
     let bytes = read_bytes(&path)?;
     let draft: Draft = serde_json::from_slice(&bytes).map_err(DraftError::Decode)?;
-    Ok(WorkOutcome::Opened(Box::new(OpenedDraft {
+    Ok(Box::new(OpenedDraft {
         content: draft.decode_content()?,
         path,
         fingerprint: blake3::hash(&bytes),
-    })))
+    }))
 }
 
 #[cfg(test)]
