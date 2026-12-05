@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use super::{document::Draft, error::DraftError};
 use crate::workspace::ValidatedWorkspaceContent;
 
-const MAX_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_MIB: u64 = 16;
+const MAX_BYTES: u64 = MAX_MIB * 1024 * 1024;
 
 // 单个合法标注累积后仍可能超过文件上限，因此编码时也要限制总大小。
 struct BoundedBuffer {
