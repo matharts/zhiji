@@ -1588,6 +1588,74 @@ fn external_open_replaces_a_pending_quit_but_preserves_unsaved_protection() {
 }
 
 #[test]
+/// 系统打开取代正在保存的退出意图，旧快照落盘后仍要保护较新的编辑。
+fn external_open_during_quit_save_keeps_the_newer_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let current = dir.path().join("current.ziwei");
+    let next = dir.path().join("next.ziwei");
+    save_document_at(&mut document_runtime(), next.clone());
+
+    let mut runtime = document_runtime();
+    runtime
+        .state
+        .workspace
+        .apply(Action::Gender(Gender::Female));
+    runtime.update(AppState::request_quit);
+    runtime.update(|s, tx| s.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
+    runtime
+        .state
+        .workspace
+        .apply(Action::Toggle(crate::session::Visibility::Stem));
+    runtime.update(|s, tx| s.open_external_files(Ok(vec![next.clone()]), tx));
+    assert!(runtime.state.document.path().is_none());
+    assert!(runtime.shell_request.is_none());
+
+    runtime.resolve_file_dialog(Some(current.clone())).unwrap();
+    runtime.frame(0.0);
+    settle_document_work(&mut runtime);
+
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&current).unwrap()).unwrap();
+    assert_eq!(saved["input"]["female"], true);
+    assert_eq!(saved["display"]["stem"], true);
+    assert_eq!(runtime.state.document.path(), Some(current.as_path()));
+    assert!(runtime.state.document_modified());
+    assert!(runtime.state.unsaved_prompt());
+    assert!(runtime.shell_request.is_none());
+
+    runtime.update(|s, tx| s.resolve_unsaved(crate::app::files::UnsavedChoice::Discard, tx));
+    assert_eq!(runtime.state.document.path(), Some(next.as_path()));
+    assert_eq!(runtime.state.session().input().gender, Gender::Male);
+    assert!(runtime.shell_request.is_none());
+}
+
+#[test]
+/// 已批准的退出仍可由系统打开取代，旧设置写入完成后不能恢复退出。
+fn external_open_interrupts_an_approved_quit_waiting_for_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let path = dir.path().join("next.ziwei");
+    save_document_at(&mut document_runtime(), path.clone());
+
+    let mut runtime = document_runtime();
+    runtime.state.preferences_path = Some(settings);
+    let release = runtime.state.preference_writer.hold_write_for_test();
+    runtime.update(AppState::request_quit);
+    assert!(runtime.state.is_closing());
+    assert!(runtime.shell_request.is_none());
+
+    runtime.update(|s, tx| s.open_external_files(Ok(vec![path.clone()]), tx));
+    settle_document_work(&mut runtime);
+    assert!(!runtime.state.is_closing());
+    assert_eq!(runtime.state.document.path(), Some(path.as_path()));
+
+    release.send(()).unwrap();
+    settle_preferences(&mut runtime.state);
+    runtime.frame(0.0);
+    assert!(runtime.shell_request.is_none());
+}
+
+#[test]
 /// 验证取消重复外部请求后不会再次弹出同一提示。
 fn cancelling_a_repeated_external_request_does_not_prompt_again() {
     let dir = tempfile::tempdir().unwrap();
