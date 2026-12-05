@@ -22,19 +22,12 @@ pub(super) enum LabelMotion {
 
 /// 将非空宫名标签组合为整体移动元素，保留字间相对位置。
 pub(super) fn palace(role: &str, name: &str, labels: Vec<Label>) -> El {
-    let left = |label: &Label| {
-        if label.centered {
-            label.x - rune::text::advance(&label.value, text_style(label.size, label.weight)) / 2.0
-        } else {
-            label.x
-        }
-    };
-    let x = left(&labels[0]);
+    let x = labels.iter().map(Label::left).fold(f32::INFINITY, f32::min);
     let y = labels[0].y;
     let width = labels
         .iter()
         .map(|label| {
-            left(label) - x
+            label.left() - x
                 + rune::text::advance(&label.value, text_style(label.size, label.weight))
         })
         .fold(0.0, f32::max);
@@ -49,7 +42,7 @@ pub(super) fn palace(role: &str, name: &str, labels: Vec<Label>) -> El {
         .motion(TRAVEL)
         .transition(Transition::scale(0.94).springs(CHANGE));
     for (index, label) in labels.into_iter().enumerate() {
-        let local_x = left(&label) - x;
+        let local_x = label.left() - x;
         content = content.child(
             text(label.value)
                 .key(format!("character-{index}"))
@@ -114,12 +107,7 @@ pub(super) fn star(
 /// 按标签类别应用整体移动或裁切滑入，同时保持参考文字定位。
 pub(super) fn label(label: Label) -> El {
     let style = text_style(label.size, label.weight);
-    let width = rune::text::advance(&label.value, style);
-    let x = if label.centered {
-        label.x - width / 2.0
-    } else {
-        label.x
-    };
+    let x = label.left();
     let glyph = text(&label.value).font(style).color(label.ink);
     match label.motion {
         LabelMotion::Star(_)

@@ -13,6 +13,15 @@ pub(super) const DECADE_LABEL_CENTER: [f32; 2] = [
     (DETAILS_TOP + DETAILS_SPLIT) / 2.0,
 ];
 
+/// 大限年龄横栏中心，纵向也供单独显示的宫干或地支使用。
+pub(super) const DECADE_RANGE_CENTER: [f32; 2] =
+    [DECADE_LABEL_CENTER[0], (DETAILS_SPLIT + PALACE) / 2.0];
+
+/// 左侧宫干支和右侧本命宫职的竖栏中心。
+pub(super) const STEM_BRANCH_CENTER: [f32; 2] = [DETAILS_LEFT / 2.0, (DETAILS_TOP + PALACE) / 2.0];
+pub(super) const NATAL_LABEL_CENTER: [f32; 2] =
+    [(DETAILS_RIGHT + PALACE) / 2.0, STEM_BRANCH_CENTER[1]];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Rule {
     Horizontal { from: f32, to: f32, y: f32 },

@@ -6,7 +6,7 @@ use zhiji_ui::ColorToken;
 use super::motion::LabelMotion;
 use super::{
     BIRTH_WEIGHT, BLACK, DETAIL_INK, Drawing, FONT, PAPER, SELF_WEIGHT, TRANSFORM_INK, WHITE,
-    geometry, grid, inward, text_style,
+    geometry, grid, inward,
 };
 use crate::color::Palette;
 use crate::session::{Display, Flying};
@@ -16,24 +16,21 @@ pub(super) struct Painter<'a> {
     display: &'a Display,
     palette: &'a Palette,
     flying: Option<Flying>,
-    baseline_offset: f32,
 }
 
 impl<'a> Painter<'a> {
-    /// 绑定本次绘制的显示选项、配色、飞宫和基线修正。
+    /// 绑定本次绘制的显示选项、配色和飞宫。
     pub(super) fn new(
         out: &'a mut Drawing,
         display: &'a Display,
         palette: &'a Palette,
         flying: Option<Flying>,
-        baseline_offset: f32,
     ) -> Self {
         Self {
             out,
             display,
             palette,
             flying,
-            baseline_offset,
         }
     }
 
@@ -74,11 +71,9 @@ impl<'a> Painter<'a> {
             out,
             display,
             flying,
-            baseline_offset,
             ..
         } = self;
         let flying = *flying;
-        let baseline_offset = *baseline_offset;
         let fill = if flying.is_some_and(|flying| flying.branch == palace.branch) {
             ColorToken::ChartFlyingSurface
         } else if decade == Some(palace.branch) {
@@ -91,64 +86,47 @@ impl<'a> Painter<'a> {
             // 抵消 SVG 左上留白，使印面贴齐宫格内沿。
             out.seals.push([x - 2.0, y - 2.0]);
         }
-        if let Some(stem) = palace.stem.filter(|_| display.stem) {
-            let offset = if display.branch { 108.0 } else { 126.0 };
-            out.label(
-                crate::i18n::chart_t(stem.name()),
-                [x + 4.25, y + offset + baseline_offset],
-                FONT,
-                600.0,
-                BLACK,
-                false,
-            );
-        }
-        if display.branch {
-            out.label(
-                crate::i18n::chart_t(palace.branch.name()),
-                [x + 4.25, y + 126.0 + baseline_offset],
-                FONT,
-                600.0,
-                BLACK,
-                false,
-            );
-        }
+        let stem = palace.stem.filter(|_| display.stem);
+        let branch = display.branch.then_some(palace.branch);
+        let [stem_x, stem_y] = grid::STEM_BRANCH_CENTER;
+        let stem_y = if stem.is_some() && branch.is_some() {
+            stem_y
+        } else {
+            // 单字留在下半格，与隐藏前的地支位置对应。
+            grid::DECADE_RANGE_CENTER[1]
+        };
+        out.vertical_labels(
+            stem.map(|stem| crate::i18n::chart_t(stem.name()))
+                .into_iter()
+                .chain(branch.map(|branch| crate::i18n::chart_t(branch.name()))),
+            [x + stem_x, y + stem_y],
+            18.0,
+            BLACK,
+        );
         if let Some(name) = palace.name.filter(|_| display.palace) {
             let localized = crate::i18n::chart_t(name);
-            for (i, character) in localized.chars().enumerate() {
-                out.label(
-                    character.to_string(),
-                    [x + 129.25, y + 108.0 + baseline_offset + i as f32 * 18.0],
-                    FONT,
-                    600.0,
-                    BLACK,
-                    false,
-                )
-                .identify(
+            let [center_x, center_y] = grid::NATAL_LABEL_CENTER;
+            let labels = out.vertical_labels(
+                localized.chars().map(|character| character.to_string()),
+                [x + center_x, y + center_y],
+                18.0,
+                BLACK,
+            );
+            for (i, label) in labels.iter_mut().enumerate() {
+                label.identify(
                     format!("palace-name-{}-{i}", palace.branch.index()),
                     LabelMotion::Palace(palace.branch, "natal", name),
                 );
             }
         }
         if let Some(name) = palace.decade_name.filter(|_| display.palace) {
-            let value = crate::i18n::chart_t(name);
-            let weight = 600.0;
-            let style = text_style(FONT, weight);
             let [center_x, center_y] = grid::DECADE_LABEL_CENTER;
-            // 使用真实字形的中心，避免字面留白及平台基线差异使文字偏离格框。
-            let [ink_x, ink_y] = rune::text::ink(&value, style).map_or_else(
-                || {
-                    let (width, height) = rune::text::measure(&value, &[], style, None);
-                    [width / 2.0, height / 2.0]
-                },
-                |ink| ink.centre(),
-            );
-            out.label(
-                value,
-                [x + center_x - ink_x, y + center_y - ink_y],
+            out.ink_centered_label(
+                crate::i18n::chart_t(name),
+                [x + center_x, y + center_y],
                 FONT,
-                weight,
+                600.0,
                 BLACK,
-                false,
             )
             .identify(
                 format!("decade-name-{}", palace.branch.index()),
@@ -158,13 +136,13 @@ impl<'a> Painter<'a> {
         if let Some((start, end)) = palace.decade_range.filter(|_| display.palace)
             && palace.name.is_some()
         {
-            out.label(
+            let [center_x, center_y] = grid::DECADE_RANGE_CENTER;
+            out.ink_centered_label(
                 format!("{start}~{end}"),
-                [x + 75.0, y + 130.84375],
+                [x + center_x, y + center_y],
                 12.0,
                 600.0,
                 BLACK,
-                true,
             )
             .identify(format!("decade-range-{start}-{end}"), LabelMotion::Travel);
         }
@@ -191,10 +169,8 @@ impl<'a> Painter<'a> {
             display,
             palette,
             flying,
-            baseline_offset,
         } = self;
         let flying = *flying;
-        let baseline_offset = *baseline_offset;
         use geometry::{ArrowKind, OutwardSpacing, outward};
         let outward_total = palace
             .stars
@@ -207,14 +183,11 @@ impl<'a> Painter<'a> {
             let star_origin = [x + local_x, y + 4.0];
             let fly_transformation =
                 flying.and_then(|selection| selection.transformation_for(star.name));
+            let highlight = [star_origin[0] - 1.6, star_origin[1] - 0.4, 19.2, 35.2];
             if let Some(value) = fly_transformation {
                 let fill = palette.color(value);
                 let fill = rune::Color::from(fill).alpha(f32::from(palette.opacity(value)) / 255.0);
-                out.color_rect(
-                    star.name,
-                    [star_origin[0] - 1.6, star_origin[1] - 0.4, 19.2, 35.2],
-                    fill,
-                );
+                out.color_rect(star.name, highlight, fill);
             }
             let ink = if fly_transformation.is_some() {
                 WHITE
@@ -227,19 +200,16 @@ impl<'a> Painter<'a> {
                 }
             };
             let localized = crate::i18n::chart_t(star.name);
-            for (i, character) in localized.chars().enumerate() {
-                out.label(
-                    character.to_string(),
-                    [
-                        star_origin[0],
-                        y + 3.40625 + baseline_offset + 16.0 * i as f32,
-                    ],
-                    FONT,
-                    600.0,
-                    ink,
-                    false,
-                )
-                .identify(
+            // 选中飞化前后使用同一个星名中心，避免色块出现时文字跳动。
+            let [left, top, width, height] = highlight;
+            let labels = out.vertical_labels(
+                localized.chars().map(|character| character.to_string()),
+                [left + width / 2.0, top + height / 2.0],
+                16.0,
+                ink,
+            );
+            for (i, label) in labels.iter_mut().enumerate() {
+                label.identify(
                     format!("star-{}-{i}", star.name),
                     LabelMotion::Star(star.name),
                 );
@@ -280,13 +250,12 @@ impl<'a> Painter<'a> {
                         None,
                         [None, None],
                     );
-                    out.label(
+                    out.ink_centered_label(
                         outward_transform.code(),
-                        [label[0], label[1] - 13.0],
+                        label,
                         14.0,
                         SELF_WEIGHT,
                         TRANSFORM_INK,
-                        true,
                     )
                     .identify(
                         format!("outward-code-{}-{}", star.name, outward_transform.code()),
