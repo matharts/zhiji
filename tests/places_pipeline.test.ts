@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, {
+  cpSync, existsSync, mkdirSync, mkdtempSync, type PathLike, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
-import { MAJOR_CITIES_PATH, WORLD_PATH, type WorldCatalog, json, readJson, writeCatalog } from '../tools/birthplaces/catalog.ts';
+import {
+  MAJOR_CITIES_PATH, MANIFEST_PATH, WORLD_PATH, ZONES_PATH, type WorldCatalog, json, readJson, sha256, writeCatalog,
+} from '../tools/birthplaces/catalog.ts';
 import { nameCoverage } from '../tools/birthplaces/report-name-coverage.ts';
 import { rebuild } from '../tools/birthplaces/rebuild-catalog.ts';
 import {
@@ -95,6 +100,77 @@ test('failed rebuild leaves every resource unchanged', () => {
     assert.deepEqual(hashes(directory), before);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+for (const rollbackFails of [false, true]) {
+  const name = rollbackFails
+    ? 'failed catalog rollback reports a recoverable original and permits retry'
+    : 'second catalog replacement failure restores the first and permits retry';
+  test(name, t => {
+    const directory = fixture();
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const before = hashes(directory);
+    const world = join(directory, WORLD_PATH);
+    const zones = join(directory, ZONES_PATH);
+    const updatedWorld = readFileSync(world, 'utf8') + '\n';
+    const changes = new Map([
+      [WORLD_PATH, updatedWorld],
+      [ZONES_PATH, readFileSync(zones, 'utf8') + '\n'],
+    ]);
+    const replacementError = new Error('second replacement failed');
+    const rollbackError = new Error('first replacement could not be restored');
+    const rename = fs.renameSync;
+    const mock = t.mock.method(fs, 'renameSync', (source: PathLike, target: PathLike) => {
+      if (target === zones) throw replacementError;
+      if (rollbackFails && target === world && String(source).includes('.restore-')) throw rollbackError;
+      rename(source, target);
+    });
+    syncBuiltinESMExports();
+
+    let backup: string | undefined;
+    try {
+      assert.throws(() => writeCatalog(directory, changes), error => {
+        if (!rollbackFails) return error === replacementError;
+        assert.ok(error instanceof AggregateError);
+        assert.equal(error.cause, replacementError);
+        assert.deepEqual(error.errors, [replacementError, rollbackError]);
+        assert.ok(error.message.includes(replacementError.message));
+        assert.ok(error.message.includes(rollbackError.message));
+        assert.ok(error.message.includes(`Rollback failed for ${JSON.stringify(world)}`));
+        const recoveryPath = / from ("(?:[^"\\]|\\.)*") before retrying\./.exec(error.message);
+        assert.ok(recoveryPath);
+        const preserved = JSON.parse(recoveryPath[1]) as string;
+        const recoveryDirectory = dirname(preserved);
+        assert.equal(dirname(recoveryDirectory), tmpdir());
+        assert.ok(basename(recoveryDirectory).startsWith('zhiji-places-recovery-'));
+        t.after(() => rmSync(recoveryDirectory, { recursive: true, force: true }));
+        backup = preserved;
+        return true;
+      });
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+
+    if (rollbackFails) {
+      assert.ok(backup);
+      assert.deepEqual(hashes(directory), { ...before, [WORLD_PATH]: sha256(updatedWorld) });
+      assert.equal(sha256(readFileSync(backup)), before[WORLD_PATH]);
+      cpSync(backup, world);
+    }
+    assert.deepEqual(hashes(directory), before);
+    assert.equal(changes.has(MANIFEST_PATH), false);
+
+    const manifest = writeCatalog(directory, changes);
+    assert.deepEqual(readJson(directory, MANIFEST_PATH), manifest);
+    const expected: Record<string, string> = { ...before, [MANIFEST_PATH]: sha256(json(manifest, true)) };
+    for (const [path, content] of changes) {
+      assert.equal(manifest.sha256[path], sha256(content));
+      expected[path] = sha256(content);
+    }
+    assert.equal(manifest.sha256[MANIFEST_PATH], undefined);
+    assert.deepEqual(hashes(directory), expected);
+  });
+}
 
 test('repository resource validation uses its own place catalog and snapshots', t => {
   const checkout = realpathSync(mkdtempSync(join(tmpdir(), 'zhiji-resource-root-')));

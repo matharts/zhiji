@@ -5,13 +5,15 @@ import {
   existsSync,
   fsyncSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /** 地点行的固定字段顺序；数组格式属于现有资源协议。 */
 export type Place = [
@@ -76,40 +78,79 @@ export function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
-/** 在替换前先把所有内容写为同目录临时文件，任一失败都不触碰目标文件。 */
+interface StagedWrite {
+  target: string;
+  temporary: string;
+  backup: string | null;
+}
+
+/** 预先暂存新旧内容，逐文件替换。失败时尝试回滚并保留未成功恢复的原件。 */
 export function writeFilesAtomically(root: string, files: Map<string, string>): void {
-  const staged = new Map<string, string>();
-  const originals = new Map<string, Buffer | null>();
+  if (files.size === 0) return;
+  // 备份放在资源树之外，以便重建与清单校验不会把它们当作资源。
+  const recoveryDirectory = mkdtempSync(join(tmpdir(), 'zhiji-places-recovery-'));
+  const staged: StagedWrite[] = [];
+  const committed: StagedWrite[] = [];
+  const temporaries = new Set<string>();
+  const failures: unknown[] = [];
+  const diagnostics: string[] = [];
+  let keepRecovery = false;
   try {
     for (const [path, content] of files) {
       const target = catalogPath(root, path);
       mkdirSync(dirname(target), { recursive: true });
-      originals.set(target, existsSync(target) ? readFileSync(target) : null);
+      const backup = existsSync(target) ? join(recoveryDirectory, String(staged.length)) : null;
+      if (backup !== null) {
+        writeDurable(backup, readFileSync(target));
+      }
       const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
+      writeDurable(temporary, content, temporaries);
+      staged.push({ target, temporary, backup });
+    }
+    for (const replacement of staged) {
+      renameSync(replacement.temporary, replacement.target);
+      temporaries.delete(replacement.temporary);
+      committed.push(replacement);
+    }
+  } catch (error) {
+    failures.push(error);
+    for (const { target, backup } of committed.reverse()) {
       try {
-        writeDurable(temporary, content);
-        staged.set(target, temporary);
-      } catch (error) {
-        rmSync(temporary, { force: true });
-        throw error;
+        restore(target, backup, temporaries);
+      } catch (rollbackError) {
+        failures.push(rollbackError);
+        if (backup !== null) keepRecovery = true;
+        const destination = JSON.stringify(target);
+        const action = backup === null
+          ? `Remove the new file ${destination} before retrying.`
+          : `Restore ${destination} from ${JSON.stringify(backup)} before retrying.`;
+        diagnostics.push(`Rollback failed for ${destination}: ${String(rollbackError)}. ${action}`);
       }
     }
-    const committed: string[] = [];
-    try {
-      for (const [target, temporary] of staged) {
-        renameSync(temporary, target);
-        committed.push(target);
-      }
-    } catch (error) {
-      for (const target of committed.reverse()) restore(target, originals.get(target) ?? null);
-      throw error;
-    }
-  } finally {
-    for (const temporary of staged.values()) rmSync(temporary, { force: true });
   }
+
+  const updateFailed = failures.length > 0;
+  const cleanup = (path: string, recursive = false) => {
+    try {
+      rmSync(path, { force: true, recursive });
+    } catch (error) {
+      failures.push(error);
+      diagnostics.push(`Could not remove temporary path ${JSON.stringify(path)}: ${String(error)}.`);
+    }
+  };
+  for (const temporary of temporaries) cleanup(temporary);
+  if (!keepRecovery) cleanup(recoveryDirectory, true);
+
+  if (diagnostics.length > 0) {
+    const summary = updateFailed
+      ? `Catalog update failed: ${String(failures[0])}`
+      : 'Catalog update committed. Temporary cleanup failed.';
+    throw new AggregateError(failures, [summary, ...diagnostics].join('\n'), { cause: failures[0] });
+  }
+  if (updateFailed) throw failures[0];
 }
 
-/** 同步更新清单后再一次性提交资源，清单解析失败时不会先改资源。 */
+/** 校验清单后先准备新的资源与摘要，再最后替换清单。 */
 export function writeCatalog(
   root: string,
   files: Map<string, string>,
@@ -118,17 +159,20 @@ export function writeCatalog(
   if (manifest.version !== 1 || !manifest.sha256 || typeof manifest.sha256 !== 'object') {
     throw Error('Unsupported asset manifest');
   }
-  for (const [path, content] of files) {
+  const changes = new Map(files);
+  changes.delete(MANIFEST_PATH);
+  for (const [path, content] of changes) {
     if (path.startsWith('assets/')) manifest.sha256[path] = sha256(content);
   }
-  files.set(MANIFEST_PATH, json(manifest, true));
-  writeFilesAtomically(root, files);
+  changes.set(MANIFEST_PATH, json(manifest, true));
+  writeFilesAtomically(root, changes);
   return manifest;
 }
 
 /** 写入并同步单个临时文件，替换操作仍在调用方最后执行。 */
-function writeDurable(path: string, content: string | Buffer): void {
+function writeDurable(path: string, content: string | Buffer, temporaries?: Set<string>): void {
   const descriptor = openSync(path, 'wx', 0o666);
+  temporaries?.add(path);
   try {
     writeFileSync(descriptor, content);
     fsyncSync(descriptor);
@@ -137,17 +181,14 @@ function writeDurable(path: string, content: string | Buffer): void {
   }
 }
 
-/** 尽力恢复已经替换的目标；恢复失败不能覆盖原始写入错误。 */
-function restore(path: string, original: Buffer | null): void {
-  try {
-    if (original === null) {
-      rmSync(path, { force: true });
-      return;
-    }
-    const temporary = `${path}.restore-${process.pid}-${randomUUID()}`;
-    writeDurable(temporary, original);
-    renameSync(temporary, path);
-  } catch {
-    // 原始错误更有诊断价值，恢复失败由下一次目录校验发现。
+/** 将保留的原件恢复到目标；新建的目标在回滚时删除。 */
+function restore(path: string, backup: string | null, temporaries: Set<string>): void {
+  if (backup === null) {
+    rmSync(path, { force: true });
+    return;
   }
+  const temporary = `${path}.restore-${process.pid}-${randomUUID()}`;
+  writeDurable(temporary, readFileSync(backup), temporaries);
+  renameSync(temporary, path);
+  temporaries.delete(temporary);
 }

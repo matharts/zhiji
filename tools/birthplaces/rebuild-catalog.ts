@@ -1,4 +1,4 @@
-// 在隔离目录完整重放海外目录；全部命令成功后才一次性提交资源。
+// 在隔离目录完整重放海外目录，通过全部检查后再逐文件提交资源。
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -34,7 +34,7 @@ function* files(directory: string): Generator<string> {
   }
 }
 
-/** 在临时根目录复制资源和来源快照，失败时不会改动仓库。 */
+/** 在临时根目录重放来源快照并校验，再将变更提交到目标目录。 */
 export function rebuild(root = placesRoot(repositoryRoot), options: { quiet?: boolean } = {}): void {
   const stage = mkdtempSync(join(tmpdir(), 'zhiji-places-'));
   try {
