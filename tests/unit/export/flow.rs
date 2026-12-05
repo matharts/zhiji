@@ -529,11 +529,15 @@ fn export_matches_visual_fixture_after_worker_completes() {
     let (mut runtime, wake) = start_export_through_dialog(&output, render::rasterize, state);
     wait_for_export(&mut runtime, &wake, Duration::from_secs(60)).unwrap();
     println!("export");
-    visual::compare(
-        &visual::Image::read(&visual::fixture("export.png")),
+    visual::assert_matches_fixture(
+        "export",
+        "2",
+        &visual::fixture("export.png"),
         &visual::Image::read(&output),
-    )
-    .unwrap_or_else(|error| panic!("export: {error}"));
+        "Scene: reference chart exported at the default 2x scale via the background worker.\n\
+         mise exec -- cargo test --locked -p zhiji --bin zhiji --all-features \
+         export::tests::flow::export_matches_visual_fixture_after_worker_completes -- --ignored --exact --test-threads=1",
+    );
 }
 
 #[test]

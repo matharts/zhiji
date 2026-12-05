@@ -138,7 +138,10 @@ jobs:
         with:
           cache-on-failure: true
       - name: Check GPU rendering and visual regression
+        id: visual
         shell: bash
+        env:
+          ZHIJI_VISUAL_FAILURE_DIR: ${{ runner.temp }}/zhiji-visual-failures
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/zhiji-runtime"
           mkdir -p "$XDG_RUNTIME_DIR"
@@ -149,6 +152,14 @@ jobs:
             break
           done
           mise exec -- node tools/verify.ts gpu
+      - name: Upload visual comparison evidence
+        if: ${{ failure() && steps.visual.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-regression-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/zhiji-visual-failures/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check native Linux accessibility
         shell: bash
         run: |

@@ -69,13 +69,18 @@ fn window_matches_wide_visual_fixture() {
         rune::render::write_png(&fixture, width, height, &rgba).unwrap();
         return;
     }
-    let expected = visual::Image::read(&fixture);
     let actual = visual::Image {
         width,
         height,
         rgba,
     };
-    if let Err(error) = visual::compare(&expected, &actual) {
-        panic!("{error}");
-    }
+    visual::assert_matches_fixture(
+        "window-wide-1728x1084",
+        "1",
+        &fixture,
+        &actual,
+        "Scene: reference chart in a 1728x1084 sRGB window at 1.2s.\n\
+         mise exec -- cargo test --locked -p zhiji --bin zhiji --all-features \
+         app::view::tests::window_matches_wide_visual_fixture -- --ignored --exact --test-threads=1",
+    );
 }
