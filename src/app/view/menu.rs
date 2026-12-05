@@ -72,7 +72,7 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
     if !state.workspace.marking_menu_open() {
         return None;
     }
-    let files_enabled = !state.document.is_busy() && !state.tasks.export.is_busy();
+    let files_enabled = state.file_commands_available();
     let save_title = if state.document.path().is_some() {
         t("保存草稿")
     } else {
