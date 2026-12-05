@@ -1,15 +1,22 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { generateFont } from '../tools/fonts/generate-subsets.ts';
 import { coveredCodepoints, renameFont, tables } from '../tools/fonts/sfnt.ts';
+
+const generator = fileURLToPath(new URL('../tools/fonts/generate-subsets.ts', import.meta.url));
+const supplementalSource = fileURLToPath(new URL('../assets/fonts/ZhijiHanSupplement.ttf', import.meta.url));
+const supplementalFixture = readFileSync(supplementalSource);
+const supplementalHash = createHash('sha256').update(supplementalFixture).digest('hex');
 
 // 字体改名仅影响名称及必要头部字段，字符覆盖与整体校验和仍须有效。
 test('renaming preserves font tables, cmap and OpenType checksum', () => {
-  const original = readFileSync(new URL('../assets/fonts/ZhijiHanSupplement.ttf', import.meta.url));
+  const original = supplementalFixture;
   const result = renameFont(original, 'Zhiji Test Serif', 'ZhijiTestSerif', 'Regular');
   const before = tables(original), after = tables(result);
   for (const [tag, table] of before) {
@@ -49,11 +56,65 @@ test('generator refuses to replace an existing font', () => {
   try {
     const file = join(dir, 'ZhijiChineseSerif-VF.otf');
     writeFileSync(file, 'existing');
-    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/fonts/generate-subsets.ts', import.meta.url)), 'tc', 'unused.otf', '--output', dir], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [generator, 'tc', 'unused.otf', '--output', dir], { encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /already exists/);
     assert.equal(readFileSync(file, 'utf8'), 'existing');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// 使用随仓库提供的补充字体作为 HarfBuzz 替身的输入，验证目标路径和字体内容。
+test('generator writes a readable supplemental font to the selected target', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhiji-font-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = generateFont('supplemental', supplementalSource, dir, supplementalHash, (source, unicode) => {
+    assert.equal(source, supplementalSource);
+    assert.equal(unicode, '20bcf,20beb,25464,26b99');
+    return supplementalFixture;
+  });
+  assert.equal(output, join(dir, 'ZhijiHanSupplement.ttf'));
+  assert.deepEqual(readdirSync(dir), ['ZhijiHanSupplement.ttf']);
+  const generated = readFileSync(output);
+  assert.deepEqual(coveredCodepoints(generated), coveredCodepoints(supplementalFixture));
+  assert.ok(tables(generated).get('name')?.includes(Buffer.from('ZhijiHanSupplement', 'utf16le').swap16()));
+});
+
+// 生成子集失败后，输出目录中不留下半成品。
+test('failed subsetting leaves the output directory empty', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhiji-font-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.throws(
+    () => generateFont('supplemental', supplementalSource, dir, supplementalHash, () => {
+      throw Error('subset failed');
+    }),
+    /subset failed/,
+  );
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+// 即使在子集生成期间有其他程序创建目标，也不能覆盖其内容。
+test('generator preserves a supplemental target created during subsetting', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhiji-font-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const destination = join(dir, 'ZhijiHanSupplement.ttf');
+  assert.throws(
+    () => generateFont('supplemental', supplementalSource, dir, supplementalHash, () => {
+      writeFileSync(destination, 'existing');
+      return supplementalFixture;
+    }),
+    { code: 'EEXIST' },
+  );
+  assert.equal(readFileSync(destination, 'utf8'), 'existing');
+});
+
+// 命令行仍只接受具有固定摘要的原始字体。
+test('supplemental CLI rejects source files outside the pinned digest', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhiji-font-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [generator, 'supplemental', supplementalSource, '--output', dir], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unexpected font source/);
+  assert.deepEqual(readdirSync(dir), []);
 });
