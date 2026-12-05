@@ -4,16 +4,18 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** 地点行的固定字段顺序；数组格式属于现有资源协议。 */
 export type Place = [
@@ -53,12 +55,31 @@ export function placesRoot(override?: string): string {
   return resolve(override ?? process.env.ZHIJI_PLACES_ROOT ?? process.cwd());
 }
 
-/** 只允许访问根目录内的相对路径，防止生成脚本写到工作区之外。 */
+/**
+ * 只允许访问根目录内的相对路径，防止生成脚本写到工作区之外。
+ * 根目录本身可以是指向目录的符号链接；根目录以下的路径段及目标不能是符号链接。
+ */
 export function catalogPath(root: string, path: string): string {
   if (isAbsolute(path)) throw Error(`Catalog path must be relative: ${path}`);
-  const target = resolve(root, path);
-  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
-  if (target !== root && !target.startsWith(prefix)) throw Error(`Catalog path escapes root: ${path}`);
+  const absoluteRoot = resolve(root);
+  if (!statSync(absoluteRoot).isDirectory()) throw Error(`Catalog root is not a directory: ${root}`);
+  const target = resolve(absoluteRoot, path);
+  const relativeTarget = relative(absoluteRoot, target);
+  if (relativeTarget === '..' || relativeTarget.startsWith(`..${sep}`) || isAbsolute(relativeTarget)) {
+    throw Error(`Catalog path escapes root: ${path}`);
+  }
+
+  const segments = relativeTarget === '' ? [] : relativeTarget.split(sep);
+  let current = absoluteRoot;
+  for (const [index, segment] of segments.entries()) {
+    current = join(current, segment);
+    const entry = lstatSync(current, { throwIfNoEntry: false });
+    if (entry === undefined) break;
+    if (entry.isSymbolicLink()) throw Error(`Catalog path contains a symbolic link: ${path}`);
+    if (index < segments.length - 1 && !entry.isDirectory()) {
+      throw Error(`Catalog path parent is not a directory: ${path}`);
+    }
+  }
   return target;
 }
 
