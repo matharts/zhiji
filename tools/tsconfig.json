@@ -15,6 +15,6 @@
     "types": ["node"],
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["tools/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["tools/**/target/**"]
+  "include": ["**/*.ts", "../tests/**/*.ts"],
+  "exclude": ["node_modules", "**/target/**"]
 }

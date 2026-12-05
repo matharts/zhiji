@@ -4,7 +4,7 @@
 
 ```sh
 mise install --include-task-tools
-mise exec -- pnpm install --frozen-lockfile
+mise exec -- pnpm --dir tools install --frozen-lockfile
 mise run desktop:run
 ```
 
