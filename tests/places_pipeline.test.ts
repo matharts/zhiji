@@ -6,7 +6,7 @@ import fs, {
 import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import {
   MAJOR_CITIES_PATH, MANIFEST_PATH, WORLD_PATH, ZONES_PATH, type WorldCatalog, json, readJson, sha256, writeCatalog,
@@ -49,7 +49,7 @@ function hashes(directory: string): Record<string, string> {
   const paths = [...files(join(directory, 'assets/data'))].sort();
   paths.push(join(directory, 'assets/manifest.json'));
   return Object.fromEntries(paths.map(path => [
-    relative(directory, path),
+    relative(directory, path).split(sep).join('/'),
     createHash('sha256').update(readFileSync(path)).digest('hex'),
   ]));
 }
