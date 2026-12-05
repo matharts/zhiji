@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
-import { manifest, mirrorPlan, targetInfo, verifySignature } from '../tools/release/updates.ts';
+import { manifest, mirrorPlan, packagedFilename, targetInfo, verifySignature } from '../tools/release/updates.ts';
 
 test('三端及两种桌面架构使用同一目标协议', () => {
   for (const [platform, system, format] of [['darwin', 'macos', 'app'], ['win32', 'windows', 'nsis'], ['linux', 'linux', 'appimage']]) {
@@ -12,6 +13,80 @@ test('三端及两种桌面架构使用同一目标协议', () => {
       assert.deepEqual(targetInfo(platform, arch), { target: `${system}-${targetArch}`, format });
     }
   }
+});
+
+test('选择四个发布目标对应的本次打包文件名', () => {
+  assert.equal(packagedFilename('1.2.3', 'macos-aarch64'), '知几.app');
+  assert.equal(packagedFilename('1.2.3', 'macos-x86_64'), '知几.app');
+  assert.equal(packagedFilename('1.2.3', 'windows-x86_64'), 'zhiji_1.2.3_x64-setup.exe');
+  assert.equal(packagedFilename('1.2.3', 'linux-x86_64'), 'zhiji_1.2.3_x86_64.AppImage');
+  assert.equal(packagedFilename('1.2.3', 'windows-i686'), 'zhiji_1.2.3_x86-setup.exe');
+  assert.equal(packagedFilename('1.2.3', 'windows-aarch64'), 'zhiji_1.2.3_arm64-setup.exe');
+});
+
+test('macOS 打包版本不符时在调用签名器前停止', { skip: process.platform !== 'darwin' }, t => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'zhiji-prepare-test-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  for (const file of ['tools/cli.ts', 'tools/release/updates.ts'] as const) {
+    const destination = join(directory, file);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(new URL(`../${file}`, import.meta.url), destination);
+  }
+  writeFileSync(join(directory, 'Cargo.toml'), '[package]\nname = "zhiji"\nversion = "1.2.3"\n');
+  const keyFile = join(directory, 'packaging/updates/public-key.txt');
+  mkdirSync(dirname(keyFile), { recursive: true });
+  writeFileSync(keyFile, 'fixture');
+
+  // 用临时签名器记录实际交给签名的产物，无需发布私钥。
+  const bin = join(directory, 'bin');
+  const signerTrace = join(directory, 'signer-path');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cargo'), '#!/bin/sh\nprintf "%s" "$4" > "$ZHIJI_SIGNER_TRACE"\nexit 1\n', { mode: 0o755 });
+  const env = {
+    ...process.env,
+    GITHUB_REF_NAME: 'v1.2.3',
+    PATH: [bin, process.env.PATH].join(delimiter),
+    CARGO_PACKAGER_SIGN_PRIVATE_KEY: 'fixture',
+    CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: '',
+    ZHIJI_SIGNER_TRACE: signerTrace,
+  };
+  const script = join(directory, 'tools/release/updates.ts');
+
+  /** 生成可通过 macOS 签名检查且内容仅为合成数据的应用包。 */
+  function bundle(packageDirectory: string, version: string): void {
+    const app = join(directory, packageDirectory, '知几.app');
+    const contents = join(app, 'Contents');
+    mkdirSync(join(contents, 'MacOS'), { recursive: true });
+    writeFileSync(join(contents, 'MacOS/zhiji'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(contents, 'Info.plist'), `<plist version="1.0"><dict>
+      <key>CFBundleExecutable</key><string>zhiji</string>
+      <key>CFBundleIdentifier</key><string>com.matharts.zhiji</string>
+      <key>CFBundleShortVersionString</key><string>${version}</string>
+      <key>CFBundlePackageType</key><string>APPL</string>
+    </dict></plist>`);
+    const signed = spawnSync('/usr/bin/codesign', ['--force', '--sign', '-', app], { encoding: 'utf8' });
+    assert.equal(signed.status, 0, signed.stderr);
+  }
+
+  bundle('target/release', '1.2.2');
+  bundle('target/whitespace version', '1.2.3 ');
+  bundle('target/current packages', '1.2.3');
+  const noInput = spawnSync(process.execPath, [script, 'prepare'], { cwd: directory, env, encoding: 'utf8' });
+  assert.equal(noInput.status, 1);
+  assert.match(noInput.stderr, /prepare <打包目录>/);
+  for (const [path, version] of [['target/release', '1.2.2'], ['target/whitespace version', '1.2.3 ']]) {
+    const stale = spawnSync(process.execPath, [script, 'prepare', path], { cwd: directory, env, encoding: 'utf8' });
+    assert.equal(stale.status, 1);
+    assert.equal(stale.stderr.trim(), `macOS 安装包版本 "${version}" 与发布版本 1.2.3 不一致`);
+  }
+  assert.equal(existsSync(signerTrace), false);
+  assert.equal(existsSync(join(directory, 'target/updates')), false);
+
+  const current = spawnSync(process.execPath, [script, 'prepare', 'target/current packages'], { cwd: directory, env, encoding: 'utf8' });
+  assert.equal(current.status, 1);
+  assert.match(current.stderr, /签名工具执行失败/);
+  const { target } = targetInfo();
+  assert.equal(readFileSync(signerTrace, 'utf8'), join(directory, 'target/updates', `zhiji-1.2.3-${target}.app.tar.gz`));
 });
 
 test('更新元数据将版本、目标、格式和资产限制到本项目', () => {
