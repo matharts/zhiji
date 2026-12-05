@@ -39,16 +39,19 @@ impl AppState {
         tx.instant();
     }
 
+    /// 关闭弹窗，已就绪的更新可稍后从设置重新打开。
     pub(super) fn dismiss_update_dialog(&mut self, tx: &mut Tx) {
         self.updates.dismiss_dialog();
         tx.instant();
     }
 
+    /// 停止检查或下载，结束后收起弹窗。
     fn cancel_update(&mut self, tx: &mut Tx) {
         self.updates.cancel();
         self.dismiss_update_dialog(tx);
     }
 
+    /// 重新检查失败的更新，已下载的更新可以恢复到就绪状态。
     fn retry_update(&mut self, tx: &mut Tx) {
         self.updates.check();
         tx.instant();
@@ -253,6 +256,7 @@ fn update_actions(update: &UpdateStatus) -> El {
     }
 }
 
+/// 统一更新操作的按钮高度、圆角和悬停反馈。
 fn update_button(key: &str, title: &str, width: f32, act: fn(&mut AppState, &mut Tx)) -> El {
     Button::new(key, t(title))
         .size(width, 36.0)
@@ -262,6 +266,7 @@ fn update_button(key: &str, title: &str, width: f32, act: fn(&mut AppState, &mut
         .hover(color(ColorToken::SurfaceHoverSoft))
 }
 
+/// 使用主题强调色标出当前步骤的主操作。
 fn update_primary_button(key: &str, title: &str, act: fn(&mut AppState, &mut Tx)) -> El {
     update_button(key, title, 116.0, act)
         .fill(color(ColorToken::AccentSurface))
