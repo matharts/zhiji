@@ -74,6 +74,121 @@ fn wait_draft_failure(runtime: &mut Runtime<AppState>) {
 }
 
 #[test]
+/// 跨批注层的合法标注按实际 JSON 大小检查，修改后可重试并重新打开。
+fn oversized_draft_can_be_shortened_saved_and_reopened() {
+    use crate::annotation::{Ink, Mark, MarkKind, Weight};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("limit.ziwei");
+    let limit = 16 * 1024 * 1024;
+    let long_text = format!("{}中a", "\\\"".repeat(49_998));
+    let original_text = "原标注";
+    let shorter_text = "缩短后的标注";
+    assert_eq!(long_text.len(), 100_000);
+
+    let mark = |value: &str| Mark {
+        ink: Ink::Indigo,
+        weight: Weight::Medium,
+        stroke_width: 2.5,
+        kind: MarkKind::Text {
+            origin: [205.0, 205.0],
+            value: value.into(),
+            size: 18.0,
+        },
+    };
+    let long_mark = mark(&long_text);
+
+    let mut state = AppState::default();
+    state
+        .workspace
+        .marking
+        .restore(vec![long_mark.clone(); 41], false);
+    state.workspace.comments.restore(
+        serde_json::from_value(serde_json::json!([
+            {"position": [20.0, 40.0], "title": "隐藏批注", "body": "", "visible": false,
+                "marks": vec![long_mark; 42]},
+            {"position": [20.0, 80.0], "title": "当前批注", "body": "", "visible": false,
+                "marks": [mark(original_text)]},
+        ]))
+        .unwrap(),
+    );
+    assert!(state.workspace.select_comment(Some(1)));
+    let mut runtime = runtime_with_app_fonts(state, (900.0, 760.0));
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+
+    runtime.update(AppState::request_save_draft);
+    runtime.resolve_file_dialog(Some(path.clone())).unwrap();
+    wait_draft(&mut runtime);
+    let previous = std::fs::read(&path).unwrap();
+    assert!(previous.len() <= limit);
+    // 编辑只更改文字，转义后的真实 JSON 字符串大小将草稿推过上限。
+    let original_json = serde_json::to_string(original_text).unwrap();
+    let long_json = serde_json::to_string(&long_text).unwrap();
+    assert!(previous.len() + long_text.len() - original_text.len() <= limit);
+    assert!(previous.len() + long_json.len() - original_json.len() > limit);
+
+    let edit_text = |state: &mut AppState, text: &str| {
+        let marking = state.workspace.marking_mut_for_test();
+        assert!(marking.begin_edit_text(0));
+        marking.text_edit().text = text.into();
+        assert!(state.workspace.commit_annotation_text());
+    };
+    runtime.update(|state, tx| {
+        edit_text(state, &long_text);
+        tx.instant();
+    });
+    assert!(runtime.state.document_modified());
+    runtime.update(AppState::request_save_draft);
+    wait_draft_failure(&mut runtime);
+    let (ok, message) = runtime.state.document.feedback().unwrap();
+    assert!(!ok);
+    assert!(
+        message.contains("16 MiB")
+            && message.contains("文字")
+            && message.contains("笔画")
+            && message.contains("隐藏批注"),
+        "{message}"
+    );
+    assert!(runtime.presented("document-feedback").is_some());
+    assert_eq!(std::fs::read(&path).unwrap(), previous);
+    assert!(runtime.state.document_modified());
+    assert!(matches!(
+        &runtime.state.workspace.marking().marks()[0].kind,
+        MarkKind::Text { value, .. } if value == &long_text
+    ));
+
+    runtime.update(|state, tx| {
+        edit_text(state, shorter_text);
+        tx.instant();
+    });
+    runtime.update(AppState::request_save_draft);
+    wait_draft(&mut runtime);
+    let recovered = std::fs::read(&path).unwrap();
+    assert!(recovered.len() <= limit);
+    assert_ne!(recovered, previous);
+    assert!(!runtime.state.document_modified());
+
+    runtime.update(AppState::request_new_draft);
+    runtime.update(AppState::request_open_draft);
+    runtime.resolve_file_dialog(Some(path)).unwrap();
+    wait_draft(&mut runtime);
+    assert_eq!(runtime.state.workspace.marking.marks().len(), 41);
+    assert_eq!(
+        runtime.state.workspace.comments.entries()[0]
+            .marking
+            .marks()
+            .len(),
+        42
+    );
+    let entry = &runtime.state.workspace.comments.entries()[1];
+    assert!(matches!(
+        &entry.marking.marks()[0].kind,
+        MarkKind::Text { value, .. } if value == shorter_text
+    ));
+}
+
+#[test]
 /// 验证 Escape 依次处理菜单、草稿确认和调色器。
 fn escape_resolves_menu_then_draft_confirmation_then_color_editor() {
     let directory = tempfile::tempdir().unwrap();

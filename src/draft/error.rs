@@ -33,6 +33,12 @@ impl DraftError {
     pub(super) fn message(&self, operation: WorkKind) -> String {
         let detail = match self {
             Self::UnsupportedVersion(_) => "不支持此草稿版本",
+            Self::TooLarge if operation == WorkKind::Save => {
+                return format!(
+                    "草稿超过 {} MiB。请删减文字或笔画后重试，隐藏批注也计入。",
+                    super::file::MAX_MIB,
+                );
+            }
             Self::TooLarge => "草稿过大",
             Self::InvalidInput => "草稿中的排盘参数无效",
             Self::BirthPair if operation == WorkKind::Save => "请选择匹配的天干和地支后重试",
