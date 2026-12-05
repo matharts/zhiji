@@ -51,6 +51,13 @@ impl AppState {
         self.dismiss_update_dialog(tx);
     }
 
+    /// 将保留的备份路径原样交给剪贴板。
+    fn copy_update_backup_path(&mut self, tx: &mut Tx) {
+        if let Some(path) = self.updates.status().recovery_path() {
+            tx.copy(path.to_string_lossy());
+        }
+    }
+
     /// 重新检查失败的更新，已下载的更新可以恢复到就绪状态。
     fn retry_update(&mut self, tx: &mut Tx) {
         self.updates.check();
@@ -105,6 +112,18 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
         // 接住浮层内留白处的点击，保持浮层外的工作区可操作。
         .on_background_press_tx(|_: &mut AppState, tx| tx.live_only())
         .child(update_header(state, version, message, update));
+    if let Some(path) = update.recovery_path() {
+        // 路径由系统提供，不能随简繁界面转换文件名。
+        let path = path.to_string_lossy();
+        notice = notice.child(
+            zhiji_ui::regular_label(path.as_ref(), 13.0, ColorToken::InkBody)
+                .key("update-backup-path")
+                .w_full()
+                .truncate_middle()
+                .label(path.as_ref())
+                .help(path.as_ref()),
+        );
+    }
     if let Some(notes) = notes {
         // 居中时上下留出标题栏的空间，小窗口通过缩短滚动区保留页头和按钮。
         let max_notes_height = (height - 2.0 * NOTICE_VERTICAL_INSET - 240.0).clamp(48.0, 272.0);
@@ -245,6 +264,13 @@ fn update_actions(update: &UpdateStatus) -> El {
                 "后台下载",
                 dismiss,
             )),
+        UpdateStatus::Failed(_) if update.recovery_path().is_some() => {
+            actions.child(close()).child(update_primary_button(
+                "update-copy-backup",
+                "复制备份路径",
+                AppState::copy_update_backup_path,
+            ))
+        }
         UpdateStatus::Failed(error) if *error != UpdateError::Unavailable => {
             actions.child(close()).child(update_primary_button(
                 "update-retry",

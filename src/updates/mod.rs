@@ -2,7 +2,10 @@
 
 use cargo_packager_updater::Update;
 use rune::Waker;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::{
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -42,7 +45,7 @@ pub(crate) enum UpdateStatus {
     Failed(UpdateError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UpdateError {
     Unavailable,
     Network,
@@ -50,6 +53,12 @@ pub(crate) enum UpdateError {
     InvalidRelease,
     Download,
     Install,
+    #[cfg(unix)]
+    InstallBeforeReplace,
+    #[cfg(unix)]
+    InstallRolledBack,
+    #[cfg(unix)]
+    InstallRecoveryFailed(PathBuf),
     Save,
     Worker,
     Cancelled,
@@ -80,7 +89,17 @@ impl UpdateStatus {
                     UpdateError::Signature => "更新签名校验失败，已拒绝安装",
                     UpdateError::InvalidRelease => "更新信息不完整，请稍后重试",
                     UpdateError::Download => "下载失败，请重新检查更新",
-                    UpdateError::Install => "更新安装失败，已保留旧版，请检查安装目录权限",
+                    UpdateError::Install => "更新安装失败，请检查安装目录权限后重试",
+                    #[cfg(unix)]
+                    UpdateError::InstallBeforeReplace => {
+                        "更新安装失败，未替换应用。请检查安装目录权限后重试"
+                    }
+                    #[cfg(unix)]
+                    UpdateError::InstallRolledBack => "更新后无法启动，已恢复旧版",
+                    #[cfg(unix)]
+                    UpdateError::InstallRecoveryFailed(_) => {
+                        "更新失败，未能恢复旧版。请退出知几，再用备份恢复应用"
+                    }
                     UpdateError::Save => "设置保存失败，已取消重启",
                     UpdateError::Worker => "更新未完成，请重试",
                     UpdateError::Cancelled => "下载已取消",
@@ -88,6 +107,15 @@ impl UpdateStatus {
                 .into(),
             ),
         }
+    }
+
+    /// 返回需要人工恢复时保留的旧应用位置。
+    pub(crate) fn recovery_path(&self) -> Option<&Path> {
+        #[cfg(unix)]
+        if let Self::Failed(UpdateError::InstallRecoveryFailed(path)) = self {
+            return Some(path);
+        }
+        None
     }
 
     /// 下载、等待安装期间共用检查时取得的版本与说明。
@@ -238,7 +266,7 @@ impl Updates {
 
     /// 手动检查独立于自动开关，并合并正在进行中的任务。
     pub(crate) fn check(&mut self) {
-        if self.status.busy() {
+        if self.status.busy() || self.status.recovery_path().is_some() {
             return;
         }
         if let Some(prepared) = &self.prepared {
@@ -331,9 +359,9 @@ impl Updates {
     /// 顺序处理任务结果和自动调度，安装完成由关闭协调器负责退出。
     pub(crate) fn poll(&mut self) -> bool {
         if self.pending.is_none()
-            && self.automatic
-            && self.prepared.is_none()
-            && self.next_check.is_some_and(|time| Instant::now() >= time)
+            && self
+                .next_automatic_check()
+                .is_some_and(|time| Instant::now() >= time)
         {
             self.check();
             return true;
@@ -398,9 +426,16 @@ impl Updates {
     pub(crate) fn next_wake(&self) -> Option<Duration> {
         if self.pending.is_some() {
             Some(Duration::from_millis(200))
-        } else if self.automatic && self.prepared.is_none() {
-            self.next_check
+        } else {
+            self.next_automatic_check()
                 .map(|time| time.saturating_duration_since(Instant::now()))
+        }
+    }
+
+    /// 人工恢复前保留失败提示，避免后续检查覆盖备份位置。
+    fn next_automatic_check(&self) -> Option<Instant> {
+        if self.automatic && self.prepared.is_none() && self.status.recovery_path().is_none() {
+            self.next_check
         } else {
             None
         }

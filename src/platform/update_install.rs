@@ -81,35 +81,41 @@ pub(crate) fn install(update: Update, bytes: Vec<u8>) -> Result<(), UpdateError>
 }
 
 #[cfg(unix)]
-/// 在同一文件系统保留额外旧版备份，补足底层安装器在失败路径上的回滚。
+/// 先在隔离副本上安装，再用同一文件系统的交换完成替换。
 fn protected_install(update: &Update, bytes: Vec<u8>) -> Result<(), UpdateError> {
-    with_recovery(&update.extract_path, |recovery| {
-        // 安装库只接触本次创建的临时副本，实际应用由下方同文件系统重命名替换。
-        // 这样不会触发安装库对真实路径的提权脚本，也不依赖应用与系统临时目录同盘。
-        let staging = tempfile::tempdir().map_err(|_| UpdateError::Install)?;
-        let candidate = staging.path().join("application");
-        copy_tree(&update.extract_path, &candidate).map_err(|_| UpdateError::Install)?;
-        let mut staged = update.clone();
-        staged.extract_path = candidate.clone();
-        staged.install(bytes).map_err(|_| UpdateError::Install)?;
-        let replacement = recovery.join("replacement");
-        copy_tree(&candidate, &replacement).map_err(|_| UpdateError::Install)?;
-        exchange(&replacement, &update.extract_path).map_err(|_| UpdateError::Install)?;
-        restart_command(&update.extract_path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|_| UpdateError::Install)
-    })
+    with_recovery(
+        &update.extract_path,
+        |replacement| {
+            // 安装库只接触系统临时目录中的副本，实际应用留在原位置直到交换。
+            let staging = tempfile::tempdir()?;
+            let candidate = staging.path().join("application");
+            copy_tree(&update.extract_path, &candidate)?;
+            let mut staged = update.clone();
+            staged.extract_path = candidate.clone();
+            staged.install(bytes).map_err(io::Error::other)?;
+            copy_tree(&candidate, replacement)
+        },
+        |target| restart_command(target).spawn().map(drop),
+        exchange,
+    )
 }
 
 #[cfg(unix)]
-/// 安装和重启任一阶段失败，都恢复安装前的完整内容，回滚失败保留可人工恢复的备份。
+/// 交换成功后保留原应用本身。重启失败时换回原件，恢复失败时保留其路径。
 fn with_recovery(
     target: &Path,
-    operation: impl FnOnce(&Path) -> Result<(), UpdateError>,
+    prepare: impl FnOnce(&Path) -> io::Result<()>,
+    restart: impl FnOnce(&Path) -> io::Result<()>,
+    swap_paths: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), UpdateError> {
     use fs2::FileExt;
+    use std::{
+        os::unix::fs::MetadataExt,
+        panic::{AssertUnwindSafe, catch_unwind},
+    };
+
     let parent = target.parent().ok_or(UpdateError::Install)?;
+    let name = target.file_name().ok_or(UpdateError::Install)?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -121,41 +127,89 @@ fn with_recovery(
     let recovery = tempfile::Builder::new()
         .prefix(".zhiji-update-")
         .tempdir_in(parent)
-        .map_err(|_| UpdateError::Install)?;
-    let backup = recovery.path().join("previous");
-    copy_tree(target, &backup).map_err(|_| UpdateError::Install)?;
-    let result =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(recovery.path())))
-            .unwrap_or(Err(UpdateError::Install));
-    if result.is_err() {
-        let rollback = if target.exists() {
-            exchange(&backup, target)
-        } else {
-            fs::rename(&backup, target)
-        };
-        if rollback.is_err() {
-            let retained = recovery.keep();
-            eprintln!("更新回滚未完成，旧版备份保留在 {}", retained.display());
-        }
+        .map_err(|_| UpdateError::InstallBeforeReplace)?;
+    let replacement = recovery.path().join(name);
+    let prepared = catch_unwind(AssertUnwindSafe(|| prepare(&replacement)));
+    if !matches!(prepared, Ok(Ok(()))) {
+        return Err(UpdateError::InstallBeforeReplace);
     }
-    result
+    // 保持句柄打开，即使外部程序移除新应用，也不会复用它的 inode。
+    let staged = fs::File::open(&replacement).map_err(|_| UpdateError::InstallBeforeReplace)?;
+    let installed = staged
+        .metadata()
+        .map_err(|_| UpdateError::InstallBeforeReplace)?;
+    if swap_paths(&replacement, target).is_err() {
+        return Err(UpdateError::InstallBeforeReplace);
+    }
+
+    // 交换槽此时就是旧应用。换回原件可保留目录属性和文件身份。
+    let restarted = catch_unwind(AssertUnwindSafe(|| restart(target)));
+    if matches!(restarted, Ok(Ok(()))) {
+        return Ok(());
+    }
+    // 安装锁只约束知几更新器。其他程序仍可能在核对身份与交换之间改写路径。
+    let restored = fs::symlink_metadata(target)
+        .and_then(|current| {
+            if current.dev() == installed.dev() && current.ino() == installed.ino() {
+                swap_paths(&replacement, target)
+            } else {
+                Err(io::Error::other("更新目标已被外部程序替换"))
+            }
+        })
+        .or_else(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                // 外部移走了目标时，只在原路径仍为空时恢复。
+                rename_path(&replacement, target, RenameMode::NoReplace)
+            } else {
+                Err(error)
+            }
+        });
+    if restored.is_ok() {
+        return Err(UpdateError::InstallRolledBack);
+    }
+
+    Err(UpdateError::InstallRecoveryFailed(
+        recovery.keep().join(name),
+    ))
 }
 
 #[cfg(unix)]
-/// 同一文件系统原子交换新旧路径，避免安装或回滚期间出现应用路径不存在的间隙。
+enum RenameMode {
+    Exchange,
+    NoReplace,
+}
+
+#[cfg(unix)]
+/// 原子交换同一文件系统中的两个路径，安装和回滚共用。
 fn exchange(replacement: &Path, target: &Path) -> io::Result<()> {
+    rename_path(replacement, target, RenameMode::Exchange)
+}
+
+#[cfg(unix)]
+/// 按指定方式交换路径或无覆盖地恢复已经消失的目标。
+fn rename_path(source: &Path, target: &Path, mode: RenameMode) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    let replacement = CString::new(replacement.as_os_str().as_bytes())?;
+    let source = CString::new(source.as_os_str().as_bytes())?;
     let target = CString::new(target.as_os_str().as_bytes())?;
+    #[cfg(target_os = "macos")]
+    let flags = match mode {
+        RenameMode::Exchange => libc::RENAME_SWAP,
+        RenameMode::NoReplace => libc::RENAME_EXCL,
+    };
+    #[cfg(target_os = "linux")]
+    let flags = match mode {
+        RenameMode::Exchange => libc::RENAME_EXCHANGE,
+        RenameMode::NoReplace => libc::RENAME_NOREPLACE,
+    };
     #[cfg(target_os = "macos")]
     // SAFETY: 调用同步借用两个有效的 C 字符串；调用方持有安装锁。
     let result = unsafe {
         libc::renameatx_np(
             libc::AT_FDCWD,
-            replacement.as_ptr(),
+            source.as_ptr(),
             libc::AT_FDCWD,
             target.as_ptr(),
-            libc::RENAME_SWAP,
+            flags,
         )
     };
     #[cfg(target_os = "linux")]
@@ -163,10 +217,10 @@ fn exchange(replacement: &Path, target: &Path) -> io::Result<()> {
     let result = unsafe {
         libc::renameat2(
             libc::AT_FDCWD,
-            replacement.as_ptr(),
+            source.as_ptr(),
             libc::AT_FDCWD,
             target.as_ptr(),
-            libc::RENAME_EXCHANGE,
+            flags,
         )
     };
     if result == 0 {

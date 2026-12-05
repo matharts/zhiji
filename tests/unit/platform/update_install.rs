@@ -14,71 +14,252 @@ fn only_the_platform_package_format_is_supported() {
 }
 
 #[cfg(unix)]
-#[test]
-/// 模拟安装器写了一半后失败，旧文件、嵌套资源及权限保持完整。
-fn incomplete_installation_rolls_back_the_entire_bundle() {
+/// 安装目录的标记能识别用副本替换原目录的意外行为。
+fn test_bundle(root: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let directory = tempfile::tempdir().unwrap();
-    let app = directory.path().join("test.app");
-    fs::create_dir_all(app.join("Contents")).unwrap();
-    fs::write(app.join("Contents/program"), b"old executable").unwrap();
-    fs::set_permissions(
-        app.join("Contents/program"),
-        fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
-    let result = with_recovery(&app, |_| {
-        fs::remove_dir_all(&app).unwrap();
-        fs::create_dir(&app).unwrap();
-        fs::write(app.join("partial"), b"incomplete new version").unwrap();
-        Err(UpdateError::Install)
-    });
-    assert_eq!(result, Err(UpdateError::Install));
-    assert_eq!(
-        fs::read(app.join("Contents/program")).unwrap(),
-        b"old executable"
-    );
-    assert_eq!(
-        fs::metadata(app.join("Contents/program"))
+    let app = root.join("test.app");
+    fs::create_dir(&app).unwrap();
+    fs::write(app.join("resource"), b"original bundle").unwrap();
+    fs::set_permissions(&app, fs::Permissions::from_mode(0o750)).unwrap();
+    #[cfg(target_os = "macos")]
+    assert!(
+        Command::new("/usr/bin/xattr")
+            .args([
+                "-w",
+                "com.matharts.zhiji.recovery-test",
+                "original attribute"
+            ])
+            .arg(&app)
+            .status()
             .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
-        0o755
+            .success()
     );
-    assert!(!app.join("partial").exists());
+    app
 }
 
 #[cfg(unix)]
+/// 除内容和权限外，确认恢复的目录仍是原来的对象。
+fn assert_original_bundle(app: &Path, inode: u64) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let metadata = fs::metadata(app).unwrap();
+    assert_eq!(fs::read(app.join("resource")).unwrap(), b"original bundle");
+    assert_eq!(metadata.ino(), inode);
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o750);
+    #[cfg(target_os = "macos")]
+    {
+        let attribute = Command::new("/usr/bin/xattr")
+            .args(["-p", "com.matharts.zhiji.recovery-test"])
+            .arg(app)
+            .output()
+            .unwrap();
+        assert!(attribute.status.success());
+        assert_eq!(attribute.stdout, b"original attribute\n");
+    }
+}
+
+#[cfg(unix)]
+/// 暂存副本写入失败时原应用及其元数据保持完整。
 #[test]
-/// AppImage 只有单文件，写入失败也恢复原始字节。
-fn appimage_failure_preserves_the_original_file() {
+fn staging_failure_does_not_replace_the_installed_bundle() {
+    use std::os::unix::fs::MetadataExt;
+    let directory = tempfile::tempdir().unwrap();
+    let app = test_bundle(directory.path());
+    let inode = fs::metadata(&app).unwrap().ino();
+    let mut staging = None;
+    let result = with_recovery(
+        &app,
+        |replacement| {
+            fs::create_dir(replacement)?;
+            staging = Some(replacement.to_owned());
+            Err(io::Error::other("controlled staging failure"))
+        },
+        |_| panic!("staging failure must not restart"),
+        |_, _| panic!("staging failure must not exchange or roll back"),
+    );
+    assert_eq!(result, Err(UpdateError::InstallBeforeReplace));
+    assert_original_bundle(&app, inode);
+    assert!(!staging.unwrap().exists());
+}
+
+#[cfg(unix)]
+/// 首次原子交换失败时只尝试一次，不另外交换旧版本。
+#[test]
+fn initial_exchange_failure_skips_restart_and_rollback() {
+    use std::{cell::Cell, os::unix::fs::MetadataExt};
     let directory = tempfile::tempdir().unwrap();
     let app = directory.path().join("zhiji.AppImage");
     fs::write(&app, b"original image").unwrap();
-    assert_eq!(
-        with_recovery(&app, |_| {
-            fs::write(&app, b"partial").unwrap();
-            Err(UpdateError::Install)
-        }),
-        Err(UpdateError::Install)
+    let inode = fs::metadata(&app).unwrap().ino();
+    let exchanges = Cell::new(0);
+    let result = with_recovery(
+        &app,
+        |replacement| fs::write(replacement, b"new image"),
+        |_| panic!("exchange failure must not restart"),
+        |_, _| {
+            exchanges.set(exchanges.get() + 1);
+            Err(io::ErrorKind::PermissionDenied.into())
+        },
     );
-    assert_eq!(fs::read(app).unwrap(), b"original image");
+    assert_eq!(result, Err(UpdateError::InstallBeforeReplace));
+    assert_eq!(exchanges.get(), 1);
+    assert_eq!(fs::read(&app).unwrap(), b"original image");
+    assert_eq!(fs::metadata(&app).unwrap().ino(), inode);
 }
 
 #[cfg(unix)]
+/// 已交换但未成功启动时，换回原应用并清除失败的新副本。
 #[test]
-/// 完成安装后保留新内容，临时备份不会覆盖它。
+fn failed_restart_restores_the_original_bundle_and_its_metadata() {
+    use std::os::unix::fs::MetadataExt;
+    let directory = tempfile::tempdir().unwrap();
+    let app = test_bundle(directory.path());
+    let inode = fs::metadata(&app).unwrap().ino();
+    let mut staging = None;
+    let mut launched_resource = None;
+    let result = with_recovery(
+        &app,
+        |replacement| {
+            staging = Some(replacement.to_owned());
+            fs::create_dir(replacement)?;
+            fs::write(replacement.join("resource"), b"new bundle")
+        },
+        |target| {
+            launched_resource = Some(fs::read(target.join("resource"))?);
+            Err(io::ErrorKind::PermissionDenied.into())
+        },
+        exchange,
+    );
+    assert_eq!(result, Err(UpdateError::InstallRolledBack));
+    assert_eq!(launched_resource.as_deref(), Some(b"new bundle".as_slice()));
+    assert_original_bundle(&app, inode);
+    assert!(!staging.unwrap().exists());
+}
+
+#[cfg(unix)]
+/// 回滚失败时保留原文件，界面获得可定位的备份而非恢复成功。
+#[test]
+fn failed_rollback_reports_and_retains_the_original_image() {
+    use std::{cell::Cell, os::unix::fs::MetadataExt};
+    let directory = tempfile::tempdir().unwrap();
+    let app = directory.path().join("知几 test.AppImage");
+    fs::write(&app, b"original image").unwrap();
+    let inode = fs::metadata(&app).unwrap().ino();
+    let exchanged = Cell::new(false);
+    let result = with_recovery(
+        &app,
+        |replacement| fs::write(replacement, b"new image"),
+        |_| Err(io::Error::other("controlled restart failure")),
+        |replacement, target| {
+            if exchanged.replace(true) {
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                exchange(replacement, target)
+            }
+        },
+    );
+    let Err(UpdateError::InstallRecoveryFailed(backup)) = result else {
+        panic!("expected retained backup, got {result:?}");
+    };
+    assert_eq!(backup.file_name(), app.file_name());
+    assert_eq!(backup.parent().unwrap().parent(), app.parent());
+    assert_eq!(fs::read(&backup).unwrap(), b"original image");
+    assert_eq!(fs::metadata(&backup).unwrap().ino(), inode);
+    assert_eq!(fs::read(&app).unwrap(), b"new image");
+}
+
+#[cfg(unix)]
+/// 外部安装器已经换上另一份应用时，留下它和本次安装的原始备份。
+#[test]
+fn rollback_keeps_an_external_replacement_in_place() {
+    use std::os::unix::fs::MetadataExt;
+    let directory = tempfile::tempdir().unwrap();
+    let app = directory.path().join("zhiji.AppImage");
+    fs::write(&app, b"original image").unwrap();
+    let original_inode = fs::metadata(&app).unwrap().ino();
+    let moved_update = directory.path().join("moved update");
+    let result = with_recovery(
+        &app,
+        |replacement| fs::write(replacement, b"our update"),
+        |target| {
+            fs::rename(target, &moved_update)?;
+            fs::write(target, b"external update")?;
+            Err(io::Error::other("controlled restart failure"))
+        },
+        exchange,
+    );
+    let Err(UpdateError::InstallRecoveryFailed(backup)) = result else {
+        panic!("expected retained backup, got {result:?}");
+    };
+    assert_eq!(fs::read(&app).unwrap(), b"external update");
+    assert_eq!(fs::read(moved_update).unwrap(), b"our update");
+    assert_eq!(fs::read(&backup).unwrap(), b"original image");
+    assert_eq!(fs::metadata(backup).unwrap().ino(), original_inode);
+}
+
+#[cfg(unix)]
+/// 目标消失时能恢复到空位置。其他写入者抢先创建新文件时保留双方。
+#[test]
+fn rollback_to_a_missing_destination_cannot_overwrite_another_writer() {
+    use std::cell::Cell;
+    for competing_write in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let app = directory.path().join("zhiji.AppImage");
+        fs::write(&app, b"original image").unwrap();
+        let exchanged = Cell::new(false);
+        let result = with_recovery(
+            &app,
+            |replacement| fs::write(replacement, b"update image"),
+            |target| {
+                if !competing_write {
+                    fs::remove_file(target)?;
+                }
+                Err(io::Error::other("controlled restart failure"))
+            },
+            |replacement, target| {
+                if exchanged.replace(true) && competing_write {
+                    fs::remove_file(target).unwrap();
+                    let result = exchange(replacement, target);
+                    assert_eq!(result.as_ref().unwrap_err().kind(), io::ErrorKind::NotFound);
+                    fs::write(target, b"competing image").unwrap();
+                    result
+                } else {
+                    exchange(replacement, target)
+                }
+            },
+        );
+        if competing_write {
+            let Err(UpdateError::InstallRecoveryFailed(backup)) = result else {
+                panic!("expected retained backup, got {result:?}");
+            };
+            assert_eq!(fs::read(backup).unwrap(), b"original image");
+            assert_eq!(fs::read(&app).unwrap(), b"competing image");
+        } else {
+            assert_eq!(result, Err(UpdateError::InstallRolledBack));
+            assert_eq!(fs::read(&app).unwrap(), b"original image");
+        }
+    }
+}
+
+#[cfg(unix)]
+/// 完成交换和启动后保留新内容，移除暂存位置上的旧版本。
+#[test]
 fn successful_installation_preserves_the_new_version() {
     let directory = tempfile::tempdir().unwrap();
     let app = directory.path().join("zhiji.AppImage");
     fs::write(&app, b"old").unwrap();
-    with_recovery(&app, |_| {
-        fs::write(&app, b"new").unwrap();
-        Ok(())
-    })
+    let mut staging = None;
+    with_recovery(
+        &app,
+        |replacement| {
+            staging = Some(replacement.to_owned());
+            fs::write(replacement, b"new")
+        },
+        |_| Ok(()),
+        exchange,
+    )
     .unwrap();
-    assert_eq!(fs::read(app).unwrap(), b"new");
+    assert_eq!(fs::read(&app).unwrap(), b"new");
+    assert!(!staging.unwrap().exists());
 }
 
 #[cfg(target_os = "macos")]
@@ -160,16 +341,32 @@ fn malformed_mac_archive_cannot_modify_the_installed_app() {
 }
 
 #[cfg(unix)]
+/// 暂存和启动异常遵循已完成的交换阶段，原文件始终保留。
 #[test]
-/// 底层安装代码异常也必须在备份销毁之前恢复旧文件。
-fn installer_panic_restores_the_previous_version() {
-    let directory = tempfile::tempdir().unwrap();
-    let app = directory.path().join("知几 ' test.AppImage");
-    fs::write(&app, b"old").unwrap();
-    let result = with_recovery(&app, |_| {
-        fs::remove_file(&app).unwrap();
-        panic!("controlled installer failure");
-    });
-    assert_eq!(result, Err(UpdateError::Install));
-    assert_eq!(fs::read(app).unwrap(), b"old");
+fn panic_recovery_respects_the_exchange_stage() {
+    use std::os::unix::fs::MetadataExt;
+    for panic_during_staging in [true, false] {
+        let directory = tempfile::tempdir().unwrap();
+        let app = directory.path().join("知几 ' test.AppImage");
+        fs::write(&app, b"old").unwrap();
+        let inode = fs::metadata(&app).unwrap().ino();
+        let result = with_recovery(
+            &app,
+            |replacement| {
+                fs::write(replacement, b"new")?;
+                assert!(!panic_during_staging, "controlled installer panic");
+                Ok(())
+            },
+            |_| panic!("controlled restart panic"),
+            exchange,
+        );
+        let failure = if panic_during_staging {
+            UpdateError::InstallBeforeReplace
+        } else {
+            UpdateError::InstallRolledBack
+        };
+        assert_eq!(result, Err(failure));
+        assert_eq!(fs::read(&app).unwrap(), b"old");
+        assert_eq!(fs::metadata(&app).unwrap().ino(), inode);
+    }
 }

@@ -583,6 +583,80 @@ fn missing_installer_keeps_the_application_running() {
 }
 
 #[test]
+/// 未知的安装失败不声称应用已经恢复。
+fn generic_installer_failure_does_not_claim_that_rollback_succeeded() {
+    let error = UpdateStatus::Failed(UpdateError::Install);
+    let message = error.message().unwrap();
+    assert!(message.contains("更新安装失败"));
+    assert!(!message.contains("旧版"));
+    assert!(error.recovery_path().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+/// 人工恢复提示会跨过后续手动检查和定时检查，窗口继续保留。
+fn failed_rollback_keeps_recovery_info_until_application_exit() {
+    let backup = PathBuf::from("/test/.zhiji-update-sandbox/知几.app");
+    let mut updates = Updates {
+        wake: Some(Arc::new(|| {})),
+        status: UpdateStatus::Installing,
+        ..Updates::default()
+    };
+    let retained = backup.clone();
+    updates.spawn(None, |_, _, _| {
+        Err(UpdateError::InstallRecoveryFailed(retained))
+    });
+    settle(&mut updates);
+    assert_eq!(updates.take_install_result(), Some(false));
+    updates.next_check = Some(Instant::now());
+    assert_eq!(updates.next_wake(), None);
+    assert!(!updates.poll());
+    updates.check();
+    assert_eq!(updates.status().recovery_path(), Some(backup.as_path()));
+    assert!(updates.pending.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+/// 繁体界面显示并复制未经用字转换的备份路径，避免误点重试。
+fn update_recovery_dialog_copies_the_original_backup_path() {
+    use crate::{app::AppState, i18n::ChineseVariant};
+    use rune::{Env, Runtime};
+
+    let backup = "/安装目录/.zhiji-update-sandbox/备份 软件.app";
+    let mut state = AppState::default();
+    state
+        .workspace
+        .set_chinese_variant(ChineseVariant::Traditional);
+    state.updates = Updates::with_status(UpdateStatus::Failed(UpdateError::InstallRecoveryFailed(
+        PathBuf::from(backup),
+    )));
+    state.updates.show_dialog();
+    let mut runtime = Runtime::with_text(
+        state,
+        crate::app::view::render,
+        (900.0, 600.0),
+        Env::new(false, 1.0),
+        crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
+    );
+    let clipboard = rune::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+    runtime.frame(0.0);
+
+    assert!(runtime.find("update-retry").is_none());
+    assert!(runtime.find("update-close").is_some());
+    assert!(runtime.elements().iter().any(|element| {
+        element.key.as_deref() == Some("update-backup-path")
+            && element.label.as_deref() == Some(backup)
+    }));
+    let (x, y) = runtime.find("update-copy-backup").unwrap();
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(clipboard.text().unwrap().as_str(), backup);
+}
+
+#[test]
 /// 安装不可被下载取消按钮中断，避免丢弃安装结果。
 fn cancellation_cannot_abandon_an_installation() {
     let mut updates = Updates::with_status(UpdateStatus::Installing);
