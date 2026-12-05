@@ -7,7 +7,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --test tests/*.test.ts",
-    "check": "astro check"
+    "check": "astro check",
+    "test:browser": "node --test tests/*.browser.ts"
   },
   "dependencies": {
     "astro": "7.4.10",
@@ -20,6 +21,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/three": "^0.187.0",
+    "playwright": "1.65.1",
     "tailwindcss": "^4.3.5",
     "typescript": "6.0.3"
   }

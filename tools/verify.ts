@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// 桌面统一检查：node tools/verify.ts [--offline] resources|types|rust|gpu|native|updates
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArguments } from './checks/arguments.ts';
+import { HELP, parseArguments } from './checks/arguments.ts';
 import { verifyGpu } from './checks/gpu.ts';
 import { verifyNative } from './checks/native.ts';
 import { verifyResources } from './checks/resources.ts';
@@ -15,7 +14,12 @@ import { runCli } from './cli.ts';
 
 /** 先核验公共资源，再在隔离配置目录中执行对应检查并清理临时环境。 */
 function main(): void {
-  const { mode, offline, appBundle } = parseArguments(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === '--help') {
+    console.log(HELP);
+    return;
+  }
+  const { mode, offline, appBundle } = parseArguments(args);
   if (mode !== 'types' && mode !== 'website') verifyResources();
   if (mode === 'resources') return;
   if (mode === 'types') {

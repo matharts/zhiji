@@ -1,6 +1,6 @@
 # tyme4rs 1.5.1 历法验证
 
-验证日期：2026-11-10。固定发布版 `1.5.1`，使用[独立验证工程与锁文件](../../tools/calendar-validation/README.md)。评估当时尚未接入 App；当前日期换算、真太阳时与干支反推均已通过独立历法包 `zhiji_calendar` 接入，职责见[架构](../architecture.md#日期计算包)。下文保留该次独立验证的范围和结果。
+验证日期：2026-11-10。固定发布版 `1.5.1`，使用[独立验证工程与锁文件](../../tools/calendar-validation/README.md)。评估当时尚未接入 App；当前日期换算、真太阳时与干支反推均已通过独立历法包 `zhiji_calendar` 接入，职责见[架构](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/docs/architecture.md#日期计算包)。下文保留该次独立验证的范围和结果。
 
 ## 结论
 

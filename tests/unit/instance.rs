@@ -85,6 +85,7 @@ fn rejected_request_does_not_create_a_second_owner() {
 }
 
 #[test]
+/// 转发原始中文路径，并在首实例退出后验证锁可接管。
 fn another_instance_forwards_unicode_paths_and_the_lock_can_be_reused() {
     let directory = tempfile::tempdir().unwrap();
     let (sender, receiver) = mpsc::channel();
@@ -114,6 +115,7 @@ fn another_instance_forwards_unicode_paths_and_the_lock_can_be_reused() {
 }
 
 #[test]
+/// 同一请求中的多个路径保持顺序，由应用层决定是否接受。
 fn external_request_preserves_multiple_paths() {
     let directory = tempfile::tempdir().unwrap();
     let (sender, receiver) = mpsc::channel();
@@ -135,6 +137,7 @@ fn external_request_preserves_multiple_paths() {
 
 #[test]
 #[ignore = "由另一项测试启动的子进程"]
+/// 使用父测试提供的目录与草稿路径，只负责从子进程投递。
 fn forwarding_child_process() {
     let directory = std::env::var_os("ZHIJI_TEST_INSTANCE_DIR").expect("测试目录");
     let path = std::env::var_os("ZHIJI_TEST_INSTANCE_DOCUMENT").expect("测试文件");
@@ -150,6 +153,7 @@ fn forwarding_child_process() {
 }
 
 #[test]
+/// 使用真实子进程验证请求到达已有实例。
 fn separate_process_delivers_its_file_to_the_running_instance() {
     let directory = tempfile::tempdir().unwrap();
     let (sender, receiver) = mpsc::channel();

@@ -1,0 +1,22 @@
+id: rust-named-function-comment
+language: Rust
+severity: error
+message: 请在函数或方法前用中文说明职责、约束或原因。
+rule:
+  all:
+    - any:
+        - kind: function_item
+        - kind: function_signature_item
+    - not:
+        follows:
+          all:
+            - any:
+                - kind: line_comment
+                - kind: block_comment
+            - regex: '\p{Han}'
+          stopBy:
+            not:
+              any:
+                - kind: attribute_item
+                - kind: line_comment
+                - kind: block_comment

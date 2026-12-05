@@ -4,13 +4,13 @@
 .editorconfig[FG4T]: F:定义通用文本编码、换行、缩进及尾空白规则 | R:- | A:- | S:fixtures 下取消末尾换行要求并保留尾空白
 .gitattributes[FP5T]: F:固定 assets 文本资源检出时使用 LF | R:code:tools/checks/resources.ts | A:- | S:资源清单按文件字节校验，Windows 换行转换会破坏摘要
 .gitignore[FV4T]: F:排除构建产物、工具状态、本地评审截图及机器绑定的 Codex 配置 | R:- | A:- | S:-
-AGENTS.md[SG8S]: F:约束代理开发边界、核验要求、GitHub 任务管理和 AOCI 使用与维护 | R:code:CONTRIBUTING.md,code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:修改边界,按任务阅读,完成条件,AOCI 仓库认知 | S:固定回归依据的变化须有行为说明和差异审阅；上下文压缩后完整重载并只认证一次；语义只能由模型依据当前真实证据创作
-CONTRIBUTING.md[SV6T]: F:规定开发环境、验证流程、Conventional Commits 与主题文档的单一归属 | R:code:mise.toml,code:docs/testing.md,code:tools/verify.ts,code:docs/user-guide.md | A:环境,修改流程,Git 提交规范,文档维护 | S:应用编译内嵌帮助，并依赖二级标题和快捷键表格的结构
-Cargo.toml[FV9S]: F:定义桌面包、内部 crate、Rune 与配套 Git 补丁、平台依赖、打包资源及功能门控 | R:code:crates/zhiji_core/Cargo.toml,code:crates/zhiji_calendar/Cargo.toml,code:crates/zhiji_ui/Cargo.toml,code:assets/macos/Info.plist,code:packaging/windows/installer.nsi,code:packaging/linux/zhiji.desktop,code:packaging/licenses/rune-patches/README.md | A:visual-test,perf-probe,package.metadata.packager,patch.crates-io | S:视觉测试目标只在 visual-test 启用时构建；Cargo 不继承 Rune 声明的补丁表，根清单将 Rune 与各补丁锁定在上游同一 Git 提交；Linux 需显式启用 x11 以保留 X11 窗口支持
+AGENTS.md[SG6T]: F:提醒代理维护现有产品行为、平台语义和固定参考样例，并报告实测范围 | R:code:docs/testing.md | A:- | S:-
+CONTRIBUTING.md[SV6T]: F:提供开发初始化、验证入口和约定式提交规则 | R:code:mise.toml,code:docs/testing.md,code:tools/verify.ts | A:Git 提交规范 | S:-
+Cargo.toml[FV9S]: F:定义桌面包、内部 crate、Rune 与配套 Git 补丁、平台依赖、打包资源、功能门控和工作区安全检查 | R:code:crates/zhiji_core/Cargo.toml,code:crates/zhiji_calendar/Cargo.toml,code:crates/zhiji_ui/Cargo.toml,code:assets/macos/Info.plist,code:packaging/windows/installer.nsi,code:packaging/linux/zhiji.desktop,code:packaging/licenses/rune-patches/README.md | A:visual-test,perf-probe,package.metadata.packager,patch.crates-io,workspace.lints | S:视觉测试目标只在 visual-test 启用时构建；Cargo 不继承 Rune 声明的补丁表，根清单将 Rune 与各补丁锁定在上游同一 Git 提交；Linux 需显式启用 x11 以保留 X11 窗口支持
 LICENSE[SG3T]: F:保留 MathArts 项目源码的 MIT 许可和版权声明 | R:code:README.md | A:- | S:-
 README.md[SG6T]: F:介绍知几桌面应用的排盘、飞化、标注、草稿与图片能力及运行入口 | R:code:CONTRIBUTING.md,code:docs/user-guide.md,code:docs/README.md,code:LICENSE | A:mise run desktop:run | S:三平台首发以里程碑为准，开发阶段从源码运行
 build.rs[XV5T]: F:跟踪 Windows 图标资源，按目标操作系统嵌入资源脚本 | R:code:windows.rc,code:Cargo.toml | A:main | S:使用 Cargo 目标系统，交叉编译不按宿主系统判断
-mise.toml[FV5T]: F:固定 Rust、Node、pnpm 与打包工具并提供锁定依赖的构建运行任务 | R:code:CONTRIBUTING.md,code:Cargo.toml | A:desktop:build,desktop:run | S:sccache 仅在桌面开发任务中配置
+mise.toml[FV5T]: F:固定 Rust、Node、pnpm、ast-grep 与打包工具，提供桌面构建和运行任务 | R:code:CONTRIBUTING.md,code:Cargo.toml,code:tools/checks/rules/rust-comments.yml | A:desktop:build,desktop:run | S:sccache 仅在桌面开发任务中配置
 package.json[FV4T]: F:定义项目工具脚本的 Node ESM 类型检查依赖和入口 | R:code:tsconfig.json,code:tools/verify.ts | A:check:types | S:-
 tsconfig.json[FV4T]: F:定义根级工具和测试 TypeScript 的严格 NodeNext 校验 | R:code:package.json,code:tools/checks/types.ts | A:compilerOptions,include,exclude | S:允许显式 TS 扩展名但禁止生成代码
 windows.rc[FV4T]: F:将应用 ICO 声明为 Windows 可执行文件资源 ID 1 | R:code:build.rs,code:src/platform/window_icon.rs | A:1 ICON | S:-
@@ -19,14 +19,14 @@ windows.rc[FV4T]: F:将应用 ICO 声明为 Windows 可执行文件资源 ID 1 |
 renovate.json[FV4T]: F:限制 Renovate 更新频率，并按历法、开发工具、官网和工作流分组升级 | R:code:Cargo.toml,code:tools/calendar-validation/Cargo.toml,code:website/package.json | A:- | S:Rune 与配套 Git 补丁固定在同一提交，由人工同步升级
 
 ===/<repository>/.github/workflows/===
-desktop.yml[OV7S]: F:在三端构建、测试与打包应用，提供更新签名演练，用 Linux 软件 Vulkan 验证视觉与无障碍 | R:code:tools/verify.ts,code:tools/release/updates.ts,code:tests/linux_accessibility.c,code:docs/releasing.md | A:build,visual-regression,verify_update_signing | S:Linux 打包前校验上游 AppRun 并以 0755 预置 cargo-packager 工具缓存；版本标签生成签名资产，主分支手动验签单独调度且结果只进日志；Linux 无障碍用隔离配置并预置首次启动标记
-website.yml[OV7M]: F:验证并部署官网至腾讯云 COS，可手动同步 GitHub 最新正式发布的签名更新资产 | R:code:tools/checks/website.ts,code:tools/release/updates.ts,code:docs/releasing.md | A:verify,deploy,mirror_latest_updates | S:仅主分支头可部署且运行不中途取消；参考盘页先于首页上传；镜像先验四个目标的包及清单并确认版本化包公开可读，再复核最新 tag 并上传各平台清单
+desktop.yml[OV7S]: F:在各桌面目标运行工具守卫、Clippy、测试与打包，并提供视觉和验签作业 | R:code:tools/verify.ts,code:tools/release/updates.ts,code:docs/releasing.md | A:build,visual-regression,verify_update_signing | S:Linux 打包预置经校验且可执行的 AppRun；主分支手动验签只留 CI 日志，正式签名产物由版本标签产出
+website.yml[OV7M]: F:检查并用 Chromium 验证构建后的官网，部署到腾讯云 COS，并支持手动同步正式更新 | R:code:tools/checks/website.ts,code:website/package.json,code:tools/release/updates.ts,code:docs/releasing.md | A:verify,deploy,mirror_latest_updates | S:仅主分支头可部署且运行不中途取消；参考盘先于首页上传。镜像先验证所有目标及版本化包的公开可读性，再复核正式 tag 并更新清单
 
 ===/<repository>/.scratch/architecture-boundaries/issues/===
 01-boundaries.md[SB3T]: F:记录应用视图、工作区、文档状态及更新和诊断能力的职责迁移验收 | R:code:.scratch/architecture-boundaries/spec.md,code:.scratch/architecture-boundaries/result.md | A:- | S:-
 
 ===/<repository>/.scratch/architecture-boundaries/===
-result.md[SB4T]: F:记录模块职责收拢后的结构与验证边界，包括工作区视图宿主接口和独立文档状态 | R:code:.scratch/architecture-boundaries/spec.md,code:docs/architecture.md | A:- | S:-
+result.md[SB4T]: F:记录模块职责收拢后的结构与验证边界，包括工作区视图宿主接口和独立文档状态 | R:code:.scratch/architecture-boundaries/spec.md | A:- | S:-
 spec.md[SB4T]: F:规定根视图、功能模块和文档状态的迁移边界与回归验收范围 | R:code:.scratch/architecture-boundaries/result.md | A:- | S:-
 
 ===/<repository>/.scratch/architecture-guards/issues/===
@@ -64,8 +64,8 @@ spec.md[SL4T]: F:规定界面、命盘和图片输出分别应用各自简繁体
 
 ===/<repository>/.scratch/chinese-comments/===
 audit-scripts.ts[XQ4T]: F:用 ast-grep 审计脚本具名声明是否有紧邻的中文注释 | R:code:.scratch/chinese-comments/spec.md | A:- | S:语法工具报错不得算作空匹配，内联匿名回调不逐个计数
-audit.ts[XQ4T]: F:枚举 Rust 函数与 trait 方法签名并输出缺少中文注释的清单 | R:code:docs/coding.md | A:COMMENT_BODIES | S:跳过夹在注释和声明之间的 Rust 属性行
-spec.md[SQ4T]: F:规定具名函数和方法使用中文解释职责、状态和约束的全仓清理范围 | R:code:docs/coding.md | A:- | S:-
+audit.ts[XQ4T]: F:枚举 Rust 函数与 trait 方法签名并输出缺少中文注释的清单 | R:- | A:COMMENT_BODIES | S:跳过夹在注释和声明之间的 Rust 属性行
+spec.md[SQ4T]: F:规定具名函数和方法使用中文解释职责、状态和约束的全仓清理范围 | R:- | A:- | S:-
 
 ===/<repository>/.scratch/chinese-comments/issues/===
 01-comments.md[SQ3T]: F:记录 Rust crate、应用、测试、脚本和网站的中文注释清理范围 | R:code:.scratch/chinese-comments/spec.md | A:- | S:-
@@ -84,7 +84,7 @@ spec.md[SO4T]: F:规定复制临时反馈和桌面 panic 诊断的行为、隐�
 04-six-followups.md[SR3T]: F:记录设计审查六项后续修复，包括设置读写错误恢复及退出选择 | R:code:.scratch/design-refactor/review.md | A:- | S:-
 
 ===/<repository>/.scratch/design-refactor/===
-review.md[SB4T]: F:复盘桌面应用协调层的两轮重构、问题优先级与实际验收 | R:code:.scratch/design-refactor/spec.md,code:docs/architecture.md | A:- | S:-
+review.md[SB4T]: F:复盘桌面应用协调层的两轮重构、问题优先级与实际验收 | R:code:.scratch/design-refactor/spec.md | A:- | S:-
 spec.md[SW4T]: F:约束设置保存、四柱计算和日期确认状态重构的实现与验收 | R:code:.scratch/design-refactor/review.md | A:- | S:-
 
 ===/<repository>/.scratch/diagnostics/issues/===
@@ -94,13 +94,13 @@ spec.md[SW4T]: F:约束设置保存、四柱计算和日期确认状态重构的
 spec.md[SO4T]: F:规定本地诊断日志的容量、脱敏、目录操作及初期手动更新入口 | R:code:src/diagnostics.rs | A:- | S:诊断写入失败不得改变业务操作结果
 
 ===/<repository>/.scratch/draft-comments/issues/===
-01-draft-comments.md[SU4T]: F:记录盘面批注入口、保存和恢复定位的实现与验证 | R:code:.scratch/draft-comments/spec.md,code:docs/domain.md | A:- | S:-
+01-draft-comments.md[SU4T]: F:记录盘面批注入口、保存和恢复定位的实现与验证 | R:code:.scratch/draft-comments/spec.md | A:- | S:-
 
 ===/<repository>/.scratch/draft-comments/===
-spec.md[SU4T]: F:规定主题批注书签、独立标注组、撤销归属及草稿保存语义 | R:code:docs/domain.md,code:.scratch/draft-comments/issues/01-draft-comments.md | A:- | S:收起索引回通用组，再展开恢复当前条目
+spec.md[SU4T]: F:规定主题批注书签、独立标注组、撤销归属及草稿保存语义 | R:code:.scratch/draft-comments/issues/01-draft-comments.md | A:- | S:收起索引回通用组，再展开恢复当前条目
 
 ===/<repository>/.scratch/draft-interaction/===
-spec.md[SU4T]: F:规定更多操作菜单中的草稿动作、动态保存文案与结果反馈 | R:code:docs/domain.md,code:docs/interface.md | A:- | S:-
+spec.md[SU4T]: F:规定更多操作菜单中的草稿动作、动态保存文案与结果反馈 | R:- | A:- | S:-
 
 ===/<repository>/.scratch/feedback-info/===
 spec.md[SO4T]: F:记录关于页复制环境信息和系统菜单共用预填反馈地址的交付 | R:code:src/diagnostics.rs | A:- | S:架构字段使用应用二进制的执行架构
@@ -111,7 +111,7 @@ spec.md[SO4T]: F:记录关于页复制环境信息和系统菜单共用预填反
 03-windows-linux.md[SI4T]: F:明确 Windows 和 Linux 文件类型注册、单实例转交及专名路径的验收范围 | R:code:.scratch/file-integration/spec.md | A:- | S:Windows Shell 的应用打开动作限制为单选
 
 ===/<repository>/.scratch/file-integration/===
-spec.md[SI4T]: F:定义三桌面平台草稿关联、窗口恢复及外部文件替换当前文档的时序 | R:code:docs/domain.md,code:docs/releasing.md | A:- | S:从文件冷启动跳过开场，重复打开当前路径只唤起窗口
+spec.md[SI4T]: F:定义三桌面平台草稿关联、窗口恢复及外部文件替换当前文档的时序 | R:code:docs/releasing.md | A:- | S:从文件冷启动跳过开场，重复打开当前路径只唤起窗口
 
 ===/<repository>/.scratch/help-updates/issues/===
 01-offline-help.md[SU3T]: F:记录内嵌帮助和快捷键面板的滚动、页签、模态及焦点回归 | R:code:.scratch/help-updates/spec.md,code:docs/user-guide.md | A:- | S:-
@@ -144,7 +144,7 @@ spec.md[SV4T]: F:规定许可证正文保留、资源摘要同步和三维动效
 01-cleanup.md[SV3T]: F:记录七份许可证规范化与网站 WebGPU 分块的验收完成情况 | R:code:.scratch/license-bundle-cleanup/result.md | A:- | S:-
 
 ===/<repository>/.scratch/project-overview/===
-README.md[SG3T]: F:保存早期整合工作树、历史任务和隔离构建证据的时间点快照 | R:code:.scratch/reproducible-build/result.md | A:- | S:不代表当前发布状态
+README.md[SG3T]: F:保存早期项目整合、历史任务和隔离构建证据的快照 | R:code:.scratch/reproducible-build/result.md | A:- | S:链接指向当时的规范；它不是当前发布记录
 
 ===/<repository>/.scratch/release-drill/===
 result.md[SV4T]: F:记录 macOS 本地发布演练从打包、签名到更新资产验签的结果 | R:code:docs/releasing.md,code:tools/release/updates.ts | A:- | S:签名为 ad-hoc，未公证或在安装路径上执行升级
@@ -164,7 +164,7 @@ spec.md[SV4T]: F:规定冻结未提交候选源码并在隔离目录重跑构建
 result.md[SV4T]: F:记录 Rune 开发提交升级、配套补丁和 macOS 本地构建检查 | R:code:Cargo.toml,code:docs/releasing.md | A:- | S:无可用正式版本标签时继续锁定 Git 提交
 
 ===/<repository>/.scratch/standard-files/===
-spec.md[SD4T]: F:定义单工作区草稿身份、未保存提示、保存和另存为、最近文件与退出保护 | R:code:docs/domain.md | A:- | S:-
+spec.md[SD4T]: F:定义单工作区草稿身份、未保存提示、保存和另存为、最近文件与退出保护 | R:- | A:- | S:-
 
 ===/<repository>/.scratch/testing-history/===
 README.md[SQ4T]: F:归档以往桌面交互、设置帮助和参考图变更的核对证据 | R:code:docs/testing.md,code:tests/fixtures/visual/README.md | A:- | S:以时间点环境为准，当前检查由测试文档维护
@@ -176,8 +176,8 @@ spec.md[SV4T]: F:记录开发工具按出生地、字体、发布和历法校验
 spec.md[SD4T]: F:记录地点资源重建、批次单一顺序及原子提交的历史工具重构 | R:code:tools/README.md,code:.scratch/tools-naming/spec.md | A:- | S:完整重放先在临时目录通过清单校验才提交仓库资源
 
 ===/<repository>/.scratch/website-redesign/===
-design-history.md[SU4T]: F:归档启用单屏首页之前的官网设计、动效演进和浏览器验收 | R:code:website/DESIGN.md | A:- | S:-
-spec.md[SU4T]: F:记录官网整体重做与再次调整信息架构时的产品事实和视觉保留范围 | R:code:website/DESIGN.md,code:.scratch/website-redesign/design-history.md | A:- | S:-
+design-history.md[SU4T]: F:归档官网改版、动效选择与浏览器验收 | R:code:.scratch/website-redesign/spec.md,code:website/src/pages/experience.astro | A:- | S:历史设计通过固定提交链接查阅
+spec.md[SU4T]: F:记录官网整体重做与再次调整信息架构时的产品事实和视觉保留范围 | R:code:.scratch/website-redesign/design-history.md | A:- | S:-
 
 ===/<repository>/.scratch/website-redesign/issues/===
 01-site.md[SU3T]: F:记录首次官网重做的导航、首页、页脚与下载视觉范围 | R:code:.scratch/website-redesign/spec.md | A:- | S:-
@@ -202,13 +202,13 @@ spec.md[SU4T]: F:记录官网整体重做与再次调整信息架构时的产品
 19-continuous-workspace.md[SU4T]: F:记录旧首页四步复用同一参考盘、实际落宫标注及功能页内容整合 | R:code:website/src/components/site/FlightDemo.astro,code:website/src/data/flight-example.ts | A:- | S:-
 
 ===/<repository>/.scratch/window-position/===
-spec.md[SU4T]: F:记录保存或重开后窗口回跳的 Rune 定位原因及创建时的一次性恢复方案 | R:code:docs/architecture.md | A:- | S:持续 place 约束会在 open 或 show 时重新应用
+spec.md[SU4T]: F:记录保存或重开后窗口回跳的 Rune 定位原因及创建时的一次性恢复方案 | R:- | A:- | S:持续 place 约束会在 open 或 show 时重新应用
 
 ===/<repository>/.scratch/windows-chart-titlebar/issues/===
 01-display.md[SU3T]: F:记录 Windows 低 DPI 大限宫名与标题栏按钮对比度补偿及其验收 | R:code:.scratch/windows-chart-titlebar/spec.md | A:- | S:-
 
 ===/<repository>/.scratch/windows-chart-titlebar/===
-spec.md[SU4T]: F:规定 Windows 窗口的大限文字基线补偿和实际主题下的系统按钮颜色 | R:code:docs/interface.md | A:- | S:保留 2× 复制位置和 Linux 原生窗框
+spec.md[SU4T]: F:规定 Windows 窗口的大限文字基线补偿和实际主题下的系统按钮颜色 | R:- | A:- | S:保留 2× 复制位置和 Linux 原生窗框
 
 ===/<repository>/assets/data/===
 LICENSE-ODbL.txt[SD4L]: F:附带适用于 OpenStreetMap 来源和相关时区边界衍生数据的 ODbL 文本 | R:code:assets/data/README.md | A:- | S:-
@@ -229,8 +229,8 @@ README.md[SV4T]: F:说明 macOS 应用包的草稿声明、校验摘要和 Launc
 manifest.json[FQ5T]: F:登记地点数据、字体、图标和系统文件声明等嵌入资源的 SHA-256 摘要 | R:code:tools/checks/resources.ts,code:.gitattributes | A:version,sha256 | S:资源检查要求清单与实际文件集合精确对应，修改来因 SVG 后须同步其字节摘要
 
 ===/<repository>/crates/zhiji_calendar/===
-Cargo.toml[FV5T]: F:声明独立历法 crate 的 tyme4rs、time 和 IANA 时区依赖 | R:code:crates/zhiji_calendar/src/backend.rs,code:crates/zhiji_calendar/src/timezone.rs | A:- | S:固定 tyme4rs 精确版本，已知断裂范围与其行为绑定
-README.md[SB7T]: F:说明历法包公农历、IANA 时区、真太阳时及反推接口和支持区间 | R:code:crates/zhiji_calendar/src/lib.rs,code:docs/domain.md | A:日期与数值范围 | S:数值范围不代表历史或天文准确性；改历条件下同一日序可投影为不同标签
+Cargo.toml[FV5T]: F:声明独立历法包的依赖并继承工作区安全检查 | R:code:crates/zhiji_calendar/src/backend.rs,code:crates/zhiji_calendar/src/timezone.rs,code:Cargo.toml | A:- | S:已知历法断裂范围与固定 tyme4rs 版本绑定
+README.md[SB7T]: F:说明历法包公农历、IANA 时区、真太阳时及反推接口和支持区间 | R:code:crates/zhiji_calendar/src/lib.rs | A:日期与数值范围 | S:数值范围不代表历史或天文准确性；改历条件下同一日序可投影为不同标签
 
 ===/<repository>/crates/zhiji_calendar/src/===
 backend.rs[IB8S]: F:将经校验的日期经整数儒略日映射到 tyme4rs，校验公农历双向一致性与农历月长 | R:code:crates/zhiji_calendar/src/date.rs,code:crates/zhiji_calendar/src/error.rs,code:docs/research/tyme4rs-calendar-validation.md | A:Calendar::to_lunar,Calendar::to_solar,Calendar::lunar_month_days | S:拒绝 8–25 和 239–240 年的历史断裂及非 29/30 天月长；保留 2057 年与香港天文台的差异
@@ -243,48 +243,38 @@ timezone.rs[IB7S]: F:使用内嵌 IANA 数据解析当地时刻，也可从 UTC 
 value.rs[DB6T]: F:约束时分秒、经度、显式 UTC 偏移与民用日界等基础值类型 | R:code:crates/zhiji_calendar/src/date.rs,code:crates/zhiji_calendar/src/solar_time.rs | A:TimeOfDay,CivilDateTime,Longitude,UtcOffset,DayBoundary | S:经度零是有效值；时刻不表示闰秒，民用字段还不是物理瞬间
 
 ===/<repository>/crates/zhiji_core/===
-Cargo.toml[FV4T]: F:声明排盘核心 crate，共用工作区 Rust edition，仅为测试引入 serde_json | R:code:crates/zhiji_core/src/lib.rs,code:Cargo.toml | A:- | S:-
+Cargo.toml[FV4T]: F:声明独立排盘核心包并采用工作区 edition 与安全检查 | R:code:crates/zhiji_core/src/lib.rs,code:Cargo.toml | A:- | S:-
 
 ===/<repository>/crates/zhiji_core/src/===
-lib.rs[KB9M]: F:从可缺项的手动输入计算十二宫、星曜、四化、五行局及大限流年 | R:code:src/session/mod.rs,code:tests/fixtures/simulator/README.md,code:docs/domain.md | A:calculate,Input,Chart,Stem,Branch,Transformation | S:手动命宫优先，月或时缺失不推算；大限缺省取命宫，流年序列还需要生年地支和该大限年龄段；向心自化取对宫宫干
+lib.rs[KB9M]: F:从可缺项的手动输入计算十二宫、星曜、四化、五行局及大限流年 | R:code:src/session/mod.rs,code:tests/fixtures/simulator/README.md | A:calculate,Input,Chart,Stem,Branch,Transformation | S:手动命宫优先，月或时缺失不推算；大限缺省取命宫，流年序列还需要生年地支和该大限年龄段；向心自化取对宫宫干
 
 ===/<repository>/crates/zhiji_ui/===
-Cargo.toml[FV4T]: F:声明 Rune 控件 crate，复用工作区 Rune 版本 | R:code:Cargo.toml,code:crates/zhiji_ui/src/lib.rs | A:- | S:-
-README.md[SU6T]: F:说明通用控件的宿主状态、稳定键、回调、焦点和可访问名称约定 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/src/segmented.rs,code:crates/zhiji_ui/src/switch.rs | A:- | S:控件激活后由宿主更新数据；键不能依赖易变化的显示文字
+Cargo.toml[FV4T]: F:声明通用 Rune 控件包并采用工作区依赖版本与安全检查 | R:code:Cargo.toml,code:crates/zhiji_ui/src/lib.rs | A:- | S:-
 
 ===/<repository>/crates/zhiji_ui/src/===
 color_picker.rs[LU6M]: F:提供色相饱和度面板、滑条、透明度与预览及其像素缓存 | R:code:crates/zhiji_ui/src/tokens.rs,code:crates/zhiji_ui/src/lib.rs | A:ColorPickerPixels,ColorPlane,HueSlider,OpacitySlider,color_preview | S:拖动经过边界时仍传出归一化前的越界位置，由宿主决定策略
 dialog.rs[LU6S]: F:绘制确认弹窗及主辅按钮并接收默认动作和焦点归还键 | R:code:crates/zhiji_ui/src/tokens.rs,code:crates/zhiji_ui/src/text.rs | A:ConfirmationDialog,dialog_button | S:异步业务动作由调用方绑定
 icon_button.rs[LU5T]: F:将图标内容、辅助名称与动作组装成受控按钮 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/src/icons.rs | A:IconButton | S:-
 icons.rs[LU5M]: F:用统一设计网格的折线路径绘制各类装饰性图标 | R:code:crates/zhiji_ui/src/tokens.rs,code:crates/zhiji_ui/src/icon_button.rs | A:Icon,icon | S:可访问名称由周围的交互控件提供
-lib.rs[LU7T]: F:聚合 Rune 通用控件、共享视觉与动作绑定入口 | R:code:crates/zhiji_ui/README.md,code:crates/zhiji_ui/src/tokens.rs,code:crates/zhiji_ui/src/text.rs | A:Action,bind,press,hover_feedback | S:控件接收外部状态，排盘和应用动作属于宿主
+lib.rs[LU7T]: F:聚合 Rune 通用控件、共享视觉与动作绑定入口 | R:code:crates/zhiji_ui/src/tokens.rs,code:crates/zhiji_ui/src/text.rs | A:Action,bind,press,hover_feedback | S:控件接收外部状态，排盘和应用动作属于宿主
 menu.rs[LU5T]: F:统一弹出菜单面板样式与带焦点的启用或禁用菜单动作 | R:code:crates/zhiji_ui/src/text.rs,code:crates/zhiji_ui/src/tokens.rs | A:menu_panel,menu_item | S:禁用项不安装激活回调
-picker.rs[LU6L]: F:提供日期及地点选择器的受控选项、图例、等宽网格和搜索列表 | R:code:crates/zhiji_ui/src/segmented.rs,code:crates/zhiji_ui/src/text.rs,code:crates/zhiji_ui/README.md | A:ChoiceOption,LegendOption | S:列表项样式自身已去边框，网格项需显式选择无边框样式
-segmented.rs[LU6M]: F:提供受控分段组、单选项和共享选中背景的布局与动效 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/README.md | A:Segmented,SegmentedOption,selection_indicator,optional_selection_indicator,sized_selection_indicator | S:选中底色宽度可独立于点击区；减少动态效果时指示器立即定位
-switch.rs[LU5S]: F:根据调用方提供的状态渲染开关并绑定激活动作 | R:code:crates/zhiji_ui/src/lib.rs,code:crates/zhiji_ui/README.md | A:Switch | S:标准样式仅开关本体可激活，紧凑样式整行可激活
-text.rs[LU6T]: F:提供界面字体作用域、固定字号、输入框光标和共享文本标签 | R:code:crates/zhiji_ui/src/tokens.rs,code:docs/architecture.md | A:font_scope,font,fixed_font,input,label,regular_label | S:线程局部倍率限于 0.75–2 倍，离开作用域恢复；命盘固定字样不随倍率缩放
-tokens.rs[CU6S]: F:定义浅色和夜间模式下供控件和命盘绘制使用的语义颜色 | R:code:crates/zhiji_ui/src/lib.rs,code:docs/architecture.md,code:src/assets.rs | A:ColorToken,ColorToken::hex,ColorToken::resolve,color,theme_scope,is_night | S:主题是线程局部视图构建作用域，提前返回也恢复旧值。来因印文与朱底分别维护各自的昼夜色值
+picker.rs[LU6L]: F:提供日期及地点选择器的受控选项、图例、等宽网格和搜索列表 | R:code:crates/zhiji_ui/src/segmented.rs,code:crates/zhiji_ui/src/text.rs | A:ChoiceOption,LegendOption | S:列表项样式自身已去边框，网格项需显式选择无边框样式
+segmented.rs[LU6M]: F:提供受控分段组、单选项和共享选中背景的布局与动效 | R:code:crates/zhiji_ui/src/lib.rs | A:Segmented,SegmentedOption,selection_indicator,optional_selection_indicator,sized_selection_indicator | S:选中底色宽度可独立于点击区；减少动态效果时指示器立即定位
+switch.rs[LU5S]: F:根据调用方提供的状态渲染开关并绑定激活动作 | R:code:crates/zhiji_ui/src/lib.rs | A:Switch | S:标准样式仅开关本体可激活，紧凑样式整行可激活
+text.rs[LU6T]: F:提供界面字体作用域、固定字号、输入框光标和共享文本标签 | R:code:crates/zhiji_ui/src/tokens.rs | A:font_scope,font,fixed_font,input,label,regular_label | S:线程局部倍率限于 0.75–2 倍，离开作用域恢复；命盘固定字样不随倍率缩放
+tokens.rs[CU6S]: F:定义浅色和夜间模式下供控件和命盘绘制使用的语义颜色 | R:code:crates/zhiji_ui/src/lib.rs,code:src/assets.rs | A:ColorToken,ColorToken::hex,ColorToken::resolve,color,theme_scope,is_night | S:主题是线程局部视图构建作用域，提前返回也恢复旧值。来因印文与朱底分别维护各自的昼夜色值
 
 ===/<repository>/docs/===
-README.md[SG4T]: F:按用户操作、开发维护与专项参考导航到对应主题文档及第三方许可说明 | R:code:docs/user-guide.md,code:docs/architecture.md,code:docs/testing.md,code:packaging/licenses/rune-patches/README.md | A:- | S:-
-architecture.md[SG9S]: F:规定内部 crate 和应用层依赖、窗口根状态、领域会话、工作区事务与后台任务的分工 | R:code:docs/domain.md,code:src/session/mod.rs,code:src/workspace/mod.rs,code:src/app/state.rs,code:crates/zhiji_calendar/README.md | A:工作区与依赖方向,状态与事务,后台任务与关闭 | S:日期输入确认前独立于 Session；导出与草稿捕获独立快照；所有文件校验在安装内容前完成，恢复后的实际内容建立基线；平台关闭语义不同
-coding.md[SG6T]: F:制定 Rust 类型可见性、输入校验、错误分类、平台协作与中文注释规则 | R:code:docs/architecture.md,code:docs/domain.md,code:docs/testing.md | A:- | S:不完整手动排盘输入属于正常状态；外部数据校验失败保留当前会话
-domain.md[SB9T]: F:规定部分排盘输入、四化联动、日期取数、标注、图像输出和草稿协议 | R:code:src/session/mod.rs,code:crates/zhiji_core/src/lib.rs,code:crates/zhiji_calendar/README.md,code:docs/interface.md | A:手动输入与显示,日期取数规则,标注与图片,草稿格式 | S:日期确认只一次性应用排盘参数，原始出生日期、地点和中间结果不入草稿；历史模拟器样本用于手动排盘回归
-interface.md[SU8T]: F:规定桌面命盘布局、动效、外观、窗口与无障碍行为 | R:code:docs/domain.md,code:docs/testing.md,code:crates/zhiji_ui/README.md | A:布局与交互,视觉与平台验收 | S:向心标记默认在箭尖旁，侧标朝落点所在边中间放置，四角朝盘心的竖向侧，也可切换为线身内。按完整字母组预留位置，复制和导出使用发起时偏好。侧边离心按星曜从左到右对应从上到下。减少动效时立即更新，图片绘制终态。右键命中标注优先打开标注菜单，未定命宫禁用设为大命
-releasing.md[SV7T]: F:规定三端打包与许可验收、版本签名与演练、国内更新镜像及官网部署 | R:code:Cargo.toml,code:tools/release/updates.ts,code:.github/workflows/desktop.yml,code:.github/workflows/website.yml,code:packaging/licenses/rune-patches/README.md | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:从干净提交构建；AppImage 打包先按 Desktop 工作流校验 AppRun 并安装为 0755；临时签名不满足正式 macOS 分发验收；主分支签名演练留 CI 日志；COS 先核验公开包再更新清单，公开升级须逐平台实测
-testing.md[SQ7S]: F:给出资源、Rust、官网、GPU 及原生检查入口与独立固定样例的使用方法 | R:code:tools/verify.ts,code:tests/fixtures/visual/README.md,code:tests/fixtures/simulator/README.md,code:.github/workflows/desktop.yml | A:检查入口,基准与样例 | S:固定参考图和样例只随经审阅的行为变更更新；平台实机范围与自动化结果分开记录
-user-guide.md[SU7T]: F:解释排盘、取数、紫占、文件、标注、图片和快捷键 | R:code:docs/domain.md,code:docs/interface.md,code:CONTRIBUTING.md | A:开始排盘,保存与打开草稿,快捷键 | S:应用编译内嵌本文件并从二级标题和按平台分列的快捷键表生成帮助
-
-===/<repository>/docs/agents/===
-domain.md[SG3T]: F:约定代理在修改前查读单一术语表与相关决策记录 | R:code:docs/domain.md,code:docs/architecture.md,code:docs/interface.md | A:- | S:已确认术语和难逆转决策按需记录，不预建占位
-issue-tracker.md[SW4T]: F:记录 GitHub Issues 的任务、子任务、阻塞、进度及验收操作 | R:code:docs/agents/triage-labels.md | A:- | S:首次写入前核对目标仓库
-triage-labels.md[SW3T]: F:定义五个标准任务分流标签及处理含义 | R:code:docs/agents/issue-tracker.md | A:- | S:-
+README.md[SG4T]: F:导航到用户帮助、开发与发布入口、独立参考和第三方许可证据 | R:code:docs/user-guide.md,code:CONTRIBUTING.md,code:docs/testing.md,code:docs/releasing.md,code:packaging/licenses/rune-patches/README.md | A:开发与维护,专项参考 | S:-
+releasing.md[SV7T]: F:说明维护者如何打包、实机验收、签名演练、同步更新镜像和部署官网 | R:code:.github/workflows/desktop.yml,code:.github/workflows/website.yml,code:tools/release/updates.ts,code:packaging/updates/README.md,code:packaging/licenses/rune-patches/README.md | A:本地打包,发布检查,签名更新,国内更新镜像,官网部署 | S:正式产物从干净提交构建；轮换更新公钥前验证已发布客户端能接受过渡版本；公开升级须在实际安装包与国内镜像上分别验收
+testing.md[SQ7T]: F:提供统一检查入口、固定样例、原生验收与本地计时方式 | R:code:tools/verify.ts,code:tests/fixtures/visual/README.md,code:tests/fixtures/simulator/README.md,code:tests/fixtures/draft/README.md | A:检查入口,基准与样例,原生与平台验证,性能测量 | S:固定基准只随经审阅的行为变化更新；首帧探针止于绘制，平台原生行为由实机检查
+user-guide.md[SU7T]: F:解释排盘、取数、紫占、文件、标注、图片和快捷键 | R:code:CONTRIBUTING.md | A:开始排盘,保存与打开草稿,快捷键 | S:应用编译内嵌本文件并从二级标题和按平台分列的快捷键表生成帮助
 
 ===/<repository>/docs/research/===
-axiomatic-design.md[SB4S]: F:用功能需求和设计参数矩阵分析排盘工作流及草稿往返的耦合，并记录后续结构变化 | R:code:docs/domain.md,code:docs/architecture.md,code:src/session/mod.rs | A:- | S:完整流程与固定偏好下的五步前向流程使用不同约束
+axiomatic-design.md[SB4S]: F:按功能需求与设计参数分析排盘和草稿往返的耦合，比较重构前后矩阵 | R:code:src/session/mod.rs,code:src/app/files.rs,code:src/workspace/mod.rs | A:重构后的设计矩阵 | S:完整往返与固定偏好下的五步前向流程采用不同约束
 date-library-candidates.md[SB4S]: F:归档 tyme4rs、lunar-lite 和 lunar_rust 在日期转换、节气与四柱反查上的候选比较 | R:code:docs/research/tyme4rs-calendar-validation.md,code:crates/zhiji_calendar/README.md | A:- | S:三库有共同算法来源，结果相同不足以作为独立准确性证据
 overseas-place-coverage.md[SD4M]: F:保留 GeoNames 基准上的 Wikidata 与 OSM 海外中文地名覆盖抽样和误配核查 | R:code:assets/data/README.md,code:tools/birthplaces/sources/README.md | A:- | S:五地共 58 项的方便样本不能外推全球覆盖
-tyme4rs-calendar-validation.md[SB5T]: F:记录固定历法后端与两份官方资料的对照、全域往返和已知故障 | R:code:tools/calendar-validation/README.md,code:crates/zhiji_calendar/src/backend.rs | A:- | S:农历未知月份不由被测库回填；工具完成不代表参考值全相符
+tyme4rs-calendar-validation.md[SB5T]: F:记录固定历法后端与香港及台湾官方资料的对照、全域转换和异常 | R:code:tools/calendar-validation/README.md,code:crates/zhiji_calendar/src/backend.rs | A:- | S:参考历表未知月份不由被测库补齐；评估命令完成不代表参考值相符
 
 ===/<repository>/packaging/linux/===
 README.md[SV5T]: F:说明 Linux 安装包文件关联、AppImage 自更新及依赖验收 | R:code:packaging/linux/zhiji.desktop,code:packaging/linux/zhiji.xml,code:Cargo.toml | A:- | S:只更新 APPIMAGE 指定的可写镜像；不得覆盖 DEB 或用户默认关联
@@ -320,15 +310,15 @@ validation.rs[DD6T]: F:验证可恢复标注集合的数量、路径点、文字
 record.rs[PD6M]: F:将撤销记录写入匿名暂存文件并按偏移读回校验 | R:code:src/annotation/history.rs,code:src/annotation/change.rs,code:src/task.rs | A:- | S:定位读写不共享游标；记录尾有长度和 BLAKE3 摘要
 
 ===/<repository>/src/app/===
-files.rs[AD8L]: F:协调新建、外部打开、保存后行动和退出意图的文档状态流 | R:code:src/app/lifecycle.rs,code:src/draft/document.rs,code:src/app/state.rs,code:docs/architecture.md | A:FileFlow,open_external_files,resolve_unsaved,poll_files,install_opened_draft,request_exit | S:后台完成后仍须保护此后产生的新编辑；成功打开采用恢复后实际内容建立基线，重复打开当前路径只唤起
+files.rs[AD8L]: F:协调新建、外部打开、保存后行动和退出意图的文档状态流 | R:code:src/app/lifecycle.rs,code:src/draft/document.rs,code:src/app/state.rs | A:FileFlow,open_external_files,resolve_unsaved,poll_files,install_opened_draft,request_exit | S:后台完成后仍须保护此后产生的新编辑；成功打开采用恢复后实际内容建立基线，重复打开当前路径只唤起
 help.rs[EU5S]: F:从编译内嵌使用指南生成正文和平台快捷键原生模态页 | R:code:docs/user-guide.md,code:src/app/keyboard.rs | A:HelpPage,show_help,dismiss_help | S:读二级标题与快捷键表格，不查运行时文件和网络
 keyboard.rs[AU6T]: F:按优先级分派窗口快捷键、开场、文件和工作区动作 | R:code:src/app/help.rs,code:src/app/files.rs,code:src/app/menu.rs | A:on_key | S:模态和文件流先消费对应按键
-lifecycle.rs[AW8M]: F:在草稿决策后协调普通关闭、退出、更新重启与待完成任务 | R:code:src/app/files.rs,code:src/app/preferences.rs,code:src/app/state.rs,code:docs/architecture.md | A:ExitIntent,Closing,on_close,on_reopen,poll_closing,finish_exit | S:普通退出可明确放弃设置保存，更新安装不可放弃；仍须复核草稿批准快照；macOS 关闭保留会话
+lifecycle.rs[AW8M]: F:在草稿决策后协调普通关闭、退出、更新重启与待完成任务 | R:code:src/app/files.rs,code:src/app/preferences.rs,code:src/app/state.rs | A:ExitIntent,Closing,on_close,on_reopen,poll_closing,finish_exit | S:普通退出可明确放弃设置保存，更新安装不可放弃；仍须复核草稿批准快照；macOS 关闭保留会话
 links.rs[IO4T]: F:生成反馈和复制共用的应用版本与运行环境，并打开待用户提交的新问题页 | R:code:src/app/text_copy.rs,code:src/app/menu.rs | A:app_info,open_feedback | S:信息不读取用户会话，页面仅预填不自动提交
 menu.rs[AU6M]: F:注册 macOS 原生菜单并同步文件、工作区、设置和帮助动作 | R:code:src/app/keyboard.rs,code:src/app/files.rs,code:src/app/help.rs | A:install,MenuState,sync_menu | S:除退出外快捷键先经应用路由；其他平台保持原应用配置
 mod.rs[AG6T]: F:声明桌面应用根状态、视图、生命周期及文件和独立能力的绑定模块 | R:code:src/app/state.rs,code:src/app/view/mod.rs,code:src/app/lifecycle.rs | A:AppState,setup | S:业务模块通过宿主接口由应用层组合
 preferences.rs[AR6S]: F:呈现设置读取故障或关闭失败，并绑定重试和恢复选择 | R:code:src/app/lifecycle.rs,code:src/preferences/settings.rs,code:src/app/state.rs | A:Recovery,dialog,retry_preferences,dismiss_preferences_prompt | S:关闭提示不隐式覆盖设置；恢复与普通重新读取分开
-state.rs[AG9L]: F:组合窗口根状态并协调工作区、文档、后台任务、设置和更新 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs,code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/view/mod.rs,code:docs/architecture.md | A:AppState,setup,AppState::with_handle,request_export,request_copy_image,persist_preferences | S:加载、恢复默认和设置动作走同一应用入口。文档身份与保存基线独立于图片任务，导出复制先冻结快照；配置故障时保护原文件并暂停自动更新
+state.rs[AG9L]: F:组合窗口根状态并协调工作区、文档、后台任务、设置和更新 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs,code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/view/mod.rs | A:AppState,setup,AppState::with_handle,request_export,request_copy_image,persist_preferences | S:加载、恢复默认和设置动作走同一应用入口。文档身份与保存基线独立于图片任务，导出复制先冻结快照；配置故障时保护原文件并暂停自动更新
 text_copy.rs[AU4T]: F:在关于页最近一次文本复制入口旁显示短暂结果反馈 | R:code:src/app/links.rs,code:src/app/state.rs | A:TextCopyTarget,TextCopyFeedback | S:剪贴板接口不回传系统写入结果
 updates.rs[AV6T]: F:把更新检查、重启选择和安装交互遮罩接入应用 | R:code:src/app/files.rs,code:src/app/lifecycle.rs,code:src/app/state.rs | A:check_updates,advance_update,overlay | S:后台检查不弹对话框，安装期间覆盖交互
 
@@ -349,9 +339,9 @@ titlebar.rs[EU5M]: F:按原生安全区布置应用身份、日期取数、紫�
 ===/<repository>/src/===
 assets.rs[CP5T]: F:加载内嵌应用图标与供窗口和离屏绘制共用的昼夜来因印章 | R:code:assets/manifest.json,code:src/chart/mod.rs,code:crates/zhiji_ui/src/tokens.rs | A:SEAL_SIZE,seal,night_seal,app_icon | S:来因印解码高度和布局尺寸由同一常量提供，须与 SVG 画布一致。夜间按令牌的日间字色、底色替换同一 SVG 的对应颜色，修改 SVG 色值须同步令牌
 color.rs[CB6S]: F:统一四化色板、RGB 与 HSV 转换及颜色输入值 | R:code:src/annotation/custom_color.rs,code:src/chart/mod.rs | A:Rgb,HsvHue,Palette,DEFAULT_COLORS | S:HSV 面板复用预计算色相中间量
-diagnostics.rs[IO7M]: F:记录有界脱敏本地日志并在后台打开诊断目录 | R:code:src/app/state.rs,code:src/app/links.rs,code:docs/architecture.md | A:enable,DiagnosticStatus | S:正常桌面才自动启用，单日志限 512 KiB；panic 只记录固定标记并保留原 hook，不读取载荷
-fonts.rs[CL6S]: F:加载窗口与离屏共用的思源宋体字体资产并协调区域字形语言 | R:code:src/i18n.rs,code:src/export/render.rs,code:docs/architecture.md | A:FONTS,DEFAULT_LANGUAGE,FontAssets | S:资产顺序参与字体回退，帧级语言作用域必须保护窗口和离屏并发
-i18n.rs[CL7L]: F:管理两套简繁文案及作用域，使用 OpenCC 转换界面和命盘文字 | R:code:src/fonts.rs,code:src/preferences/settings.rs,code:docs/architecture.md | A:ChineseVariant,t,data_t,LocalizedEl,label,regular_label | S:用户内容与路径保持原样，干支字和地名专名受保护；动态查询不进入静态文案缓存
+diagnostics.rs[IO7M]: F:保存有界脱敏日志，并在后台尝试打开诊断目录 | R:code:src/app/state.rs,code:src/app/links.rs | A:enable,DiagnosticStatus | S:正常桌面才自动启用；单日志限 512 KiB，panic 只记录固定标记并调用原 hook，捕获后继续运行的 panic 同样可记录
+fonts.rs[CL6S]: F:加载窗口与离屏共用的思源宋体字体资产并协调区域字形语言 | R:code:src/i18n.rs,code:src/export/render.rs | A:FONTS,DEFAULT_LANGUAGE,FontAssets | S:资产顺序参与字体回退，帧级语言作用域必须保护窗口和离屏并发
+i18n.rs[CL7L]: F:独立转换界面和命盘的简繁文案，并为 Rune 控件绑定本地化可访问文本 | R:code:src/fonts.rs,code:src/preferences/settings.rs,code:src/export/render.rs | A:ChineseVariant,t,data_t,LocalizedEl,label,regular_label | S:用户文字与文件路径保持原样，干支字和地名专名受保护；动态查询不进入静态文案缓存
 main.rs[EG9M]: F:启动 Rune 桌面应用，配置窗口、原生菜单、应用实例及外部打开路径 | R:code:src/app/state.rs,code:src/app/view/mod.rs,code:src/platform/instance.rs,code:src/platform/documents.rs,code:src/platform/macos.rs | A:main,window_spec | S:窗口布局由创建参数与一次性调整恢复；不会以持久定位约束覆盖后续用户调整
 perf_probe.rs[XP4T]: F:按环境变量启用原生首帧及输入计时并写出报告 | R:code:src/main.rs,code:docs/testing.md | A:attach | S:首帧计时不含系统合成延迟
 task.rs[RW6T]: F:管理可取消后台工作和完成回收，区别线程异常与业务结果 | R:code:src/preferences/persistence.rs,code:src/workspace/input/reverse.rs | A:Task,Cancellation,TaskPanicked | S:UI 轮询仅在线程完成后回收，不同步等待
@@ -360,18 +350,18 @@ transformation.rs[CB5T]: F:统一四化标签及禄权科忌的稳定数组索�
 ===/<repository>/src/chart/===
 coordinates.rs[CU6T]: F:定义命盘、标注和图片共用的 660 点未缩放坐标边长 | R:code:src/chart/geometry.rs,code:src/annotation/geometry.rs | A:SIZE | S:二维基准坐标与窗口缩放分离
 geometry.rs[KU7M]: F:定义盘面尺寸适配、宫位与向心离心箭头几何 | R:code:src/chart/coordinates.rs,code:src/chart/mod.rs,code:src/chart/inward.rs,code:src/workspace/view/chart_workspace.rs | A:Layout,palace_rect,inward,arrowhead | S:向心中轴直接用基准盘面坐标，实际箭尖按内框和线宽计算。缩放不能改变标注与命中共享的基准坐标
-grid.rs[CU5S]: F:枚举十二宫主边界和宫内细分线，并提供大限宫职横栏的中心 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main,internal,DECADE_LABEL_CENTER | S:共边只绘一次，避免交点叠色。大限宫职横栏中心与宫内分隔线从同一组边界坐标计算
+grid.rs[CU5S]: F:枚举十二宫格线和宫内分隔线，并给出大限宫职横栏中心 | R:code:src/chart/geometry.rs,code:src/chart/palace.rs | A:Rule,Sections,main,internal,DECADE_LABEL_CENTER | S:共边只绘一次以避免叠色。横栏中心与宫内分隔线从同一组边界坐标计算
 inward.rs[KU7M]: F:根据向心箭尖安放横排自化字母，计算嵌入缺口并分段箭身 | R:code:src/chart/geometry.rs,code:src/chart/mod.rs,code:src/chart/palace.rs,code:src/session/display.rs | A:marks,Mark::draw,shaft_segments | S:按星曜从左向右生成组合，先给含筛掉项的完整组合占位，再绘制可见内容。侧标朝落点所在边中间，四角朝盘心的竖向侧，等距换边后才后退。双向共线只画一根箭身，两端按各自可见字宽留缺口
 mod.rs[EU8L]: F:将命盘数据、显示开关和向心标记样式组合为 Rune 画板与动效 | R:code:src/chart/palace.rs,code:src/chart/grid.rs,code:src/chart/motion.rs,code:src/chart/geometry.rs,code:src/chart/inward.rs,code:src/session/mod.rs,code:src/export/render.rs,code:src/assets.rs | A:render,render_with_motion,InwardLabelPosition,Layout,palace_rect,SIZE | S:屏幕与离屏共享几何，离屏绘制终态。来因印的布局尺寸与 SVG 解码共用资产尺寸。嵌入向心字母通过分段箭身留缺口，避免盖住其他路径
-motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs,code:docs/interface.md | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
-palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。来因印绘制原点抵消 SVG 左上留白，使朱底贴宫格内沿。大限宫职按本地化文字的墨迹中心确定字框原点，窗口动画和离屏终态直接复用这个原点
+motion.rs[CU6S]: F:令盘面宫名、星曜、年龄和飞化箭头按稳定身份过渡 | R:code:src/chart/mod.rs,code:src/chart/palace.rs | A:LabelMotion,arrow_transition,palace | S:宫名文字整体移动，输出快照不启用动画
+palace.rs[CU6M]: F:布置单宫背景、细格线、来因印、宫干支、宫职、年龄、星曜与四化 | R:code:src/chart/mod.rs,code:src/chart/geometry.rs,code:src/chart/grid.rs,code:src/chart/inward.rs,code:src/session/display.rs | A:Painter,frame,grid,contents | S:星曜从右往左放，侧边离心箭头从上往下对应星曜从左往右。隐藏的离心标记仍占位，隐藏生年标记仍保留对应避让。印章的原点补偿 SVG 左上留白以贴齐宫格。大限宫职先本地化再测字形墨迹，使用墨迹中心对齐横栏中心，测不到墨迹时回退到排版尺寸。其字框原点由窗口动画与离屏终态共用
 
 ===/<repository>/src/draft/===
 confirm.rs[EU5T]: F:按草稿冲突类型呈现覆盖、替换后果及可用操作 | R:code:src/app/files.rs,code:src/draft/document.rs | A:render | S:外部修改冲突提供另存为动作
-document.rs[PD8S]: F:序列化 v4 草稿并在保存和恢复时校验快照、标注与工作区内容 | R:code:src/workspace/mod.rs,code:src/workspace/comments.rs,code:src/annotation/validation.rs,code:docs/domain.md | A:Draft,VERSION,from_snapshot,validate_for_save,decode_content | S:草稿持有全部标注可见状态和批注；只保存日期取数生效后的参数，恢复前统一校验
+document.rs[PD8S]: F:序列化 v4 草稿并在保存和恢复时校验快照、标注与工作区内容 | R:code:src/workspace/mod.rs,code:src/workspace/comments.rs,code:src/annotation/validation.rs | A:Draft,VERSION,from_snapshot,validate_for_save,decode_content | S:草稿持有全部标注可见状态和批注；只保存日期取数生效后的参数，恢复前统一校验
 error.rs[DD5S]: F:区分草稿错误并生成对应操作提示和脱敏诊断 | R:code:src/draft/file.rs,code:src/annotation/validation.rs | A:DraftError,message,diagnostic | S:同一种标注错误在读取与保存侧使用不同提示
 file.rs[PD7S]: F:完成后台草稿读取、校验、暂存和按确认结果原子提交 | R:code:src/draft/document.rs,code:src/draft/mod.rs | A:open_file,save_file,save_checked,persist_confirmed,WorkOutcome | S:读写编码均限制 16 MiB；临时文件放目标同一文件系统，冲突结果保有临时文件
-mod.rs[AD8L]: F:追踪草稿路径、磁盘指纹、保存基线、后台任务与显式替换确认 | R:code:src/draft/file.rs,code:src/draft/document.rs,code:src/app/files.rs,code:docs/architecture.md | A:DraftState,Confirmation,OpenedDraft,SaveOutcome | S:只在成功保存或打开后推进身份和基线；等待覆盖确认仍是未完成状态
+mod.rs[AD8L]: F:追踪草稿路径、磁盘指纹、保存基线、后台任务与显式替换确认 | R:code:src/draft/file.rs,code:src/draft/document.rs,code:src/app/files.rs | A:DraftState,Confirmation,OpenedDraft,SaveOutcome | S:只在成功保存或打开后推进身份和基线；等待覆盖确认仍是未完成状态
 
 ===/<repository>/src/export/===
 confirm.rs[EU5T]: F:显示导出路径与覆盖后果，将选择绑定到待确认的导出请求 | R:code:src/export/mod.rs,code:src/export/file.rs | A:render | S:请求 ID 防止旧弹窗授权新任务
@@ -383,18 +373,18 @@ mod.rs[AW8L]: F:管理图片导出请求、系统文件选择、后台完成和�
 render.rs[IU7S]: F:从冻结的工作区快照组合 Rune 离屏视图、渲染像素并写入图片 | R:code:src/chart/mod.rs,code:src/annotation/render.rs,code:src/workspace/snapshot.rs,code:src/fonts.rs | A:Raster,rasterize,save | S:主题、两套用字、向心标记位置和数据皆取自冻结快照；只在排版阶段持有语言作用域并绘制终态
 
 ===/<repository>/src/platform/===
-documents.rs[IU7S]: F:在 macOS 事件循环前接收 Finder 草稿请求并恢复原生窗口 | R:code:src/main.rs,code:src/app/files.rs,code:assets/macos/Info.plist | A:window_created,reveal | S:冷启动请求必须在事件循环前登记；回调只保留弱窗口引用
-instance.rs[IR7M]: F:在桌面应用实例间转发文档请求并确认 UI 实际领取 | R:code:src/main.rs,code:src/app/files.rs | A:Delivery | S:超时撤销未领取的请求，防止旧闭包迟到执行；输入限制 128 KiB
+documents.rs[IU7S]: F:在 macOS 启动阶段接收 Finder 草稿请求并将原生窗口前置 | R:code:src/main.rs,code:src/app/files.rs,code:assets/macos/Info.plist | A:install,window_created,reveal | S:处理器在事件循环前注册并在 AppKit 初始化完成时重新注册；回调只保存弱窗口引用，AppKit 指针不跨调用保留
+instance.rs[IR7M]: F:用进程锁与回环通道转发文档请求，确认已有实例真正领取 | R:code:src/main.rs,code:src/app/files.rs | A:Instance::open,Delivery | S:超时撤销未领取的请求；地址必须在归还锁以前删除，避免清理接管实例留下的新地址。输入限制 128 KiB
 macos.rs[IU7S]: F:补全 AppKit 标准菜单和文字响应者路由，截获原生退出以保留异步草稿确认 | R:code:src/app/menu.rs,code:src/app/lifecycle.rs,code:src/main.rs | A:complete_menus,install_quit_handler | S:只替换指定应用代理终止方法，菜单操作在主线程执行
-mod.rs[IG5T]: F:按平台条件接入 macOS 文档、实例转发、更新安装及 Windows 图标 | R:code:src/main.rs,code:src/platform/instance.rs | A:startup_failed | S:协调失败显示系统错误并退出，避免出现未持锁的工作区
-update_install.rs[IV7M]: F:按当前平台定位已安装应用并适配经验证更新包的替换与重启 | R:code:src/updates/mod.rs,code:src/updates/transport.rs,code:packaging/updates/README.md | A:supports,destination | S:目标路径仅从当前进程确定；Unix 从临时副本安装，失败可恢复；仅接受本平台格式
+mod.rs[IG5T]: F:按平台组织原生集成，并在实例协调失败时显示系统错误 | R:code:src/main.rs,code:src/platform/instance.rs | A:startup_failed | S:启动协调失败退出，避免创建未持锁的工作区
+update_install.rs[IV7M]: F:为当前运行平台定位安装目标，接管验签后的应用交换、更新与重启 | R:code:src/updates/mod.rs,code:src/updates/transport.rs,code:packaging/updates/README.md | A:supports,destination,install,finish_restart | S:目标路径仅从当前进程确定；Unix 同一文件系统原子交换新旧应用，失败可恢复；仅接受本平台包格式
 window_icon.rs[IU4T]: F:把可执行文件嵌入的大小图标应用于 Windows 原生窗口 | R:code:src/main.rs,code:windows.rc | A:apply | S:加载失败保留系统默认图标
 
 ===/<repository>/src/preferences/===
 appearance.rs[PD4T]: F:读取迁移使用的旧版单值外观文件 | R:code:src/preferences/settings.rs | A:path,read | S:仅精确旧夜间标记解释为夜间
 mod.rs[CU6T]: F:定义设置分类及常规、关于和颜色编辑视图的三类宿主契约 | R:code:src/preferences/view.rs,code:src/app/state.rs | A:Category,AboutHost,PreferencesHost,ColorEditorHost | S:功能视图通过契约束缚读写范围
 persistence.rs[PD7S]: F:后台串行保存设置并合并为最新候写快照，支持明确恢复 | R:code:src/preferences/settings.rs,code:src/app/state.rs,code:src/task.rs | A:PreferenceWriter,request,recover,poll,is_busy | S:最多一个运行任务和一个最新快照；失败仅显式重试，不逐帧重发
-settings.rs[PD8M]: F:定义扁平 JSON 偏好、默认值、有界读取及配置恢复 | R:code:src/preferences/persistence.rs,code:src/preferences/appearance.rs,code:src/app/state.rs,code:src/chart/mod.rs,code:docs/architecture.md | A:ReadError,Preferences,PreferenceValues,WorkspacePreferences,PreferenceChange | S:读取上限 64 KiB；只有缺失才迁移旧外观，其他错误保留原文件。旧统一用字迁移到独立命盘用字，缺失向心标记位置时默认箭尖旁
+settings.rs[PD8M]: F:定义扁平 JSON 偏好、默认值、有界读取及配置恢复 | R:code:src/preferences/persistence.rs,code:src/preferences/appearance.rs,code:src/app/state.rs,code:src/chart/mod.rs | A:ReadError,Preferences,PreferenceValues,WorkspacePreferences,PreferenceChange | S:读取上限 64 KiB；只有缺失才迁移旧外观，其他错误保留原文件。旧统一用字迁移到独立命盘用字，缺失向心标记位置时默认箭尖旁
 view.rs[EU6L]: F:在工作区侧栏呈现四类设置，通过宿主操作更新偏好 | R:code:src/preferences/mod.rs,code:src/preferences/settings.rs,code:src/preferences/color_editor/view.rs,code:src/chart/mod.rs | A:render,close_button | S:向心标记位置归外观页并用分段控件绑定。减少动效控制切换动画，退出设置由宿主结束临时编辑
 
 ===/<repository>/src/preferences/color_editor/===
@@ -404,7 +394,7 @@ view.rs[EU5L]: F:绘制四化色样入口、颜色弹层与字段，向宿主绑
 
 ===/<repository>/src/session/===
 display.rs[DB7S]: F:定义盘面可见性、自化方向、四化开关与当前飞宫数据 | R:code:src/session/mod.rs,code:src/chart/mod.rs,code:src/transformation.rs | A:Display,Flying,Visibility,SelfDirection,Transformations | S:位星开关属于域输入，飞宫记录包含宫位和对应四星
-mod.rs[AB9M]: F:持有会话输入和命盘，协调确认回填、手动联动、显示、配色与飞宫 | R:code:crates/zhiji_core/src/lib.rs,code:src/session/display.rs,code:src/session/snapshot.rs,code:docs/domain.md | A:Session,Action,DateChartInput,apply,apply_date_input,toggle_flying | S:回填六项并清除手动命宫；纯显示不重复计算；草稿恢复保留已存飞宫，交互中的输入变化再维护联动
+mod.rs[AB9M]: F:持有会话输入和命盘，协调确认回填、手动联动、显示、配色与飞宫 | R:code:crates/zhiji_core/src/lib.rs,code:src/session/display.rs,code:src/session/snapshot.rs | A:Session,Action,DateChartInput,apply,apply_date_input,toggle_flying | S:回填六项并清除手动命宫；纯显示不重复计算；草稿恢复保留已存飞宫，交互中的输入变化再维护联动
 snapshot.rs[CD6T]: F:定义借用式绘制输入和独立持有命盘数据的后台快照 | R:code:src/session/mod.rs,code:src/workspace/mod.rs,code:src/export/render.rs | A:ChartView,ChartSnapshot | S:快照不随之后编辑变化
 
 ===/<repository>/src/updates/===
@@ -415,13 +405,13 @@ transport.rs[IV8M]: F:用有界 HTTPS 从国内镜像或 GitHub 查找、下载�
 actions.rs[AU7M]: F:协调工作区菜单、紫占、排盘选择、标注动作及布局交互 | R:code:src/workspace/mod.rs,code:src/session/mod.rs,code:src/annotation/toolbar.rs,code:src/workspace/input/divination.rs | A:WorkspaceMenu,cast_divination | S:排盘变更先收尾临时标注与颜色编辑；紫占沿用当前性别
 comments.rs[AD7M]: F:定义持久批注和主题、查看、暂存编辑及标注层切换 | R:code:src/annotation/mod.rs,code:src/draft/document.rs,code:src/workspace/mod.rs | A:Comment | S:位置使用未缩放命盘坐标；限制 256 个批注及标题、正文长度，切换前提交文字
 keyboard.rs[AU5S]: F:处理工作区内部的分层取消、标注快捷键与撤销和重做 | R:code:src/app/keyboard.rs,code:src/annotation/edit.rs,code:src/workspace/mod.rs | A:Workspace::on_key | S:-
-mod.rs[AG9L]: F:协调工作区会话、标注、批注、日期输入、偏好及草稿和图片快照 | R:code:src/session/mod.rs,code:src/workspace/snapshot.rs,code:src/workspace/actions.rs,code:src/workspace/comments.rs,code:docs/architecture.md | A:Workspace,WorkspacePresentation,capture_draft,capture_export_image,capture_copy_image,restore | S:恢复只接受校验通过的数据并一次安装；草稿含各组标注，图片仅含当前可见标注并冻结向心标记外观；图片和草稿入口结束暂存编辑的范围不同
+mod.rs[AG9L]: F:协调工作区会话、标注、批注、日期输入、偏好及草稿和图片快照 | R:code:src/session/mod.rs,code:src/workspace/snapshot.rs,code:src/workspace/actions.rs,code:src/workspace/comments.rs | A:Workspace,WorkspacePresentation,capture_draft,capture_export_image,capture_copy_image,restore | S:恢复只接受校验通过的数据并一次安装；草稿含各组标注，图片仅含当前可见标注并冻结向心标记外观；图片和草稿入口结束暂存编辑的范围不同
 snapshot.rs[CD7M]: F:定义独立的草稿、图片快照及可安装的校验工作区内容 | R:code:src/workspace/mod.rs,code:src/draft/document.rs,code:src/session/snapshot.rs,code:src/annotation/validation.rs,code:src/chart/mod.rs | A:DraftSnapshot,ImageSnapshot,WorkspaceContent,ValidatedWorkspaceContent,RestoreError | S:保存任务与未保存基线共享只读草稿，恢复要求 ValidatedMarks。主题、两套用字和向心标记位置仅由图片快照冻结
 state.rs[CD5T]: F:单独表达可恢复的侧栏布局及当前视图交互状态 | R:code:src/workspace/mod.rs,code:src/preferences/settings.rs | A:WorkspaceLayout,WorkspaceUi | S:窗口坐标和尺寸归应用；临时交互不进草稿或配置
 
 ===/<repository>/src/workspace/input/===
-calculation.rs[KB8S]: F:从公历、农历与民用时钟派生紫微排盘的六项取数参数 | R:code:crates/zhiji_calendar/src/lib.rs,code:crates/zhiji_core/src/lib.rs,code:src/session/mod.rs,code:docs/domain.md | A:DerivedInput,DateInputError,solar_input,lunar_input,civil_input,solar_clock | S:返回参数与说明用原始日期，提交由会话负责；排盘口径独立于历法引擎的四柱计算
-clock.rs[IB5T]: F:按平台一次读取系统本地日期与时分，提供今天默认值 | R:code:src/workspace/input/model.rs,code:src/workspace/input/divination.rs | A:today,local_time | S:今天可回退 UTC 整日，当前时刻入口缺失时由调用方处理
+calculation.rs[KB8S]: F:从公历、农历与民用时钟派生紫微排盘的六项取数参数 | R:code:crates/zhiji_calendar/src/lib.rs,code:crates/zhiji_core/src/lib.rs,code:src/session/mod.rs | A:DerivedInput,DateInputError,solar_input,lunar_input,civil_input,solar_clock | S:返回参数与说明用原始日期，提交由会话负责；排盘口径独立于历法引擎的四柱计算
+clock.rs[IB5T]: F:用平台时钟读取本地日期、时和分，构造工作区日期默认值 | R:code:src/workspace/input/model.rs,code:src/workspace/input/divination.rs | A:today,local_time | S:今天可回退到 UTC 日期；取此刻时间时由调用方处理不能读取本地时钟的情况
 divination.rs[KB6T]: F:从随机样本或设备本地时钟生成紫占一次性取数 | R:code:src/workspace/input/calculation.rs,code:src/workspace/input/clock.rs,code:src/workspace/actions.rs | A:Divination,input | S:随机等概率选取 1901–2100 年的实际日期与十二时辰
 editor.rs[AB8L]: F:封装日期取数互斥确认步骤、受检选择及反推请求，生成可一次提交的参数 | R:code:src/workspace/input/model.rs,code:src/workspace/input/reverse.rs,code:src/workspace/input/calculation.rs,code:src/workspace/input/view/mod.rs | A:InputEditor,InputStep,select_candidate,select_zone,select_fold,submit | S:迟到结果用同一请求构造重新核验；只接受当前步骤的真实选项；反推固定北京时间
 mod.rs[AU6T]: F:声明日期取数模块并向桌面视图提供编辑器与提交结果的宿主绑定 | R:code:src/workspace/input/editor.rs,code:src/workspace/input/view/mod.rs,code:src/session/mod.rs | A:InputEditorHost,InputEditor | S:确认状态属于编辑器，界面通过宿主应用结果
@@ -440,14 +430,14 @@ tests.rs[TU5L]: F:用独立宿主的 Rune Runtime 验证日期取数、候选、
 
 ===/<repository>/src/workspace/view/===
 chart_controls.rs[EU6L]: F:呈现排盘参数、显示开关、自化与重置入口，通过工作区宿主提交动作 | R:code:src/workspace/view/mod.rs,code:src/session/mod.rs,code:src/session/display.rs | A:- | S:参数和可选性由会话决定，视图不自行排盘
-chart_workspace.rs[EU7M]: F:把工作区偏好、命盘、宫位操作和标注编辑组合成屏幕视图 | R:code:src/chart/mod.rs,code:src/annotation/interaction.rs,code:src/workspace/view/mod.rs,code:docs/interface.md | A:render_interactive,chart_context | S:向心标记位置从当前工作区传给盘面渲染。屏幕指针换算到基准盘面坐标，设为大命受当前命宫限制
-comments.rs[EU6L]: F:显示批注索引、悬停预览及创建、编辑和删除对话框 | R:code:src/workspace/comments.rs,code:src/workspace/view/chart_workspace.rs,code:docs/interface.md | A:TOGGLE | S:窄侧边留白时索引移到盘面下方，不占用盘面布局
+chart_workspace.rs[EU7M]: F:把工作区偏好、命盘、宫位操作和标注编辑组合成屏幕视图 | R:code:src/chart/mod.rs,code:src/annotation/interaction.rs,code:src/workspace/view/mod.rs | A:render_interactive,chart_context | S:向心标记位置从当前工作区传给盘面渲染。屏幕指针换算到基准盘面坐标，设为大命受当前命宫限制
+comments.rs[EU6L]: F:显示批注索引、悬停预览及创建、编辑和删除对话框 | R:code:src/workspace/comments.rs,code:src/workspace/view/chart_workspace.rs | A:TOGGLE | S:窄侧边留白时索引移到盘面下方，不占用盘面布局
 mod.rs[CU6T]: F:定义可复用工作区视图及其通往工作区和日期提交的宿主协议 | R:code:src/workspace/mod.rs,code:src/workspace/input/mod.rs,code:src/app/view/mod.rs | A:WorkspaceHost,SIDEBAR_MOTION | S:同一宿主的可变与只读访问须指向同一工作区
 
 ===/<repository>/tools/===
-README.md[SV5T]: F:导航项目检查、出生地、字体、发布和历法校验脚本，规定工具命名 | R:code:tools/verify.ts,code:tools/cli.ts,code:tools/birthplaces/rebuild-catalog.ts | A:- | S:导入入口模块不得执行 CLI；固定来源文件保留采集身份
+README.md[SV5T]: F:提供统一检查、隔离地点重建及开发资源入口 | R:code:tools/verify.ts,code:tools/birthplaces/rebuild-catalog.ts,code:tools/birthplaces/sources/README.md | A:- | S:使用 ZHIJI_PLACES_ROOT 时临时目录必须含资源与固定来源目录
 cli.ts[XG4T]: F:为 Node 直接运行的工具统一入口判断、错误输出与退出状态 | R:code:tools/verify.ts,code:tools/README.md | A:isMain,runCli | S:被导入时不执行主命令
-verify.ts[XQ6T]: F:把统一检查命令分发到资源、类型、Rust、GPU、原生、官网和更新验签 | R:code:tools/checks/arguments.ts,code:tools/checks/resources.ts,code:tools/checks/context.ts,code:docs/testing.md | A:- | S:先核验公共资源；测试配置目录隔离并在结束时清理
+verify.ts[XQ6T]: F:展示检查菜单并将统一命令分派到资源、类型、Rust、GPU、原生、官网和验签 | R:code:tools/checks/arguments.ts,code:tools/checks/resources.ts,code:tools/checks/context.ts,code:docs/testing.md | A:--help | S:帮助、类型和官网不运行公共资源前置检查；运行时配置隔离在临时目录并在结束后清理
 
 ===/<repository>/tools/birthplaces/===
 apply-names.ts[XD5T]: F:按固定批次向世界地点目录补充显示名并更新资源清单 | R:code:tools/birthplaces/pipeline.ts,code:tools/birthplaces/name-assignments.ts,code:tools/birthplaces/catalog.ts | A:NameSnapshot,applyNames | S:名称替换保持标识、坐标和时区
@@ -505,7 +495,7 @@ wikidata-settlement-subtypes-2026-11-11.json[PD3L]: F:保留 Wikidata 居民地�
 ===/<repository>/tools/calendar-validation/===
 .gitignore[FV2T]: F:忽略独立历法验证工程的 Cargo 构建产物 | R:code:tools/calendar-validation/Cargo.toml | A:- | S:-
 Cargo.toml[FV4T]: F:声明独立且不发布的历法验证工程并锁定 tyme4rs 与 serde_json | R:code:tools/calendar-validation/src/main.rs,code:tools/calendar-validation/README.md | A:- | S:不作为桌面应用工作区依赖
-README.md[SQ5T]: F:说明独立历法评估、来源解析、边界扫描和校验工程的使用方式 | R:code:tools/calendar-validation/evaluate.ts,code:tools/calendar-validation/references.ts,code:docs/research/tyme4rs-calendar-validation.md | A:- | S:工作区、锁文件和桌面应用分开
+README.md[SQ5T]: F:说明固定依赖的独立历法评估、参考提取与边界扫描方式 | R:code:tools/calendar-validation/evaluate.ts,code:tools/calendar-validation/references.ts,code:docs/research/tyme4rs-calendar-validation.md | A:- | S:评估使用独立 Cargo 工作区和锁文件，应用历法包独立运行
 evaluate.ts[TQ6S]: F:驱动 Rust 历法验证程序并对比参考公农历、节气与宽范围边界 | R:code:tools/calendar-validation/references.ts,code:tools/calendar-validation/src/main.rs | A:evaluate,compareCalendar,termDifference | S:比较前统一节气参考时间口径，评估完成不等于没有差异
 references.ts[PQ6M]: F:核验压缩提取快照并解析 HKO、CWA 的逐日历表和节气 | R:code:tools/calendar-validation/source-manifest.json,code:tools/calendar-validation/evaluate.ts | A:parseHko,parseCwa,numberedLines,assemble,prepare,selfTest | S:保留前缘未知农历月份，参考连续性和摘要须独立校验
 source-manifest.json[FQ5M]: F:绑定历法独立参考提取物的文件身份、字节数和 SHA-256 | R:code:tools/calendar-validation/references.ts,code:docs/research/tyme4rs-calendar-validation.md | A:format,sources | S:摘要对应带行号的提取文本，并非原始 PDF
@@ -515,7 +505,7 @@ verify.ts[XQ4T]: F:执行独立历法工具的格式、严格 Clippy、Cargo 测
 main.rs[TB6M]: F:输出固定 tyme4rs 后端的往返日期、节气及全域边界异常数据 | R:code:tools/calendar-validation/evaluate.ts,code:tools/calendar-validation/Cargo.toml | A:calendar,terms,boundaries | S:闰月沿用负月号；边界扫描收集 panic，供适配层确定排除区间
 
 ===/<repository>/tools/checks/===
-arguments.ts[XQ4T]: F:解析统一检查模式、离线开关和指定应用包参数 | R:code:tools/verify.ts | A:MODES,USAGE,parseArguments,VerifyOptions | S:需正好一个模式；重复模式或未知参数直接失败
+arguments.ts[XQ4T]: F:维护统一检查模式和说明，解析离线开关与指定应用包路径 | R:code:tools/verify.ts | A:USAGE,HELP,parseArguments,VerifyOptions | S:帮助和参数校验从同一模式表读取；检查调用须恰有一种模式
 context.ts[XQ5T]: F:共享运行环境、文件枚举、命令输出和精确测试计数工具 | R:code:tools/checks/gpu.ts,code:tools/checks/updates.ts | A:root,files,run,runIn,selected | S:测试先列举再执行，零项、数量不一致或忽略项均失败
 gpu.ts[TQ5T]: F:运行有图形适配器的导出、复制、向心标记与视觉回归测试并核对执行计数 | R:code:tools/checks/context.ts,code:docs/testing.md | A:verifyGpu | S:离屏输出样例按完整名字逐项选择，显式启用忽略型 GPU 测试
 native.ts[TQ5T]: F:定位 macOS 应用包可执行文件并编译运行原生辅助功能检查 | R:code:tests/macos_accessibility.swift,code:tests/macos_test_application.swift,code:tools/checks/context.ts | A:verifyNative | S:非 macOS 失败；可由调用者指定应用包
@@ -530,10 +520,9 @@ updates.ts[XV7S]: F:生成并验证三端签名更新资产，同时对四个桌
 
 ===/<repository>/website/===
 .gitignore[FV2T]: F:排除官网依赖、Astro 缓存和静态构建输出 | R:code:website/README.md | A:- | S:-
-DESIGN.md[SU6T]: F:定义官网单屏首页、完整版、三盘动效与静态回退 | R:code:website/src/layouts/SingleScreenLayout.astro,code:website/src/pages/experience.astro,code:website/src/pages/index.astro | A:页面与入口,三盘与飞化 | S:保留原章节地址迁移，预览不被搜索引擎索引
-README.md[SV5T]: F:说明官网开发、检查、部署以及静态测试版下载与后台正式版查询 | R:code:website/DESIGN.md,code:tools/checks/website.ts,code:.github/workflows/website.yml,code:website/src/scripts/release.ts,code:website/src/scripts/download-data.ts | A:下载与发布状态 | S:发布或撤下测试版须同步调整官网配置；应用内更新走正式版
+README.md[SV5T]: F:提供官网本地开发、Chromium 下载验收、测试版开关和字标字体维护入口 | R:code:website/package.json,code:.github/workflows/website.yml,code:website/src/scripts/release.ts,code:docs/releasing.md | A:下载与发布状态,标题字体 | S:浏览器回归读取构建产物；发布或撤下测试版同步发布配置
 astro.config.ts[FV5T]: F:配置 Astro 静态站、Tailwind Vite 插件和 Three.js 分块 | R:code:website/package.json,code:website/src/scripts/scene.ts | A:- | S:跨分块循环依赖要求按源码初始化顺序执行
-package.json[FV5T]: F:声明静态官网的 Astro、Three.js 与构建测试命令 | R:code:website/astro.config.ts,code:tools/checks/website.ts | A:dev,build,preview,test,check | S:-
+package.json[FV5T]: F:声明静态官网依赖以及开发、构建、类型与 Chromium 回归命令 | R:code:website/astro.config.ts,code:tools/checks/website.ts,code:.github/workflows/website.yml | A:dev,build,preview,test,check,test:browser | S:浏览器测试需要构建产物和 Playwright 管理的 Chromium
 pnpm-workspace.yaml[FV4T]: F:允许 sharp 构建，并列出 Astro 固定版本的最小发布日期例外 | R:code:website/package.json | A:allowBuilds,minimumReleaseAgeExclude | S:-
 tsconfig.json[FV4T]: F:为官网启用 Astro 严格类型检查及 Node 类型 | R:code:website/package.json,code:tools/checks/website.ts | A:- | S:允许 TS 扩展名且不输出文件，排除 dist
 
@@ -556,7 +545,7 @@ product.ts[CD5T]: F:共享官网各产品能力、指南主题和分平台快捷
 
 ===/<repository>/website/src/layouts/===
 ProductLayout.astro[EU6S]: F:为产品子页提供共享导航、移动菜单、星空背景、元数据与即时可见的公开测试版入口 | R:code:website/src/styles/product-site.css,code:website/src/components/Cosmos.astro,code:website/src/scripts/release-links.ts,code:website/src/scripts/release.ts | A:data-product-header,data-product-menu,data-download | S:测试版在静态 HTML 中即可启用下载导航；移动菜单保留原生 details 行为，Escape 归还焦点
-SingleScreenLayout.astro[EU7M]: F:组合单屏首页、静态参考盘、三盘动效和即时呈现的下载入口 | R:code:website/src/components/site/SceneArt.astro,code:website/src/scripts/scene.ts,code:website/src/scripts/release-links.ts,code:website/src/scripts/release.ts,code:website/DESIGN.md | A:preview,data-centered-scene,data-scene-replay,data-recommended-download,data-download-alternatives,data-macos-first-open | S:预览标 noindex；公开测试版的 CTA 首次渲染即可访问下载页；匹配到 Mac 测试包直链时才显示首次打开指引
+SingleScreenLayout.astro[EU7M]: F:组合单屏首页、静态参考盘、三盘动效和即时呈现的下载入口 | R:code:website/src/components/site/SceneArt.astro,code:website/src/scripts/scene.ts,code:website/src/scripts/release-links.ts,code:website/src/scripts/release.ts | A:preview,data-centered-scene,data-scene-replay,data-recommended-download,data-download-alternatives,data-macos-first-open | S:预览标 noindex；公开测试版的 CTA 首次渲染即可访问下载页；匹配到 Mac 测试包直链时才显示首次打开指引
 
 ===/<repository>/website/src/pages/===
 download.astro[EU5T]: F:预渲染公开测试版各桌面包及其安装说明，并提供平台选择和正式版更新挂载点 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/scripts/download.ts,code:website/src/scripts/download-data.ts,code:website/src/scripts/release.ts | A:data-release-status,data-assets,data-macos-beta-note | S:无 JavaScript 时仍可使用已公开测试版的全部安装包链接；平台切换控件由脚本启用
@@ -588,6 +577,9 @@ product-home.css[CU5S]: F:定义完整版的三盘封面、参考盘体验、产
 product-site.css[CU5T]: F:统一产品子页的字号配色、导航、页脚和可访问焦点 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/styles/zhiji.css | A:- | S:滚动锚点留出固定导航空间
 scene.css[CU5T]: F:设定 WebGPU 场景画布与静态参考盘海报的层叠和过渡 | R:code:website/src/components/site/SceneArt.astro,code:website/src/scripts/scene.ts | A:.hero-art,.hero-canvas,.hero-poster | S:仅场景进入 is-ready 后才隐藏静态盘
 zhiji.css[CU5T]: F:注册知几官网字标和展示字体，设置全局深色、文本及星空基础 | R:code:website/src/layouts/ProductLayout.astro,code:website/src/layouts/SingleScreenLayout.astro | A:--display-font | S:仅两个字标字形使用更小的专用字体子集
+
+===/<repository>/tools/checks/rules/===
+rust-comments.yml[TQ5T]: F:使用 Rust 语法节点拒绝缺少含汉字注释的具名函数和方法声明 | R:code:.github/workflows/desktop.yml,code:mise.toml,code:tools/checks/rust.ts | A:rust-named-function-comment | S:同级属性可以隔在注释和函数之间；遇到其他语法节点后不得借用更早的注释
 
 ===/<repository>/packaging/licenses/rune-patches/===
 LICENSE-AccessKit-MIT[SV3T]: F:保留四个随 Rune 引入的 AccessKit 平台补丁共用的 MIT 许可正文 | R:code:packaging/licenses/rune-patches/README.md | A:- | S:-

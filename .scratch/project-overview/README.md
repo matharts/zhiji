@@ -17,8 +17,8 @@
 
 | 能力 | 当前认识 | 证据或边界 |
 | --- | --- | --- |
-| 手动排盘、日期取数 | 已有手动、公历、农历和四柱反推入口，确认后应用到会话 | [领域规则](../../docs/domain.md)、[历法包](../../crates/zhiji_calendar/README.md) |
-| 草稿、标注、图片 | 已有草稿读写、标注历史、导出与复制 | [架构](../../docs/architecture.md)、[测试约定](../../docs/testing.md) |
+| 手动排盘、日期取数 | 已有手动、公历、农历和四柱反推入口，确认后应用到会话 | [领域规则](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/docs/domain.md)、[历法包](../../crates/zhiji_calendar/README.md) |
+| 草稿、标注、图片 | 已有草稿读写、标注历史、导出与复制 | [架构](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/docs/architecture.md)、[测试约定](../../docs/testing.md) |
 | 设置、帮助、诊断 | 已有设置持久化、帮助、复制反馈与诊断 | [设置与任务治理](../design-refactor/review.md)、[复制和诊断规格](../copy-panic-feedback/spec.md) |
 | 自动更新 | 已有检查、下载、验签和平台安装路径 | [更新任务](../automatic-updates/issues/01-native-updater.md)记录了自动化结果；真实应用升级重启、公开更新源和三端安装仍需验收 |
 | 系统文件集成 | 已实现文件关联和外部打开流程 | [macOS 验收](../file-integration/issues/02-native-acceptance.md)仍有 Finder 和窗口恢复缺口；[Windows/Linux](../file-integration/issues/03-windows-linux.md)仍有安装与真实桌面操作缺口 |
@@ -38,7 +38,7 @@
 
 ## 任务如何阅读
 
-`.scratch` 的 `Status` 是分流标签，`Progress` 才是执行进度，见[任务约定](../../docs/agents/issue-tracker.md)。不能把 `ready-for-agent` 直接视为未完成。
+`.scratch` 的 `Status` 是分流标签，`Progress` 才是执行进度，见[任务约定](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/docs/agents/issue-tracker.md)。不能把 `ready-for-agent` 直接视为未完成。
 
 - `open` 且需人工：设计重构的[原生验收](../design-refactor/issues/03-native-acceptance.md)、文件集成的 [macOS 验收](../file-integration/issues/02-native-acceptance.md)、[开场窗口拖拽](../launch-replay/issues/02-native-resize.md)。
 - `claimed`：文件集成的 [Windows/Linux 任务](../file-integration/issues/03-windows-linux.md)明确保留该状态，原因是平台实现已完成而实机验收未完。
@@ -47,7 +47,7 @@
 
 ## 职责与待观察的摩擦
 
-总体依赖方向和状态归属见[架构](../../docs/architecture.md)。`Session` 持有生效排盘，`Workspace` 协调编辑和会话，`AppState` 组合窗口、文档、工作区和平台能力。
+总体依赖方向和状态归属见[架构](https://github.com/matharts/zhiji/blob/cf8fde670300550048e459fc5fff9ee4b8ee85aa/docs/architecture.md)。`Session` 持有生效排盘，`Workspace` 协调编辑和会话，`AppState` 组合窗口、文档、工作区和平台能力。
 
 追踪日期确认：日期视图调用编辑器 `submit`，得到结果后经 `InputEditorHost` 进入 `Workspace::apply_date_input`；工作区先提交临时编辑，再调用 `Session::apply_date_input` 更新输入和命盘。该链路跨多个文件，但写入入口和所有权清晰，当前没有发现足以支持重写该链路的证据。
 

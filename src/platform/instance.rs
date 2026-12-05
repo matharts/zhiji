@@ -190,6 +190,7 @@ impl Instance {
 }
 
 impl Drop for Instance {
+    /// 在释放锁前停止监听并移除本实例的投递地址。
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
@@ -326,16 +327,14 @@ fn path_bytes(path: &Path) -> Vec<u8> {
 /// 校验编码长度并恢复 Windows 文件名。
 fn path_from_bytes(bytes: Vec<u8>) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    if !bytes.len().is_multiple_of(2) {
+    let (pairs, remainder) = bytes.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "文件路径编码无效",
         ));
     }
-    let wide: Vec<_> = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-        .collect();
+    let wide: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
     Ok(PathBuf::from(std::ffi::OsString::from_wide(&wide)))
 }
 
