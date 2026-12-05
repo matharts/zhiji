@@ -1456,3 +1456,83 @@ fn settings_color_channels_are_vertically_centered() {
         }
     }
 }
+
+#[test]
+/// 比较前检查两张图的 RGBA 缓冲区必须与尺寸精确匹配。
+fn image_comparison_rejects_invalid_buffer_lengths() {
+    let valid = Image {
+        width: 2,
+        height: 1,
+        rgba: vec![0; 8],
+    };
+    for length in [0, 4, 7, 9, 12] {
+        let invalid = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![0; length],
+        };
+        for (expected, actual, label) in [
+            (&valid, &invalid, "actual"),
+            (&invalid, &valid, "reference"),
+        ] {
+            let error = compare(expected, actual).expect_err("invalid buffer was accepted");
+            assert!(error.contains(&format!("{label} image")), "{error}");
+            assert!(
+                error.contains(&format!("expected 8 bytes, got {length}")),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+/// 拒绝零宽、零高和无法表示 RGBA 缓冲长度的图片。
+fn image_comparison_rejects_invalid_dimensions() {
+    let valid = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![0; 4],
+    };
+    for (width, height, reason) in [
+        (0, 1, "invalid dimensions"),
+        (1, 0, "invalid dimensions"),
+        (u32::MAX, u32::MAX, "RGBA buffer length overflow"),
+    ] {
+        let invalid = Image {
+            width,
+            height,
+            rgba: Vec::new(),
+        };
+        for (expected, actual, label) in [
+            (&valid, &invalid, "actual"),
+            (&invalid, &valid, "reference"),
+        ] {
+            let error = compare(expected, actual).expect_err("invalid dimensions were accepted");
+            assert!(error.contains(&format!("{label} image")), "{error}");
+            assert!(error.contains(reason), "{error}");
+        }
+    }
+}
+
+#[test]
+/// 合法图片仍保留原有的尺寸诊断、舍入容差与像素差异判断。
+fn image_comparison_retains_dimension_and_pixel_tolerance() {
+    let expected = Image {
+        width: 2,
+        height: 1,
+        rgba: vec![0; 8],
+    };
+    let mut actual = Image {
+        width: 1,
+        height: 2,
+        rgba: vec![4; 8],
+    };
+    let error = compare(&expected, &actual).unwrap_err();
+    assert!(error.contains("image dimensions changed"), "{error}");
+
+    (actual.width, actual.height) = (2, 1);
+    compare(&expected, &actual).unwrap();
+    actual.rgba[4] = 255;
+    let error = compare(&expected, &actual).unwrap_err();
+    assert!(error.contains("visual difference too large"), "{error}");
+}
