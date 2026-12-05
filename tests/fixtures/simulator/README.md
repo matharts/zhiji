@@ -26,7 +26,7 @@ node tests/fixtures/verify-simulator-fixtures.ts
 
 ```sh
 bun tests/fixtures/generate-simulator-oracle.ts "$SIMULATOR_CHECKOUT" --matrix > /tmp/simulator-matrix.json
-ZHIJI_SIMULATOR_ORACLE=/tmp/simulator-matrix.json mise exec -- cargo test --locked -p zhiji_core --test simulator_reference reference_cases_match_every_palace_and_star
+ZHIJI_SIMULATOR_ORACLE=/tmp/simulator-matrix.json mise exec -- cargo test --locked -p zhiji_core --test simulator_reference reference_cases_match_every_palace_and_star -- --nocapture
 ```
 
 `verify-simulator-fixtures.ts` 检查历史样例内部一致性，不运行当前桌面应用。
