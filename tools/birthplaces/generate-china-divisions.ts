@@ -112,4 +112,4 @@ function main(): void {
   console.log(`Generated ${result.data.provinces.length} provinces and ${cityCount} selectable regions`);
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

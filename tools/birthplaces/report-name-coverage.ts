@@ -33,4 +33,4 @@ function main(): void {
   console.log(JSON.stringify(nameCoverage(world.places, process.argv.includes('--places')), null, 2));
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

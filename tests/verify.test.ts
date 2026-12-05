@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parseArguments } from '../tools/checks/arguments.ts';
 import { root, selected } from '../tools/checks/context.ts';
@@ -9,6 +13,36 @@ test('检查入口在不运行任何检查的情况下列出可用模式', () =>
   const commands = help.split('\n').flatMap(line => /^ {2}([a-z][a-z-]+) +\S/u.exec(line)?.[1] ?? []);
   assert.ok(['rust', 'website', 'website-browser'].every(mode => commands.includes(mode)));
   for (const command of commands) assert.equal(parseArguments([command]).mode, command);
+});
+
+test('绝对路径、相对路径和符号链接执行同一个检查入口', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-cli-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  const entry = join(root, 'tools', 'verify.ts');
+  const checkout = join(directory, 'checkout');
+  symlinkSync(root, checkout, process.platform === 'win32' ? 'junction' : 'dir');
+  const entries = ['tools/verify.ts', join(checkout, 'tools', 'verify.ts')];
+  if (process.platform !== 'win32') {
+    const linkedFile = join(directory, 'verify.ts');
+    symlinkSync(entry, linkedFile, 'file');
+    entries.push(linkedFile);
+  }
+
+  const options = { cwd: root, encoding: 'utf8' as const };
+  const expected = execFileSync(process.execPath, [entry, '--help'], options);
+  for (const path of entries) {
+    assert.equal(execFileSync(process.execPath, [path, '--help'], options), expected, path);
+  }
+});
+
+test('导入检查入口时即使参数指向脚本也不执行命令', () => {
+  const entry = pathToFileURL(join(root, 'tools', 'verify.ts')).href;
+  const program = `await import(${JSON.stringify(entry)}); console.log('imported');`;
+  const output = execFileSync(process.execPath, [
+    '--input-type=module', '--eval', program, '--', 'tools/verify.ts', '--help',
+  ], { cwd: root, encoding: 'utf8' });
+  assert.equal(output.trim(), 'imported');
 });
 
 test('检查参数只接受一个模式及完整的可选值', () => {

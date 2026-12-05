@@ -220,4 +220,4 @@ runCli(() => {
   else if (command === 'mirror-plan' && process.argv[3] && process.argv[4]) {
     console.log(JSON.stringify(mirrorPlan(process.argv[3], process.argv[4])));
   } else throw Error('用法：node tools/release/updates.ts keygen | prepare <打包目录> | mirror-plan <tag> <目录>');
-}, import.meta.url);
+}, import.meta.main);

@@ -61,7 +61,8 @@ export function verifyResources(): void {
       if (!existsSync(embedded) || !statSync(embedded).isFile()) throw Error(`Missing embedded file in ${source}: ${match[1]}`);
     }
   }
-  run([process.execPath, 'tools/birthplaces/audit-names.ts'], process.env);
-  run([process.execPath, 'tools/birthplaces/generate-major-cities.ts', '--check'], process.env);
+  const placeEnv = { ...process.env, ZHIJI_PLACES_ROOT: root };
+  run([process.execPath, 'tools/birthplaces/audit-names.ts'], placeEnv);
+  run([process.execPath, 'tools/birthplaces/generate-major-cities.ts', '--check'], placeEnv);
   console.log(`Verified ${assets.length} asset/data files and all literal embedded paths.`);
 }

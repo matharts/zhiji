@@ -37,4 +37,4 @@ function main(): void {
   }
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);
