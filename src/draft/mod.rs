@@ -41,10 +41,7 @@ enum Pending {
     Opening(WorkReceiver<Box<OpenedDraft>>),
     ReplaceFile {
         snapshot: DraftSnapshot,
-        file: tempfile::NamedTempFile,
-        path: PathBuf,
-        fingerprint: blake3::Hash,
-        external: bool,
+        overwrite: file::Overwrite,
     },
     OpenDraft(Box<OpenedDraft>),
 }
@@ -309,18 +306,10 @@ impl DraftState {
                 self.save_outcome = Some(SaveOutcome::Saved);
                 self.set_feedback(true, "草稿已保存".into());
             }
-            Ok(SaveResult::Conflict {
-                file,
-                path,
-                fingerprint,
-                external,
-            }) => {
+            Ok(SaveResult::Conflict(overwrite)) => {
                 self.pending = Some(Pending::ReplaceFile {
                     snapshot,
-                    file,
-                    path,
-                    fingerprint,
-                    external,
+                    overwrite,
                 });
             }
             Err(error) => self.fail(WorkKind::Save, error),
@@ -330,12 +319,12 @@ impl DraftState {
     /// 将内部待确认状态映射为文件覆盖、外部修改或会话替换类型。
     pub(crate) fn confirmation(&self) -> Option<Confirmation<'_>> {
         match &self.pending {
-            Some(Pending::ReplaceFile {
-                path,
-                external: true,
-                ..
-            }) => Some(Confirmation::ExternalChange(path)),
-            Some(Pending::ReplaceFile { path, .. }) => Some(Confirmation::ReplaceFile(path)),
+            Some(Pending::ReplaceFile { overwrite, .. }) if overwrite.external => {
+                Some(Confirmation::ExternalChange(overwrite.path()))
+            }
+            Some(Pending::ReplaceFile { overwrite, .. }) => {
+                Some(Confirmation::ReplaceFile(overwrite.path()))
+            }
             Some(Pending::OpenDraft(_)) => Some(Confirmation::ReplaceSession),
             _ => None,
         }
@@ -421,15 +410,10 @@ impl DraftState {
         match self.pending.take()? {
             Pending::ReplaceFile {
                 snapshot,
-                file,
-                path,
-                fingerprint,
-                ..
+                overwrite,
             } => {
                 if accept {
-                    self.start_save(snapshot, wake, move || {
-                        file::persist_confirmed(file, path, fingerprint)
-                    });
+                    self.start_save(snapshot, wake, move || overwrite.confirm());
                 } else {
                     self.save_outcome = Some(SaveOutcome::Cancelled);
                 }

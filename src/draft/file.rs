@@ -38,12 +38,47 @@ pub(super) enum SaveResult {
         path: PathBuf,
         fingerprint: blake3::Hash,
     },
-    Conflict {
-        file: tempfile::NamedTempFile,
-        path: PathBuf,
-        fingerprint: blake3::Hash,
-        external: bool,
-    },
+    Conflict(Overwrite),
+}
+
+/// 已完整写入并同步的草稿，尚未替换用户选择的目标。
+struct StagedDraft {
+    file: tempfile::NamedTempFile,
+    path: PathBuf,
+    fingerprint: blake3::Hash,
+}
+
+/// 确认所对应的真实路径与内容；指纹为空表示目标尚不存在。
+#[derive(PartialEq, Eq)]
+struct TargetVersion {
+    path: PathBuf,
+    fingerprint: Option<blake3::Hash>,
+}
+
+/// 覆盖授权只适用于本次观察的目标，重新询问时沿用原有草稿快照。
+pub(super) struct Overwrite {
+    draft: StagedDraft,
+    observed: TargetVersion,
+    pub(super) external: bool,
+}
+
+impl Overwrite {
+    /// 返回用户选择的文档路径，界面继续显示符号链接本身的路径。
+    pub(super) fn path(&self) -> &Path {
+        &self.draft.path
+    }
+
+    /// 授权后重新核对目标，再将原有临时文件提交。
+    pub(super) fn confirm(self) -> Result<SaveResult, DraftError> {
+        let current = observe_target(&self.draft.path)?;
+        if current != self.observed {
+            return Ok(self.draft.conflict(current, true));
+        }
+        if current.fingerprint.is_none() {
+            return self.draft.create(current.path, true);
+        }
+        self.draft.replace(&current.path)
+    }
 }
 
 /// 已校验的草稿内容、文档路径及原始文件指纹。
@@ -66,6 +101,11 @@ pub(super) fn save_checked(
     document_path: PathBuf,
     expected: Option<blake3::Hash>,
 ) -> Result<SaveResult, DraftError> {
+    stage_draft(draft, document_path)?.submit(expected)
+}
+
+/// 在目标所在文件系统写出草稿；完成同步后才检查磁盘版本。
+fn stage_draft(draft: Draft, document_path: PathBuf) -> Result<StagedDraft, DraftError> {
     let document_path =
         std::path::absolute(document_path).map_err(|error| DraftError::Path(error.kind()))?;
     let path = write_target(&document_path)?;
@@ -91,55 +131,79 @@ pub(super) fn save_checked(
         .and_then(|_| file.flush())
         .and_then(|_| file.as_file().sync_all())
         .map_err(|error| DraftError::Write(error.kind()))?;
-    let fingerprint = blake3::hash(&output.bytes);
-    if let Some(expected) = expected {
-        // 替换前比较上次打开或保存的内容；目标缺失或不可读也须确认。
-        let current = read_bytes(&path).map(|bytes| blake3::hash(&bytes));
-        if current.as_ref().ok() != Some(&expected) {
-            return Ok(SaveResult::Conflict {
-                file,
-                path: document_path,
-                fingerprint,
-                external: true,
-            });
+    Ok(StagedDraft {
+        file,
+        path: document_path,
+        fingerprint: blake3::hash(&output.bytes),
+    })
+}
+
+impl StagedDraft {
+    /// 新建时保留现有文件；当前草稿则在提交前检查上次保存的版本。
+    fn submit(self, expected: Option<blake3::Hash>) -> Result<SaveResult, DraftError> {
+        let Some(expected) = expected else {
+            let path = write_target(&self.path)?;
+            return self.create(path, false);
+        };
+        let current = observe_target(&self.path)?;
+        if current.fingerprint != Some(expected) {
+            return Ok(self.conflict(current, true));
         }
-        return persist_confirmed(file, document_path, fingerprint);
+        self.replace(&current.path)
     }
-    // 对话框关闭后目标仍可能被创建，因此使用不覆盖的方式提交。
-    match file.persist_noclobber(&path) {
-        Ok(_) => Ok(SaveResult::Saved {
-            path: document_path,
+
+    /// 只创建新文件；目标已经出现时保留暂存内容并请求覆盖授权。
+    fn create(self, target: PathBuf, external: bool) -> Result<SaveResult, DraftError> {
+        let Self {
+            file,
+            path,
             fingerprint,
-        }),
-        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            Ok(SaveResult::Conflict {
-                file: error.file,
-                path: document_path,
-                fingerprint,
-                external: false,
-            })
+        } = self;
+        match file.persist_noclobber(target) {
+            Ok(_) => Ok(SaveResult::Saved { path, fingerprint }),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                let observed = observe_target(&path)?;
+                Ok(Self {
+                    file: error.file,
+                    path,
+                    fingerprint,
+                }
+                .conflict(observed, external))
+            }
+            Err(error) => Err(DraftError::Write(error.error.kind())),
         }
-        Err(error) => Err(DraftError::Write(error.error.kind())),
+    }
+
+    /// 原子替换解析后的目标以保留链接；最终读取和改名之间仍可能有外部写入。
+    fn replace(self, target: &Path) -> Result<SaveResult, DraftError> {
+        self.file
+            .persist(target)
+            .map_err(|error| DraftError::Write(error.error.kind()))?;
+        Ok(SaveResult::Saved {
+            path: self.path,
+            fingerprint: self.fingerprint,
+        })
+    }
+
+    /// 将同一临时文件和当前磁盘版本交给覆盖对话框。
+    fn conflict(self, observed: TargetVersion, external: bool) -> SaveResult {
+        SaveResult::Conflict(Overwrite {
+            draft: self,
+            observed,
+            external,
+        })
     }
 }
 
-/// 提交已经确认可覆盖的临时文件，保留用户选择的文档路径。
-pub(super) fn persist_confirmed(
-    file: tempfile::NamedTempFile,
-    document_path: PathBuf,
-    fingerprint: blake3::Hash,
-) -> Result<SaveResult, DraftError> {
-    let path = write_target(&document_path)?;
-    // 已确认覆盖的临时文件也必须先落盘，再原子替换目标。
-    file.as_file()
-        .sync_all()
-        .map_err(|error| DraftError::Write(error.kind()))?;
-    file.persist(&path)
-        .map_err(|error| DraftError::Write(error.error.kind()))?;
-    Ok(SaveResult::Saved {
-        path: document_path,
-        fingerprint,
-    })
+/// 在解析实际路径后读取内容；无法核对时只允许用户另选位置。
+fn observe_target(document_path: &Path) -> Result<TargetVersion, DraftError> {
+    let path = write_target(document_path)?;
+    let fingerprint = match read_bytes(&path) {
+        Ok(bytes) => Some(blake3::hash(&bytes)),
+        Err(DraftError::Read(io::ErrorKind::NotFound)) => None,
+        Err(_) => return Err(DraftError::UnverifiedSaveTarget),
+    };
+    Ok(TargetVersion { path, fingerprint })
 }
 
 /// 将有效符号链接解析为写入目标，拒绝目标不可用的链接。
