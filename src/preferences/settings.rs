@@ -5,8 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::seal::SealAppearance;
-use crate::chart::InwardLabelPosition;
+use crate::chart::{InwardLabelPosition, SealAppearance};
 use crate::color::Palette;
 pub(crate) use crate::i18n::ChineseVariant;
 use crate::session::Display;

@@ -9,7 +9,7 @@ fn wide_state() -> AppState {
     let wake: rune::Waker = Arc::new(|| {});
     let mut state = AppState::with_input(crate::scenes::sample_input(false));
     state.window_size = Some((1728.0, 1084.0));
-    state.seal_images = Some(crate::assets::seal_images(wake.clone()));
+    state.seal_images = Some(crate::chart::seal_images(wake.clone()));
     state.app_icon = Some(crate::assets::app_icon(wake));
     state
 }

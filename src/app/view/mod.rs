@@ -191,9 +191,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
         });
     let chart_view = chart_workspace::render_interactive::<AppState>(
         state,
-        state
-            .seal_images
-            .map(|images| images.graphic(state.workspace.preferences().seal_appearance, night)),
+        state.seal_images,
         cx.env().scale,
         chart_layout,
         state.workspace.presentation().animate_chart_scale() && !window_is_resizing,

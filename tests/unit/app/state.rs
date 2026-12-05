@@ -138,7 +138,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
     let mut seal_appearance = SealAppearance::default();
-    seal_appearance.select_preset(crate::preferences::seal::SealPreset::Celadon);
+    seal_appearance.select_preset(crate::chart::SealPreset::Celadon);
     let values = PreferenceValues {
         automatic_updates: false,
         workspace: WorkspacePreferences {

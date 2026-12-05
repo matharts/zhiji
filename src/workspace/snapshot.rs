@@ -5,9 +5,8 @@ use zhiji_core::Input;
 
 use super::comments::{self, Comment, Entry};
 use crate::annotation::{Mark, Marking, ValidatedMarks, ValidationError};
-use crate::chart::InwardLabelPosition;
+use crate::chart::ChartAppearance;
 use crate::color::Palette;
-use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::ChineseVariant;
 use crate::session::{ChartSnapshot, ChartView, Display, Flying, Session};
 
@@ -115,11 +114,8 @@ impl DraftSnapshot {
 pub(crate) struct ImageSnapshot {
     chart: ChartSnapshot,
     annotations: Vec<Mark>,
-    night: bool,
+    appearance: ChartAppearance,
     chinese_variant: ChineseVariant,
-    chart_chinese_variant: ChineseVariant,
-    inward_label_position: InwardLabelPosition,
-    seal_appearance: SealAppearance,
 }
 
 #[cfg(test)]
@@ -129,11 +125,8 @@ impl From<ChartSnapshot> for ImageSnapshot {
         Self {
             chart,
             annotations: Vec::new(),
-            night: false,
+            appearance: ChartAppearance::default(),
             chinese_variant: ChineseVariant::default(),
-            chart_chinese_variant: ChineseVariant::default(),
-            inward_label_position: InwardLabelPosition::default(),
-            seal_appearance: SealAppearance::default(),
         }
     }
 }
@@ -143,46 +136,25 @@ impl ImageSnapshot {
     pub(super) fn new(
         chart: ChartSnapshot,
         annotations: Vec<Mark>,
-        night: bool,
+        appearance: ChartAppearance,
         chinese_variant: ChineseVariant,
-        chart_chinese_variant: ChineseVariant,
-        inward_label_position: InwardLabelPosition,
-        seal_appearance: SealAppearance,
     ) -> Self {
         Self {
             chart,
             annotations,
-            night,
+            appearance,
             chinese_variant,
-            chart_chinese_variant,
-            inward_label_position,
-            seal_appearance,
         }
     }
 
-    /// 返回发起任务时冻结的实际主题。
-    pub(crate) fn night_mode(&self) -> bool {
-        self.night
+    /// 返回发起任务时冻结的盘面外观。
+    pub(crate) fn appearance(&self) -> ChartAppearance {
+        self.appearance
     }
 
     /// 返回发起任务时冻结的界面语言，保持窗口和图片的字体区域字形一致。
     pub(crate) fn chinese_variant(&self) -> ChineseVariant {
         self.chinese_variant
-    }
-
-    /// 返回发起任务时冻结的命盘用字标准。
-    pub(crate) fn chart_chinese_variant(&self) -> ChineseVariant {
-        self.chart_chinese_variant
-    }
-
-    /// 返回图片任务开始时选定的向心标记位置。
-    pub(crate) fn inward_label_position(&self) -> InwardLabelPosition {
-        self.inward_label_position
-    }
-
-    /// 返回图片任务开始时生效的来因印章配色。
-    pub(crate) fn seal_appearance(&self) -> SealAppearance {
-        self.seal_appearance
     }
 
     #[cfg(test)]

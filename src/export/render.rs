@@ -10,27 +10,19 @@ pub(super) use crate::workspace::ImageSnapshot as Snapshot;
 
 struct ExportView {
     snapshot: Snapshot,
-    seal_images: &'static crate::assets::SealImages,
+    seal_images: &'static crate::chart::SealImages,
 }
 
 /// 只从冻结快照组合命盘和标注，避免导出受到后续编辑影响。
 fn view(state: &ExportView, cx: &mut Cx<ExportView>) -> El {
-    let night = state.snapshot.night_mode();
-    let chart = {
-        let _locale = crate::i18n::scope(state.snapshot.chart_chinese_variant());
-        crate::chart::render(
-            state.snapshot.view(),
-            Some(
-                state
-                    .seal_images
-                    .graphic(state.snapshot.seal_appearance(), night),
-            ),
-            cx.env().scale,
-            night,
-            state.snapshot.inward_label_position(),
-        )
-    };
-    crate::annotation::annotate(chart, state.snapshot.annotations().iter(), night)
+    let appearance = state.snapshot.appearance();
+    let chart = crate::chart::render(
+        state.snapshot.view(),
+        Some(state.seal_images),
+        cx.env().scale,
+        appearance,
+    );
+    crate::annotation::annotate(chart, state.snapshot.annotations().iter(), appearance.night)
 }
 
 pub(super) struct Raster {
@@ -45,7 +37,7 @@ pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String
     let language = snapshot.chinese_variant().tag();
     let state = ExportView {
         snapshot,
-        seal_images: crate::assets::seal_images(Arc::new(|| {})),
+        seal_images: crate::chart::seal_images(Arc::new(|| {})),
     };
     let text = crate::fonts::text_system(language);
     let size = crate::chart::SIZE;
