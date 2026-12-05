@@ -97,4 +97,4 @@ function main(): void {
   console.log('Overseas catalog rebuild completed.');
 }
 
-runCli(main, import.meta.url);
+runCli(main, import.meta.main);

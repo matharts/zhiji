@@ -241,4 +241,4 @@ runCli(() => {
   selfTest(packed);
   console.log(JSON.stringify(summary));
   console.log('REFERENCE_CHECK_COMPLETE');
-}, import.meta.url);
+}, import.meta.main);
