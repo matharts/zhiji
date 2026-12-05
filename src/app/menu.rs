@@ -16,18 +16,10 @@ pub(super) struct MenuState {
 impl MenuState {
     /// 捕获菜单可用性和勾选值，作为最小菜单更新依据。
     fn capture(state: &AppState) -> Self {
-        let available = !state.is_closing()
-            && !state.workspace.input_editor_open()
-            && !state.workspace.comment_dialog_open()
-            && !state.launch.active()
-            && state.help.is_none()
-            && !state.preferences_prompt_active()
-            && !state.file_prompt_active();
+        let available = state.workspace_commands_available();
         Self {
             available,
-            files_available: available
-                && !state.document.is_busy()
-                && !state.tasks.export.is_busy(),
+            files_available: state.file_commands_available(),
             export_available: available
                 && !state.document.is_busy()
                 && !state.tasks.export.is_busy(),
@@ -221,41 +213,31 @@ impl AppState {
 
     /// 菜单可用时显示窗口并新建空白草稿。
     pub(crate) fn menu_new(&mut self, tx: &mut Tx) {
-        if MenuState::capture(self).files_available {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
-            self.request_new_draft(tx);
-        }
+        self.run_file_menu_command(AppState::request_new_draft, tx);
     }
 
     /// 菜单可用时显示窗口并调用打开草稿入口。
     pub(crate) fn menu_open(&mut self, tx: &mut Tx) {
-        if MenuState::capture(self).files_available {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
-            self.request_open_draft(tx);
-        }
+        self.run_file_menu_command(AppState::request_open_draft, tx);
     }
 
     /// 菜单可用时显示窗口并请求普通保存。
     pub(crate) fn menu_save(&mut self, tx: &mut Tx) {
-        if MenuState::capture(self).files_available {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
-            self.request_save_draft(tx);
-        }
+        self.run_file_menu_command(AppState::request_save_draft, tx);
     }
 
     /// 菜单可用时显示窗口并请求另存为。
     pub(crate) fn menu_save_as(&mut self, tx: &mut Tx) {
-        if MenuState::capture(self).files_available {
+        self.run_file_menu_command(AppState::request_save_as, tx);
+    }
+
+    /// 菜单和快捷键执行普通文件命令前恢复窗口，可用性由文件流程决定。
+    fn run_file_menu_command(&mut self, command: fn(&mut AppState, &mut Tx), tx: &mut Tx) {
+        if self.file_commands_available() {
             if let Some(handle) = &self.app_handle {
                 handle.open();
             }
-            self.request_save_as(tx);
+            command(self, tx);
         }
     }
 

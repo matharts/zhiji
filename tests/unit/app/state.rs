@@ -1794,3 +1794,48 @@ fn escape_cancels_external_conflict_while_saving_before_quit() {
     assert!(runtime.shell_request.is_none());
     assert_eq!(std::fs::read(path).unwrap(), b"external");
 }
+
+#[test]
+/// 普通文件命令等待未保存提示，提示内保存及冲突另存为仍能完成退出。
+fn draft_commands_respect_file_prompt_and_allow_its_save_actions() {
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("original.ziwei");
+    let alternate = directory.path().join("alternate.ziwei");
+    let mut runtime = document_runtime();
+    save_document_at(&mut runtime, original.clone());
+    runtime
+        .state
+        .workspace
+        .apply(Action::Toggle(crate::session::Visibility::Palace));
+    std::fs::write(&original, b"external").unwrap();
+    runtime.update(AppState::request_quit);
+    assert!(runtime.state.unsaved_prompt());
+
+    for command in [
+        AppState::request_new_draft,
+        AppState::request_open_draft,
+        AppState::request_save_draft,
+        AppState::request_save_as,
+    ] {
+        runtime.update(command);
+        assert!(runtime.state.unsaved_prompt());
+        assert!(!runtime.state.document.is_busy());
+    }
+
+    runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
+    settle_document_work(&mut runtime);
+    assert!(matches!(
+        runtime.state.document.confirmation(),
+        Some(crate::draft::Confirmation::ExternalChange(_))
+    ));
+
+    runtime.update(AppState::save_conflict_as);
+    runtime
+        .resolve_file_dialog(Some(alternate.clone()))
+        .unwrap();
+    runtime.frame(0.0);
+    settle_document_work(&mut runtime);
+    assert!(matches!(runtime.shell_request, Some(rune::Shell::Quit)));
+    assert_eq!(runtime.state.document.path(), Some(alternate.as_path()));
+    assert_eq!(std::fs::read(original).unwrap(), b"external");
+}

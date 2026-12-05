@@ -511,7 +511,9 @@ impl AppState {
 
     /// 请求普通保存，已有文档路径时直接进入指纹检查流程。
     pub(crate) fn request_save_draft(&mut self, tx: &mut Tx) {
-        self.save_draft_with_path(false, tx);
+        if self.file_commands_available() {
+            self.save_draft_with_path(false, tx);
+        }
     }
 
     /// 按当前草稿提示的剩余时间安排重绘；失败提示保留更久。
@@ -523,10 +525,7 @@ impl AppState {
 
     /// 冻结草稿后选择直接保存或另存为，并协调保存后的待执行动作。
     pub(super) fn save_draft_with_path(&mut self, save_as: bool, tx: &mut Tx) {
-        if self.is_closing()
-            || self.document.is_busy()
-            || (self.tasks.export.is_busy() && !self.saving_before_action())
-        {
+        if !self.can_start_draft_save() {
             return;
         }
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());
@@ -568,7 +567,7 @@ impl AppState {
 
     /// 空闲时打开系统文件面板，选定后由草稿模块后台读取和校验。
     pub(crate) fn request_open_draft(&mut self, tx: &mut Tx) {
-        if self.is_closing() || self.document.is_busy() || self.tasks.export.is_busy() {
+        if !self.file_commands_available() {
             return;
         }
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());

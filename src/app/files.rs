@@ -128,8 +128,7 @@ impl AppState {
             || self.file_prompt_active()
             || self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
-            || self.document.is_busy()
-            || self.tasks.export.is_busy()
+            || !self.draft_tasks_idle(false)
             || self.document.feedback().is_some_and(|(ok, _)| !ok)
         {
             return expired;
@@ -177,6 +176,32 @@ impl AppState {
         self.file_flow.pending.is_some()
     }
 
+    /// 普通工作区命令等待当前窗口操作或模态结束。
+    pub(super) fn workspace_commands_available(&self) -> bool {
+        !self.is_closing()
+            && !self.workspace.input_editor_open()
+            && !self.workspace.comment_dialog_open()
+            && !self.launch.active()
+            && self.help.is_none()
+            && !self.preferences_prompt_active()
+            && !self.file_prompt_active()
+    }
+
+    /// 普通文件命令同时受窗口交互与草稿读写状态约束。
+    pub(super) fn file_commands_available(&self) -> bool {
+        self.workspace_commands_available() && self.draft_tasks_idle(false)
+    }
+
+    /// 已确认的保存可在文件提示内启动，也可与导出收尾并行。
+    pub(super) fn can_start_draft_save(&self) -> bool {
+        !self.is_closing() && self.draft_tasks_idle(self.saving_before_action())
+    }
+
+    /// 只有等待文件操作的保存允许已有导出继续收尾。
+    fn draft_tasks_idle(&self, allow_during_export: bool) -> bool {
+        !self.document.is_busy() && (allow_during_export || !self.tasks.export.is_busy())
+    }
+
     /// 结束临时编辑并排队退出意图，由文件流程处理未保存保护。
     pub(crate) fn request_quit(&mut self, tx: &mut Tx) {
         self.request_exit(ExitIntent::Quit, tx);
@@ -213,11 +238,7 @@ impl AppState {
 
     /// 结束临时编辑并新建空白草稿；有未保存修改时先进入保存决策。
     pub(crate) fn request_new_draft(&mut self, tx: &mut Tx) {
-        if self.is_closing()
-            || self.file_prompt_active()
-            || self.document.is_busy()
-            || self.tasks.export.is_busy()
-        {
+        if !self.file_commands_available() {
             return;
         }
         self.workspace.commit_document_edits();
@@ -252,7 +273,7 @@ impl AppState {
                 if let Some((_, stage)) = &mut self.file_flow.pending {
                     *stage = Stage::Saving;
                 }
-                self.request_save_draft(tx);
+                self.save_draft_with_path(false, tx);
             }
         }
         tx.instant();
@@ -386,7 +407,9 @@ impl AppState {
 
     /// 强制打开保存面板选择新路径。
     pub(crate) fn request_save_as(&mut self, tx: &mut Tx) {
-        self.save_draft_with_path(true, tx);
+        if self.file_commands_available() {
+            self.save_draft_with_path(true, tx);
+        }
     }
 
     /// 放弃冲突目标的暂存写入，再从当前工作区重新发起另存为。
@@ -396,7 +419,7 @@ impl AppState {
         }
         self.document.confirm(false, self.waker.clone());
         self.document.take_save_outcome();
-        self.request_save_as(tx);
+        self.save_draft_with_path(true, tx);
     }
 }
 
