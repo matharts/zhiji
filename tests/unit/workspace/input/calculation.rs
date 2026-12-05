@@ -1,5 +1,6 @@
 use super::*;
 use zhiji_calendar::{LocalTimeResolution, LunarMonth, resolve_local_time};
+use zhiji_core::{Input, calculate, natal_foundation};
 
 /// 构造固定时区下已解析的出生时刻。
 fn local(y: u16, m: u8, d: u8, h: u8, min: u8) -> ResolvedLocalTime {
@@ -8,6 +9,23 @@ fn local(y: u16, m: u8, d: u8, h: u8, min: u8) -> ResolvedLocalTime {
         LocalTimeResolution::Unique(v) => v,
         _ => panic!("expected unique time"),
     }
+}
+
+/// 用日期结果重建完整排盘输入，核对共享前置结果。
+fn assert_date_uses_natal_foundation(result: &DerivedInput) {
+    let input = Input {
+        gender: result.input.gender,
+        stem: Some(result.input.stem),
+        branch: Some(result.input.branch),
+        ziwei: Some(result.input.ziwei),
+        month: Some(result.input.month),
+        hour: Some(result.input.hour),
+        ..Input::default()
+    };
+    let foundation = natal_foundation(input.stem, input.month, input.hour, input.main);
+    let chart = calculate(&input);
+    assert_eq!(foundation.main, chart.main);
+    assert_eq!(foundation.five_element, chart.five_element);
 }
 
 #[test]
@@ -45,6 +63,34 @@ fn birth_year_changes_at_lunar_new_year_even_after_spring() {
     .unwrap();
     assert_eq!(result.input.stem.name(), "癸");
     assert_eq!(result.input.branch.name(), "卯");
+    assert_date_uses_natal_foundation(&result);
+}
+
+#[test]
+/// 验证闰月进位和晚子换日在日期边界仍与完整排盘共用前置结果。
+fn date_boundaries_use_the_same_natal_foundation() {
+    let leap_month = LunarMonth::new(2, true).unwrap();
+    for day in [15, 16] {
+        let result = lunar_input(
+            LunarDate::new(2023, leap_month, day).unwrap(),
+            6,
+            Gender::Female,
+        )
+        .unwrap();
+        assert_date_uses_natal_foundation(&result);
+    }
+
+    let new_year_eve = local(2024, 2, 9, 23, 30);
+    for late_zi_next in [false, true] {
+        let result = solar_input(
+            new_year_eve,
+            Longitude::new(120.0).unwrap(),
+            late_zi_next,
+            Gender::Male,
+        )
+        .unwrap();
+        assert_date_uses_natal_foundation(&result);
+    }
 }
 
 #[test]
