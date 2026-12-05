@@ -93,9 +93,10 @@ pub(crate) fn assert_hidden_grid(
     }
 }
 
-/// 定位仓库固定视觉参考文件。
+/// Cargo 将测试工作目录设为当前包根目录。离屏进程需要可直接打开的绝对路径。
 pub(crate) fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    std::env::current_dir()
+        .expect("resolve the visual test working directory")
         .join("tests/fixtures/visual")
         .join(name)
 }
