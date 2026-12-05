@@ -10,6 +10,14 @@ mise exec -- node tools/verify.ts --help
 
 [桌面 CI](../.github/workflows/desktop.yml) · [官网 CI](../.github/workflows/website.yml)
 
+## PR 合并检查
+
+[合并检查工作流](../.github/workflows/merge-checks.yml)按 PR 的变更路径运行桌面或官网验证。桌面源码与打包配置跑桌面格式、Clippy、跨平台测试和视觉回归。官网目录跑类型检查、网站构建和 Chromium 检查。修改两端共用的使用帮助、排盘参考数据或检验工具时，两套都跑。独立文档只跑合并检查。
+
+在 GitHub 的 `main` 分支规则中，将 GitHub Actions 的 `Merge checks` 设为必需状态检查。改动检查名称时，先在测试 PR 上确认新的检查名与结果，再更新规则。
+
+安装包构建和签名仍由桌面工作流的推送和手动运行负责。发布与原生系统验收按[构建与发布](releasing.md)执行。
+
 ## 基准与样例
 
 参考数据来自固定版本的独立排盘实现，草稿样例来自已存档的旧版应用。只有行为有意改变时才更新受影响的基准，并审阅新旧差异。

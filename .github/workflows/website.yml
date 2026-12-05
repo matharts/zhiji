@@ -2,7 +2,7 @@ name: Website
 
 on:
   push:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
     inputs:
       mirror_latest_updates:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: website-${{ github.ref }}
   # 主分支可能正在写入 COS，等本次部署完成再开始下一次。
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
