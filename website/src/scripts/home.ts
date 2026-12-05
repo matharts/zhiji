@@ -1,6 +1,7 @@
 import { gsap } from "gsap";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
+import { bindSceneLifecycle } from "./scene-lifecycle.ts";
 import { mountScene } from "./scene.ts";
 import "./flight-demo.ts";
 
@@ -8,9 +9,6 @@ const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 const finePointer = window.matchMedia("(pointer: fine)");
 // 功能尚未挂载时使用空回调，允许偏好变化和页面退出统一执行清理。
 let cleanMotion = () => {};
-// 异步场景挂载成功后替换为实际 GPU 资源清理函数。
-let cleanScene = () => {};
-let sceneRevision = 0;
 
 /** 清理旧动画后按动效和指针偏好安装滚动效果，并保留可逆清理入口。 */
 function setupMotion() {
@@ -41,31 +39,11 @@ function setupMotion() {
     };
 }
 
-/** 用递增版本拒绝过期异步挂载，偏好已变化时立即释放晚到场景。 */
-async function setupScene() {
-    const revision = ++sceneRevision;
-    cleanScene();
-    cleanScene = () => {};
-    if (!reduced.matches) {
-        const dispose = await mountScene();
-        if (revision !== sceneRevision || reduced.matches) dispose();
-        else cleanScene = dispose;
-    }
-}
-
-/** 将最新媒体偏好同时应用到页面动效和三维场景。 */
-function updatePreferences() {
-    setupMotion();
-    setupScene();
-}
-reduced.addEventListener("change", updatePreferences);
+reduced.addEventListener("change", setupMotion);
 finePointer.addEventListener("change", setupMotion);
-window.addEventListener("pagehide", () => {
-    sceneRevision += 1;
-    cleanMotion();
-    cleanScene();
-});
+window.addEventListener("pagehide", () => cleanMotion());
 window.addEventListener("pageshow", (event) => {
-    if (event.persisted) updatePreferences();
+    if (event.persisted) setupMotion();
 });
-updatePreferences();
+setupMotion();
+bindSceneLifecycle(mountScene, reduced);

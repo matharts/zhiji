@@ -29,20 +29,35 @@ interface TimeLink {
 interface WebGpuBackendFields { isWebGPUBackend?: boolean; device?: { lost: Promise<unknown> }; }
 
 /** 用已验证参考样例的三份副本组成空间演示；失败保留静态回退，返回完整清理函数。 */
-export async function mountScene(): Promise<() => void> {
+export async function mountScene(signal: AbortSignal): Promise<(() => Promise<void>) | undefined> {
     const host = document.querySelector<HTMLElement>("[data-hero-art]");
     const canvas = host?.querySelector<HTMLCanvasElement>("[data-hero-canvas]");
-    if (!host || !canvas || !navigator.gpu) return () => {};
+    if (!host || !canvas || !navigator.gpu || signal.aborted) return;
 
     host.classList.add("is-loading");
+    const showPoster = () => host.classList.remove("is-ready", "is-loading");
+    signal.addEventListener("abort", showPoster, { once: true });
+
     let cleanupRenderer: Three.WebGPURenderer | undefined;
     let cleanupResources = () => {};
+    let cleanupScene: (() => Promise<void>) | undefined;
+    let surfaceDisposal: Promise<void> | undefined;
+    const releaseSurface = () => {
+        if (!surfaceDisposal) {
+            showPoster();
+            cleanupResources();
+            surfaceDisposal = cleanupRenderer?.dispose() ?? Promise.resolve();
+        }
+        return surfaceDisposal;
+    };
+
     try {
         // 分别加载核心与渲染器源码，避免聚合入口引入未使用的节点导出。
         const [THREE, { default: WebGPURenderer }] = await Promise.all([
             import("three/src/Three.Core.js"),
             import("three/src/renderers/webgpu/WebGPURenderer.js"),
         ]);
+        signal.throwIfAborted();
         const renderer = new WebGPURenderer({
             canvas,
             alpha: true,
@@ -50,11 +65,11 @@ export async function mountScene(): Promise<() => void> {
         });
         cleanupRenderer = renderer;
         await renderer.init();
+        signal.throwIfAborted();
         const backend = renderer.backend as unknown as WebGpuBackendFields;
         if (!backend.isWebGPUBackend) {
-            renderer.dispose();
-            host.classList.remove("is-loading");
-            return () => {};
+            await releaseSurface();
+            return;
         }
 
         const scene = new THREE.Scene();
@@ -301,6 +316,7 @@ export async function mountScene(): Promise<() => void> {
         }
         const glowTexture = makeGlowTexture();
         const { createPrelude } = await import("./scene-prelude.ts");
+        signal.throwIfAborted();
         const prelude = createPrelude(chart, { geometries, materials, textures }, glowTexture);
         const layerMatrices = layers.map(layer => layer.group.matrix);
 
@@ -848,35 +864,28 @@ export async function mountScene(): Promise<() => void> {
                 cancelAnimationFrame(frame);
             }
         };
-        let densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+        let densityQuery: MediaQueryList | undefined;
         // 屏幕像素密度变化后重建媒体查询并更新渲染分辨率。
         const onDensityChange = () => {
-            densityQuery.removeEventListener("change", onDensityChange);
+            densityQuery?.removeEventListener("change", onDensityChange);
             onResize();
             densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
             densityQuery.addEventListener("change", onDensityChange);
         };
-        densityQuery.addEventListener("change", onDensityChange);
         const observer = new IntersectionObserver(([entry]) => {
             visible = entry.isIntersecting;
             restart();
         });
-        observer.observe(host);
-        window.addEventListener("resize", onResize, { passive: true });
-        window.addEventListener("pointermove", onPointer, { passive: true });
-        document.addEventListener("visibilitychange", restart);
-        motionToggle?.addEventListener("click", toggleMotion);
-        replayButton?.addEventListener("click", replayScene);
 
         // 幂等撤销时间轴、监听器和全部 GPU 资源，设备丢失也复用该入口。
         const dispose = () => {
-            if (disposed) return;
+            if (disposed) return releaseSurface();
             disposed = true;
             cancelAnimationFrame(frame);
             choreography.kill();
             motionLoop.kill();
             observer.disconnect();
-            densityQuery.removeEventListener("change", onDensityChange);
+            densityQuery?.removeEventListener("change", onDensityChange);
             window.removeEventListener("resize", onResize);
             window.removeEventListener("pointermove", onPointer);
             document.removeEventListener("visibilitychange", restart);
@@ -890,24 +899,31 @@ export async function mountScene(): Promise<() => void> {
                 if (motionLabel) motionLabel.textContent = "暂停动画";
                 if (motionIcon) motionIcon.dataset.state = "playing";
             }
-            host.classList.remove("is-ready", "is-loading");
-            cleanupResources();
-            renderer.dispose();
+            return releaseSurface();
         };
-        backend.device?.lost.then(dispose);
+        cleanupScene = dispose;
         resize();
-        // 提前编译节点材质，避免开场首次显现阴阳或粒子时临时建立渲染管线。
+        // 材质编译期间暂不注册页面监听器，也不开始绘制。
         await renderer.compileAsync(scene, camera);
+        signal.throwIfAborted();
+        onDensityChange();
+        observer.observe(host);
+        window.addEventListener("resize", onResize, { passive: true });
+        window.addEventListener("pointermove", onPointer, { passive: true });
+        document.addEventListener("visibilitychange", restart);
+        motionToggle?.addEventListener("click", toggleMotion);
+        replayButton?.addEventListener("click", replayScene);
+        void backend.device?.lost.then(dispose).catch((error: unknown) => {
+            console.warn("WebGPU background cleanup failed.", error);
+        });
         restart();
         return dispose;
     } catch (error) {
-        cleanupResources();
-        cleanupRenderer?.dispose();
-        host.classList.remove("is-ready", "is-loading");
-        console.warn(
-            "WebGPU background unavailable; using the static chart example.",
-            error,
-        );
-        return () => {};
+        if (!signal.aborted) {
+            console.warn("WebGPU background unavailable; using the static chart example.", error);
+        }
+        await (cleanupScene ?? releaseSurface)();
+    } finally {
+        signal.removeEventListener("abort", showPoster);
     }
 }
