@@ -6,7 +6,7 @@ use zhiji_ui::ColorToken;
 use super::motion::LabelMotion;
 use super::{
     BIRTH_WEIGHT, BLACK, DETAIL_INK, Drawing, FONT, PAPER, SELF_WEIGHT, TRANSFORM_INK, WHITE,
-    geometry, grid, inward,
+    geometry, grid, inward, text_style,
 };
 use crate::color::Palette;
 use crate::session::{Display, Flying};
@@ -130,20 +130,25 @@ impl<'a> Painter<'a> {
             }
         }
         if let Some(name) = palace.decade_name.filter(|_| display.palace) {
-            // Windows 低 DPI 窗口补齐与宫职、星曜相同的基线修正；
-            // macOS/Linux 保留现有参考位置，2× 复制图片也不受影响。
-            let offset = if cfg!(target_os = "windows") {
-                baseline_offset
-            } else {
-                0.0
-            };
+            let value = crate::i18n::chart_t(name);
+            let weight = 600.0;
+            let style = text_style(FONT, weight);
+            let [center_x, center_y] = grid::DECADE_LABEL_CENTER;
+            // 使用真实字形的中心，避免字面留白及平台基线差异使文字偏离格框。
+            let [ink_x, ink_y] = rune::text::ink(&value, style).map_or_else(
+                || {
+                    let (width, height) = rune::text::measure(&value, &[], style, None);
+                    [width / 2.0, height / 2.0]
+                },
+                |ink| ink.centre(),
+            );
             out.label(
-                crate::i18n::chart_t(name),
-                [x + 75.0, y + 102.90625 + offset],
+                value,
+                [x + center_x - ink_x, y + center_y - ink_y],
                 FONT,
-                600.0,
+                weight,
                 BLACK,
-                true,
+                false,
             )
             .identify(
                 format!("decade-name-{}", palace.branch.index()),

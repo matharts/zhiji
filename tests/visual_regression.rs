@@ -241,6 +241,81 @@ fn chart_matches_original_reference_independently_of_window_layout() {
 
 #[test]
 #[ignore = "requires a GPU adapter for headless screenshots"]
+/// 按真实渲染像素核对大限宫职与横栏的水平、垂直中心。
+fn decade_label_ink_is_centered_in_the_cell() {
+    let binary = Path::new(env!("CARGO_BIN_EXE_zhiji"));
+    let directory = tempfile::tempdir().unwrap();
+    let cells = [
+        (55, 130),
+        (205, 130),
+        (355, 130),
+        (505, 130),
+        (55, 280),
+        (505, 280),
+        (55, 430),
+        (505, 430),
+        (55, 580),
+        (205, 580),
+        (355, 580),
+        (505, 580),
+    ];
+    for scale in [1usize, 2] {
+        let output = directory.path().join(format!("decade-{scale}.png"));
+        run(
+            binary,
+            &[
+                "--scene",
+                "reference",
+                "--crop",
+                "chart",
+                "--snap",
+                output.to_str().unwrap(),
+                "--at",
+                "0",
+                "--size",
+                "1300x800",
+                "--scale",
+                &scale.to_string(),
+            ],
+        );
+        let image = Image::read(&output);
+        for (left, top) in cells {
+            let (mut min_x, mut min_y) = (usize::MAX, usize::MAX);
+            let (mut max_x, mut max_y) = (0, 0);
+            // 留出格线周围的像素，只统计横栏内文字的深色笔画。
+            for y in (top + 3) * scale..(top + 22) * scale {
+                for x in (left + 20) * scale..(left + 80) * scale {
+                    let offset = (y * image.width as usize + x) * 4;
+                    if image.rgba[offset..offset + 3]
+                        .iter()
+                        .all(|&channel| channel < 120)
+                    {
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x);
+                        max_y = max_y.max(y);
+                    }
+                }
+            }
+            assert_ne!(
+                min_x,
+                usize::MAX,
+                "{scale}x missing label at ({left}, {top})"
+            );
+            let center_x = (min_x + max_x + 1) as f32 / (2 * scale) as f32;
+            let center_y = (min_y + max_y + 1) as f32 / (2 * scale) as f32;
+            let dx = center_x - (left as f32 + 50.0);
+            let dy = center_y - (top as f32 + 12.5);
+            assert!(
+                dx.abs() <= 1.0 && dy.abs() <= 1.0,
+                "{scale}x label at ({left}, {top}): center offset ({dx}, {dy})"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter for headless screenshots"]
 /// 验证顶部离心代码位于外侧留白中心。
 fn top_outward_code_is_centered_in_the_outer_white_margin() {
     let binary = Path::new(env!("CARGO_BIN_EXE_zhiji"));

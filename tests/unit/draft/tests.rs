@@ -82,6 +82,45 @@ fn draft_round_trip_preserves_chart_display_flying_and_editable_marks() {
 }
 
 #[test]
+/// 将分数坐标的矩形和画笔拖到盘边，再保存并恢复完整标注。
+fn draft_round_trips_marks_resized_to_the_chart_edge() {
+    use crate::annotation::MarkKind;
+    use crate::chart::SIZE;
+
+    let directory = tempfile::tempdir().unwrap();
+    let session = Session::default();
+    let original_corner = [620.0_f32.next_up(), 150.0];
+    let chart_edge = [SIZE, original_corner[1]];
+
+    for tool in [Tool::Rectangle, Tool::Pen] {
+        let mut marking = Marking::default();
+        marking.select(tool);
+        marking.gesture(Phase::Down, false, [610.0, 120.0]);
+        marking.gesture(Phase::Move, false, [615.0, 135.0]);
+        marking.gesture(Phase::Up, false, original_corner);
+        marking.select(Tool::Select);
+        assert!(marking.select_index(0));
+        marking.gesture(Phase::Down, false, original_corner);
+        marking.gesture(Phase::Move, false, chart_edge);
+        marking.gesture(Phase::Up, false, chart_edge);
+
+        let path = directory.path().join(format!("{tool:?}.ziwei"));
+        let saved = save_checked(Draft::capture(&session, &marking), path.clone(), None)
+            .unwrap_or_else(|error| panic!("resized {tool:?} could not be saved: {error:?}"));
+        assert!(matches!(saved, SaveResult::Saved { .. }));
+        let opened = open_file(path).unwrap();
+        let restored = install(opened.into_parts().0);
+        assert_eq!(restored.marking_for_test().marks(), marking.marks());
+        let corner = match &marking.marks()[0].kind {
+            MarkKind::Rectangle(_, corner) => *corner,
+            MarkKind::Pen(points) => *points.last().unwrap(),
+            kind => panic!("unexpected annotation: {kind:?}"),
+        };
+        assert_eq!(corner, chart_edge, "{tool:?}");
+    }
+}
+
+#[test]
 /// 验证独立保存的 v4 样例仍可读取和往返。
 fn previously_saved_v4_draft_remains_readable_and_round_trips() {
     let bytes = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
