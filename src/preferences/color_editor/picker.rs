@@ -149,13 +149,13 @@ impl Picker {
         color
     }
 
-    /// 按参考输入过滤规则解析六或八位颜色，不完整文本暂不提交。
-    pub(crate) fn apply_text(&mut self) -> Option<(Rgb, u8)> {
+    /// 解析有效十六进制颜色，按目标决定是否接受透明度。
+    pub(crate) fn apply_text(&mut self, allows_opacity: bool) -> Option<(Rgb, u8)> {
         let raw = &self.edit.text;
         let filtered: String = raw
             .chars()
             .filter(char::is_ascii_hexdigit)
-            .take(8)
+            .take(if allows_opacity { 8 } else { 6 })
             .collect();
         if !matches!(filtered.len(), 6 | 8) {
             let visible: String = filtered.chars().take(6).collect();
@@ -165,7 +165,11 @@ impl Picker {
             return None;
         }
         // 参考实现过滤显示文本，却使用原始输入解析颜色。
-        let (color, opacity) = Rgb::parse_with_opacity(raw).unwrap_or((Rgb(0, 0, 0), 255));
+        let (color, opacity) = if allows_opacity {
+            Rgb::parse_with_opacity(raw).unwrap_or((Rgb(0, 0, 0), 255))
+        } else {
+            (Rgb::parse(&filtered)?, 255)
+        };
         let (hue, saturation, value) = color.hsv();
         self.hue = hue;
         self.saturation = saturation;

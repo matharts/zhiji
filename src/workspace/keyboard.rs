@@ -56,7 +56,7 @@ impl Workspace {
         if matches!(event.key, Key::Command('z'))
             && !event.mods.shift
             && self.marking().text().is_none()
-            && self.color_editor.active_color().is_none()
+            && self.color_editor.active_target().is_none()
             && self.marking().can_undo()
         {
             self.marking_mut().undo();
@@ -66,7 +66,7 @@ impl Workspace {
         if (matches!(event.key, Key::Command('z')) && event.mods.shift
             || matches!(event.key, Key::Command('y')))
             && self.marking().text().is_none()
-            && self.color_editor.active_color().is_none()
+            && self.color_editor.active_target().is_none()
             && self.marking().can_redo()
         {
             self.marking_mut().redo();

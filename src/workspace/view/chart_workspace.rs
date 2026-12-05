@@ -1,10 +1,11 @@
 //! 屏幕命盘的宫位操作、标注交互及文字编辑层。
 
-use rune::{Curve, Cx, El, Image, LoopSpec, PointerPress, Tx, el};
+use rune::{Curve, Cx, El, LoopSpec, PointerPress, Tx, el};
 use zhiji_ui::{ColorToken, color, input, menu_item, menu_panel};
 
 use super::WorkspaceHost;
 use crate::annotation::{Marking, Tool, selection::SelectionAction};
+use crate::assets::SealGraphic;
 use crate::chart::{Layout, SIZE, palace_rect, render_with_motion};
 use crate::i18n::{LocalizedEl, t};
 use crate::session::Action;
@@ -114,7 +115,7 @@ pub(crate) fn comment_entry<S: WorkspaceHost>(
 /// 在命盘绘制上叠加宫位点击、标注手势、文字输入和选择层。
 pub(crate) fn render_interactive<S: WorkspaceHost>(
     host: &S,
-    seal: Option<&Image>,
+    seal: Option<SealGraphic<'_>>,
     scale: f32,
     layout: Layout,
     animate_scale: bool,

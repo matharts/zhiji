@@ -4,7 +4,9 @@ use rune::{
     Curve, Easing, El, LineCap, ScrollSpec, Shape, Spring, Transition, Tx, canvas, col, el, row,
 };
 
+use super::color_editor::ColorTarget;
 use super::color_editor::view::{color_controls, color_reset};
+use super::seal::SealPreset;
 use super::settings::{
     AppearanceMode, ChineseVariant, DateModePreference, ExportScale, MotionMode, PreferenceChange,
     UiScale,
@@ -190,7 +192,7 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
     )
 }
 
-/// 组合外观、动效、字号、向心标记和盘面配色设置。
+/// 组合外观、动效、字号、盘面配色和来因印章设置。
 fn appearance_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
     let preferences = state.preferences();
     col()
@@ -289,6 +291,109 @@ fn appearance_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
                         .child(color_reset::<S>()),
                 ),
         )
+        .child(seal_options(state))
+}
+
+/// 在外观页显示传统色预设，以日夜实际印底标识选项。
+fn seal_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
+    let night = zhiji_ui::is_night();
+    let appearance = state.preferences().workspace.seal_appearance;
+    let custom_open = state.color_editor().active_target() == Some(ColorTarget::Seal);
+    let mut presets = col()
+        .key("seal-presets")
+        .w_full()
+        .gap(6.0)
+        .role("radiogroup")
+        .local_label("来因印章配色预设")
+        .focus_group();
+    for group in SealPreset::OPTIONS.chunks(3) {
+        let mut options = row().w_full().equal_columns(3).gap(6.0);
+        for &(preset, key, title, meaning) in group {
+            let selected = appearance.preset() == Some(preset);
+            let tile = ChoiceOption::new(format!("seal-preset-{key}"), t(title), selected)
+                .size(1.0, 28.0)
+                .fill_width()
+                .borderless()
+                .content(
+                    row()
+                        .gap(7.0)
+                        .center_y()
+                        .child(seal_swatch(preset.colors(night).surface))
+                        .child(regular_label(title, 12.0, ColorToken::InkBody))
+                        .a11y_hidden(),
+                )
+                .on_select_tx(move |state: &mut S, tx| {
+                    state.edit_colors().close_color();
+                    let mut appearance = state.preferences().workspace.seal_appearance;
+                    appearance.select_preset(preset);
+                    state.change_preference(PreferenceChange::SealAppearance(appearance));
+                    tx.instant();
+                })
+                .build()
+                .local_help(meaning);
+            options = options.child(if selected {
+                tile
+            } else {
+                tile.fill(color(ColorToken::Canvas))
+            });
+        }
+        presets = presets.child(options);
+    }
+    let custom_surface = appearance.custom_surface(night);
+    let custom = zhiji_ui::hover_feedback(
+        row()
+            .key(ColorTarget::Seal.trigger())
+            .h(26.0)
+            .px(8.0)
+            .gap(7.0)
+            .center_y()
+            .radius(5.0)
+            .fill(color(if appearance.preset().is_none() {
+                ColorToken::AccentSurface
+            } else {
+                ColorToken::Canvas
+            }))
+            .hover(color(ColorToken::AccentSurfaceHover))
+            .role("button")
+            .local_label("自定义来因印章颜色")
+            .local_help("自定义印底颜色，浅色与深色外观共用")
+            .a11y_value(custom_surface.hex())
+            .expanded(custom_open)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
+            .child(regular_label("自定义", 12.0, ColorToken::InkBody).a11y_hidden())
+            .child(seal_swatch(custom_surface).key("seal-custom-anchor"))
+            .on_press_tx(move |state: &mut S, tx| {
+                state.edit_colors().open_seal(night);
+                tx.animated();
+            }),
+    );
+    col()
+        .key("settings-seal-colors")
+        .w_full()
+        .px(10.0)
+        .pt(4.0)
+        .pb(10.0)
+        .gap(7.0)
+        .child(
+            row()
+                .w_full()
+                .h(28.0)
+                .center_y()
+                .justify_between()
+                .child(regular_label("来因印章", 13.0, ColorToken::InkHeading))
+                .child(custom),
+        )
+        .child(presets)
+}
+
+/// 给浅色和深色印底保留一致的可见边缘。
+fn seal_swatch(surface: crate::color::Rgb) -> El {
+    el().size(13.0, 13.0)
+        .radius(3.0)
+        .fill(surface.into())
+        .border(1.0, color(ColorToken::BorderSoft))
+        .a11y_hidden()
 }
 
 /// 组合取数方式、换日规则和显示记忆偏好。

@@ -191,11 +191,9 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
         });
     let chart_view = chart_workspace::render_interactive::<AppState>(
         state,
-        if night {
-            state.night_seal.as_ref()
-        } else {
-            state.seal.as_ref()
-        },
+        state
+            .seal_images
+            .map(|images| images.graphic(state.workspace.preferences().seal_appearance, night)),
         cx.env().scale,
         chart_layout,
         state.workspace.presentation().animate_chart_scale() && !window_is_resizing,
@@ -279,7 +277,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 tx.live_only();
             }
         });
-    if state.workspace.color_editor().active_color().is_some()
+    if state.workspace.color_editor().active_target().is_some()
         || state.workspace.marking().text().is_some()
         || state.workspace.marking().palette_open()
     {
@@ -440,12 +438,9 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ) {
         root = root.child(picker);
     }
-    if let Some(transformation) = state.workspace.color_editor().active_color() {
+    if let Some(target) = state.workspace.color_editor().active_target() {
         if let Some(panel) = color_editor::color_overlay(state) {
-            root = root.child(panel.focus_return(format!(
-                "color-{}",
-                crate::transformation::index(transformation)
-            )));
+            root = root.child(panel.focus_return(target.trigger()));
         }
         if let Some(arrow) = color_editor::color_arrow(state) {
             root = root.child(arrow);

@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use super::seal::SealAppearance;
 use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
 pub(crate) use crate::i18n::ChineseVariant;
@@ -178,6 +179,7 @@ pub(crate) struct WorkspacePreferences {
     pub(crate) chinese_variant: ChineseVariant,
     pub(crate) chart_chinese_variant: ChineseVariant,
     pub(crate) inward_label_position: InwardLabelPosition,
+    pub(crate) seal_appearance: SealAppearance,
     pub(crate) restore_layout: bool,
     pub(crate) remember_display: bool,
     pub(crate) export_scale: ExportScale,
@@ -194,6 +196,7 @@ impl Default for WorkspacePreferences {
             chinese_variant: ChineseVariant::Simplified,
             chart_chinese_variant: ChineseVariant::Simplified,
             inward_label_position: InwardLabelPosition::default(),
+            seal_appearance: SealAppearance::default(),
             restore_layout: true,
             remember_display: false,
             export_scale: ExportScale::High,
@@ -257,6 +260,7 @@ pub(crate) enum PreferenceChange {
     ChineseVariant(ChineseVariant),
     ChartChineseVariant(ChineseVariant),
     InwardLabelPosition(InwardLabelPosition),
+    SealAppearance(SealAppearance),
     RestoreLayout(bool),
     RememberDisplay(bool),
     ExportScale(ExportScale),
@@ -266,7 +270,7 @@ pub(crate) enum PreferenceChange {
 
 impl PreferenceValues {
     /// 加载和恢复共用同一份字段到操作映射，新增设置只补这一处。
-    pub(crate) fn changes(self) -> [PreferenceChange; 13] {
+    pub(crate) fn changes(self) -> [PreferenceChange; 14] {
         [
             PreferenceChange::AutomaticUpdates(self.automatic_updates),
             PreferenceChange::Appearance(self.workspace.appearance),
@@ -276,6 +280,7 @@ impl PreferenceValues {
             PreferenceChange::ChineseVariant(self.workspace.chinese_variant),
             PreferenceChange::ChartChineseVariant(self.workspace.chart_chinese_variant),
             PreferenceChange::InwardLabelPosition(self.workspace.inward_label_position),
+            PreferenceChange::SealAppearance(self.workspace.seal_appearance),
             PreferenceChange::RestoreLayout(self.workspace.restore_layout),
             PreferenceChange::RememberDisplay(self.workspace.remember_display),
             PreferenceChange::ExportScale(self.workspace.export_scale),

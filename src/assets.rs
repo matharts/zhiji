@@ -1,37 +1,78 @@
 //! 原生窗口和离屏图片绘制共用的图像资源。
 
-use rune::{Image, ImageCache, Waker};
+use std::sync::OnceLock;
+
+use rune::{El, Image, ImageCache, Waker, el};
+use zhiji_ui::ColorToken;
+
+use crate::preferences::seal::{SealAppearance, SealColors, SealPreset};
 
 /// 来因印章的 SVG 画布尺寸，供解码和盘面布局共用。
-pub(crate) const SEAL_SIZE: (f32, f32) = (26.0, 43.0);
+const SEAL_SIZE: (f32, f32) = (26.0, 43.0);
+const SEAL_SOURCE: &str = include_str!("../assets/icons/laiyin.svg");
 
-/// 解码日间来因印章，内嵌资源无效属于构建资源不变量被破坏。
-pub(crate) fn seal(wake: Waker) -> Image {
-    let cache = ImageCache::new(wake);
-    let seal = cache.svg(
-        &include_bytes!("../assets/icons/laiyin.svg")[..],
-        SEAL_SIZE.1,
-        2.0,
-    );
-    seal.wait().expect("reference seal SVG must decode");
-    seal
+pub(crate) struct SealImages {
+    day: Image,
+    night: Image,
+    ink: Image,
 }
 
-/// 使用夜间印文和朱底的颜色，同步解码同一枚印章。
-pub(crate) fn night_seal(wake: Waker) -> Image {
-    let cache = ImageCache::new(wake);
-    let source = include_str!("../assets/icons/laiyin.svg")
-        .replace(
-            zhiji_ui::ColorToken::SealInk.hex(false),
-            zhiji_ui::ColorToken::SealInk.hex(true),
+/// 跨窗口与后台导出共用已解码的印面和字形，拖动颜色时只更新着色值。
+pub(crate) fn seal_images(wake: Waker) -> &'static SealImages {
+    static IMAGES: OnceLock<SealImages> = OnceLock::new();
+    IMAGES.get_or_init(|| {
+        let cache = ImageCache::new(wake);
+        let day = cache.svg(SEAL_SOURCE.as_bytes(), SEAL_SIZE.1, 2.0);
+        let night = SEAL_SOURCE
+            .replace(
+                ColorToken::SealInk.hex(false),
+                ColorToken::SealInk.hex(true),
+            )
+            .replace(
+                ColorToken::SealSurface.hex(false),
+                ColorToken::SealSurface.hex(true),
+            );
+        let night = cache.svg(night.into_bytes(), SEAL_SIZE.1, 2.0);
+        let ink = SEAL_SOURCE.replace(ColorToken::SealSurface.hex(false), "none");
+        let ink = cache.svg(ink.into_bytes(), SEAL_SIZE.1, 2.0);
+        for image in [&day, &night, &ink] {
+            image.wait().expect("reference seal SVG must decode");
+        }
+        SealImages { day, night, ink }
+    })
+}
+
+pub(crate) struct SealGraphic<'a> {
+    face: &'a Image,
+    recolor: Option<(&'a Image, SealColors)>,
+}
+
+impl SealImages {
+    /// 赭红沿用原图，其余配色复用原印面轮廓和单独的篆文图层。
+    pub(crate) fn graphic(&self, appearance: SealAppearance, night: bool) -> SealGraphic<'_> {
+        SealGraphic {
+            face: if night { &self.night } else { &self.day },
+            recolor: (appearance.preset() != Some(SealPreset::Ochre))
+                .then(|| (&self.ink, appearance.colors(night))),
+        }
+    }
+}
+
+impl SealGraphic<'_> {
+    /// 以同尺寸叠合印底和篆文，保持原图的格线对齐和动画位置。
+    pub(crate) fn element(&self) -> El {
+        let (width, height) = SEAL_SIZE;
+        let face = el().size(width, height).pixels(self.face.pixels());
+        let Some((ink, colors)) = self.recolor else {
+            return face;
+        };
+        face.pixels_tint(colors.surface.into()).child(
+            el().size(width, height)
+                .absolute(0.0, 0.0)
+                .pixels(ink.pixels())
+                .pixels_tint(colors.ink.into()),
         )
-        .replace(
-            zhiji_ui::ColorToken::SealSurface.hex(false),
-            zhiji_ui::ColorToken::SealSurface.hex(true),
-        );
-    let seal = cache.svg(source.into_bytes(), SEAL_SIZE.1, 2.0);
-    seal.wait().expect("reference seal SVG must decode");
-    seal
+    }
 }
 
 /// 加载内嵌应用 PNG 图标，供窗口身份展示使用。

@@ -1,8 +1,9 @@
-//! 飞宫配色的临时状态、字段提交和可取消拖动事务。
+//! 飞宫与印章配色的临时状态、字段提交和可取消拖动事务。
 
 pub(crate) mod view;
 
-use crate::color::Palette;
+use super::seal::SealAppearance;
+use crate::color::{Palette, Rgb};
 use crate::transformation;
 use rune::{Phase, Pixels, TextEdit};
 use zhiji_core::Transformation;
@@ -10,6 +11,35 @@ mod picker;
 
 pub(crate) use picker::Format;
 use picker::{DragSnapshot, PendingEdit, Picker};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColorTarget {
+    Flying(Transformation),
+    Seal,
+}
+
+impl ColorTarget {
+    /// 颜色触发器同时用来定位弹层，并在关闭时恢复焦点。
+    pub(crate) fn trigger(self) -> String {
+        match self {
+            Self::Flying(value) => format!("color-{}", transformation::index(value)),
+            Self::Seal => "seal-custom".to_owned(),
+        }
+    }
+
+    /// 飞宫色允许透明，印底保持实色以保证篆字和底色的对比度。
+    pub(crate) fn allows_opacity(self) -> bool {
+        matches!(self, Self::Flying(_))
+    }
+
+    /// 格式记忆按四化及印章分别存放。
+    fn index(self) -> usize {
+        match self {
+            Self::Flying(value) => transformation::index(value),
+            Self::Seal => Transformation::ALL.len(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ColorField {
@@ -67,23 +97,23 @@ pub(crate) enum ColorSlider {
 
 pub(crate) struct ColorEditor {
     picker: Option<ActivePicker>,
-    formats: [Format; 4],
+    formats: [Format; Transformation::ALL.len() + 1],
     hovered_field: Option<ColorField>,
     inactive_edit: TextEdit,
 }
 
 struct ActivePicker {
-    transformation: Transformation,
+    target: ColorTarget,
     state: Picker,
     drag: Option<DragSnapshot>,
 }
 
 impl Default for ColorEditor {
-    /// 创建关闭的编辑器，各四化默认记忆 HEX 格式。
+    /// 创建关闭的编辑器，各颜色默认记忆 HEX 格式。
     fn default() -> Self {
         Self {
             picker: None,
-            formats: [Format::Hex; 4],
+            formats: [Format::Hex; Transformation::ALL.len() + 1],
             hovered_field: None,
             inactive_edit: TextEdit::new(""),
         }
@@ -94,7 +124,7 @@ impl ColorEditor {
     /// 借用活动调色器所需的只读视图，不泄漏内部可变状态。
     pub(crate) fn picker(&self) -> Option<PickerView<'_>> {
         self.picker.as_ref().map(|picker| PickerView {
-            transformation: picker.transformation,
+            target: picker.target,
             format: picker.state.format,
             format_menu_open: picker.state.format_menu_open,
             format_highlight: picker.state.format_highlight,
@@ -110,9 +140,18 @@ impl ColorEditor {
         })
     }
 
-    /// 返回正在编辑的四化颜色，面板关闭时为空。
+    /// 返回正在编辑的颜色，面板关闭时为空。
+    pub(crate) fn active_target(&self) -> Option<ColorTarget> {
+        self.picker.as_ref().map(|picker| picker.target)
+    }
+
+    #[cfg(test)]
+    /// 返回旧有飞宫测试关心的活动四化。
     pub(crate) fn active_color(&self) -> Option<Transformation> {
-        self.picker.as_ref().map(|picker| picker.transformation)
+        match self.active_target() {
+            Some(ColorTarget::Flying(value)) => Some(value),
+            _ => None,
+        }
     }
 
     /// 读取当前悬停字段，用于显示数值步进器。
@@ -129,18 +168,22 @@ impl ColorEditor {
         }
     }
 
-    /// 将临时编辑器与会话有效配色绑定为同一生命周期的编辑事务。
-    pub(crate) fn with_palette<'a>(&'a mut self, palette: &'a mut Palette) -> ColorEdit<'a> {
+    /// 将临时编辑器绑定到两种配色各自的存储位置。
+    pub(crate) fn with_colors<'a>(
+        &'a mut self,
+        palette: &'a mut Palette,
+        seal: &'a mut SealAppearance,
+    ) -> ColorEdit<'a> {
         ColorEdit {
             editor: self,
-            palette,
+            colors: ColorValues { palette, seal },
         }
     }
 }
 
 /// 渲染活动调色器所需的不可变借用数据。
 pub(crate) struct PickerView<'a> {
-    pub(crate) transformation: Transformation,
+    pub(crate) target: ColorTarget,
     pub(crate) format: Format,
     pub(crate) format_menu_open: bool,
     pub(crate) format_highlight: Format,
@@ -158,7 +201,45 @@ pub(crate) struct PickerView<'a> {
 /// 界面编辑状态与会话有效配色的临时绑定。
 pub(crate) struct ColorEdit<'a> {
     editor: &'a mut ColorEditor,
+    colors: ColorValues<'a>,
+}
+
+struct ColorValues<'a> {
     palette: &'a mut Palette,
+    seal: &'a mut SealAppearance,
+}
+
+impl ColorValues<'_> {
+    /// 读取编辑目标的有效 RGB，印章编辑期间使用自定义色。
+    fn color(&self, target: ColorTarget) -> Rgb {
+        match target {
+            ColorTarget::Flying(value) => self.palette.color(value),
+            ColorTarget::Seal => self.seal.colors(false).surface,
+        }
+    }
+
+    /// 只有飞宫配色存在透明度。
+    fn opacity(&self, target: ColorTarget) -> u8 {
+        match target {
+            ColorTarget::Flying(value) => self.palette.opacity(value),
+            ColorTarget::Seal => 255,
+        }
+    }
+
+    /// 将编辑或回滚后的 RGB 写入相应配色。
+    fn set_color(&mut self, target: ColorTarget, color: Rgb) {
+        match target {
+            ColorTarget::Flying(value) => self.palette.set_color(value, color),
+            ColorTarget::Seal => self.seal.select_custom(color),
+        }
+    }
+
+    /// 将透明度写入支持该属性的飞宫配色。
+    fn set_opacity(&mut self, target: ColorTarget, opacity: u8) {
+        if let ColorTarget::Flying(value) = target {
+            self.palette.set_opacity(value, opacity);
+        }
+    }
 }
 
 impl<'a> ColorEdit<'a> {
@@ -273,24 +354,33 @@ impl<'a> ColorEdit<'a> {
 
     /// 打开指定四化的颜色编辑，再次点击同一色样则提交并关闭。
     pub(crate) fn open_color(&mut self, transformation: Transformation) {
-        if self
-            .editor
-            .picker
-            .as_ref()
-            .is_some_and(|picker| picker.transformation == transformation)
-        {
+        self.open(ColorTarget::Flying(transformation), false);
+    }
+
+    /// 打开自定义印底编辑，首次继承当前主题的印底。
+    pub(crate) fn open_seal(&mut self, night: bool) {
+        self.open(ColorTarget::Seal, night);
+    }
+
+    /// 切换编辑目标前提交旧输入，并根据新目标初始化色盘。
+    fn open(&mut self, target: ColorTarget, night: bool) {
+        if self.editor.active_target() == Some(target) {
             self.close_color();
             return;
         }
         self.commit_pending_color();
+        if target == ColorTarget::Seal {
+            let color = self.colors.seal.custom_surface(night);
+            self.colors.seal.select_custom(color);
+        }
         self.editor.hovered_field = None;
         self.editor.picker = Some(ActivePicker {
-            transformation,
+            target,
             drag: None,
             state: Picker::new(
-                self.palette.color(transformation),
-                self.palette.opacity(transformation),
-                self.editor.formats[transformation::index(transformation)],
+                self.colors.color(target),
+                self.colors.opacity(target),
+                self.editor.formats[target.index()],
             ),
         });
     }
@@ -308,14 +398,13 @@ impl<'a> ColorEdit<'a> {
             match picker.state.pending_edit.take() {
                 Some(PendingEdit::Channel(channel)) => {
                     if let Some(color) = picker.state.commit_channel(channel.index()) {
-                        self.palette.set_color(picker.transformation, color);
-                        self.palette
-                            .set_opacity(picker.transformation, picker.state.opacity);
+                        self.colors.set_color(picker.target, color);
+                        self.colors.set_opacity(picker.target, picker.state.opacity);
                     }
                 }
                 Some(PendingEdit::Opacity) => {
-                    self.palette
-                        .set_opacity(picker.transformation, picker.state.commit_opacity_text());
+                    self.colors
+                        .set_opacity(picker.target, picker.state.commit_opacity_text());
                 }
                 None => {}
             }
@@ -364,9 +453,12 @@ impl<'a> ColorEdit<'a> {
         }
     }
 
-    /// 恢复默认配色并关闭编辑器，不保留未提交文本。
+    /// 恢复默认飞宫配色，结束另一个目标的待提交输入。
     pub(crate) fn reset_colors(&mut self) {
-        *self.palette = Palette::default();
+        if self.editor.active_target() == Some(ColorTarget::Seal) {
+            self.commit_pending_color();
+        }
+        *self.colors.palette = Palette::default();
         self.editor.picker = None;
         self.editor.hovered_field = None;
     }
@@ -375,19 +467,19 @@ impl<'a> ColorEdit<'a> {
     fn update_color_text(&mut self) {
         self.commit_pending_color();
         if let Some(picker) = &mut self.editor.picker
-            && let Some((color, opacity)) = picker.state.apply_text()
+            && let Some((color, opacity)) = picker.state.apply_text(picker.target.allows_opacity())
         {
-            self.palette.set_color(picker.transformation, color);
-            self.palette.set_opacity(picker.transformation, opacity);
+            self.colors.set_color(picker.target, color);
+            self.colors.set_opacity(picker.target, opacity);
         }
     }
 
-    /// 提交输入并记忆当前四化的格式选择。
+    /// 提交输入并记忆当前颜色的格式选择。
     pub(crate) fn select_color_format(&mut self, format: Format) {
         self.commit_pending_color();
         self.editor.hovered_field = None;
         if let Some(picker) = &mut self.editor.picker {
-            self.editor.formats[transformation::index(picker.transformation)] = format;
+            self.editor.formats[picker.target.index()] = format;
             picker.state.set_format(format);
         }
     }
@@ -406,9 +498,8 @@ impl<'a> ColorEdit<'a> {
                 None
             };
             if let Some(color) = color {
-                self.palette.set_color(picker.transformation, color);
-                self.palette
-                    .set_opacity(picker.transformation, picker.state.opacity);
+                self.colors.set_color(picker.target, color);
+                self.colors.set_opacity(picker.target, picker.state.opacity);
             }
         }
     }
@@ -419,9 +510,8 @@ impl<'a> ColorEdit<'a> {
         if let Some(picker) = &mut self.editor.picker
             && let Some(color) = picker.state.step_channel(channel.index(), delta)
         {
-            self.palette.set_color(picker.transformation, color);
-            self.palette
-                .set_opacity(picker.transformation, picker.state.opacity);
+            self.colors.set_color(picker.target, color);
+            self.colors.set_opacity(picker.target, picker.state.opacity);
             picker.state.pending_edit = None;
         }
     }
@@ -430,8 +520,8 @@ impl<'a> ColorEdit<'a> {
     fn update_color_hue(&mut self, hue: f32) {
         self.commit_pending_color();
         if let Some(picker) = &mut self.editor.picker {
-            self.palette
-                .set_color(picker.transformation, picker.state.set_hue(hue));
+            self.colors
+                .set_color(picker.target, picker.state.set_hue(hue));
         }
     }
 
@@ -439,10 +529,8 @@ impl<'a> ColorEdit<'a> {
     fn update_color_sv(&mut self, saturation: f32, value: f32) {
         self.commit_pending_color();
         if let Some(picker) = &mut self.editor.picker {
-            self.palette.set_color(
-                picker.transformation,
-                picker.state.set_sv(saturation, value),
-            );
+            self.colors
+                .set_color(picker.target, picker.state.set_sv(saturation, value));
         }
     }
 
@@ -450,8 +538,8 @@ impl<'a> ColorEdit<'a> {
     fn update_color_opacity(&mut self, opacity: f32) {
         self.commit_pending_color();
         if let Some(picker) = &mut self.editor.picker {
-            self.palette
-                .set_opacity(picker.transformation, picker.state.set_opacity(opacity));
+            self.colors
+                .set_opacity(picker.target, picker.state.set_opacity(opacity));
         }
     }
 
@@ -466,7 +554,7 @@ impl<'a> ColorEdit<'a> {
             picker.state.pending_edit =
                 (phase == EditPhase::Change && opacity.is_none()).then_some(PendingEdit::Opacity);
             if let Some(opacity) = opacity {
-                self.palette.set_opacity(picker.transformation, opacity);
+                self.colors.set_opacity(picker.target, opacity);
             }
         }
     }
@@ -475,8 +563,8 @@ impl<'a> ColorEdit<'a> {
     fn step_color_opacity(&mut self, delta: i32) {
         self.commit_other_pending_color(PendingEdit::Opacity);
         if let Some(picker) = &mut self.editor.picker {
-            self.palette
-                .set_opacity(picker.transformation, picker.state.step_opacity(delta));
+            self.colors
+                .set_opacity(picker.target, picker.state.step_opacity(delta));
             picker.state.pending_edit = None;
         }
     }
@@ -486,21 +574,15 @@ impl<'a> ColorEdit<'a> {
         if phase == Phase::Down {
             self.prepare_interaction();
             if let Some(picker) = &mut self.editor.picker {
-                picker.drag = Some(
-                    picker
-                        .state
-                        .drag_snapshot(self.palette.color(picker.transformation)),
-                );
+                picker.drag = Some(picker.state.drag_snapshot(self.colors.color(picker.target)));
             }
         }
         if cancelled {
             if let Some(picker) = &mut self.editor.picker
                 && let Some(snapshot) = picker.drag.take()
             {
-                self.palette
-                    .set_color(picker.transformation, snapshot.color);
-                self.palette
-                    .set_opacity(picker.transformation, snapshot.opacity);
+                self.colors.set_color(picker.target, snapshot.color);
+                self.colors.set_opacity(picker.target, snapshot.opacity);
                 picker.state.restore_drag(snapshot);
             }
         } else {

@@ -6,6 +6,7 @@ use crate::annotation::Marking;
 use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
 use crate::preferences::color_editor::{ColorEdit, ColorEditor};
+use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::{
     AppearanceMode, ChineseVariant, DateModePreference, ExportScale, MotionMode, UiScale,
     WindowLayout, WorkspacePreferences,
@@ -141,6 +142,12 @@ impl Workspace {
             AppearanceMode::Light => self.ui.night.set(false),
             AppearanceMode::Dark => self.ui.night.set(true),
         }
+    }
+
+    /// 应用来因印章偏好，范围为应用当前外观与图片输出。
+    pub(crate) fn set_seal_appearance(&mut self, appearance: SealAppearance) {
+        self.edit_colors().close_color();
+        self.preferences.seal_appearance = appearance;
     }
 
     /// 读取动态效果偏好。
@@ -324,6 +331,7 @@ impl Workspace {
             self.preferences.chinese_variant,
             self.preferences.chart_chinese_variant,
             self.preferences.inward_label_position,
+            self.preferences.seal_appearance,
         )
     }
 
@@ -362,9 +370,12 @@ impl Workspace {
         self.draft_snapshot()
     }
 
-    /// 同时借用颜色编辑状态和会话配色，组成一次编辑事务。
+    /// 同时借用编辑器、飞宫配色和来因印章偏好。
     pub(crate) fn edit_colors(&mut self) -> ColorEdit<'_> {
-        self.color_editor.with_palette(self.session.palette_mut())
+        self.color_editor.with_colors(
+            self.session.palette_mut(),
+            &mut self.preferences.seal_appearance,
+        )
     }
 
     /// 借用颜色弹层及字段的临时编辑状态。

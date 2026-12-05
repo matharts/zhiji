@@ -3,6 +3,7 @@
 pub(crate) mod appearance;
 pub(crate) mod color_editor;
 pub(crate) mod persistence;
+pub(crate) mod seal;
 pub(crate) mod settings;
 pub(crate) mod view;
 

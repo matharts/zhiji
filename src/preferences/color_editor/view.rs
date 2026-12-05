@@ -3,10 +3,10 @@ use rune::{
     col, el, row,
 };
 
-use super::super::ColorEditorHost;
+use super::super::{ColorEditorHost, PreferencesHost};
 use crate::i18n::{LocalizedEl, regular_label, t};
 use crate::preferences::color_editor::{
-    Channel, ColorDrag, ColorField, ColorSlider, EditPhase, Format, FormatMenuAction,
+    Channel, ColorDrag, ColorField, ColorSlider, ColorTarget, EditPhase, Format, FormatMenuAction,
 };
 use crate::transformation;
 use zhiji_core::Transformation;
@@ -21,10 +21,7 @@ pub(crate) fn color_controls<S: ColorEditorHost>(state: &S) -> El {
     for value in Transformation::ALL {
         let index = transformation::index(value);
         let title = t(transformation::label(value));
-        let open = state
-            .color_editor()
-            .picker()
-            .is_some_and(|picker| picker.transformation == value);
+        let open = state.color_editor().active_target() == Some(ColorTarget::Flying(value));
         let choice = hover_feedback(
             el().key(format!("color-{index}"))
                 .size(56.0, 26.0)
@@ -355,7 +352,10 @@ pub(crate) fn color_format_overlay<S: ColorEditorHost>(state: &S) -> Option<El> 
 
 /// 为当前色样和颜色面板绘制指向三角。
 pub(crate) fn color_arrow<S: ColorEditorHost>(state: &S) -> Option<El> {
-    let picker = state.color_editor().picker()?;
+    let target = state.color_editor().active_target()?;
+    if target == ColorTarget::Seal {
+        return None;
+    }
     let arrow = Shape::default()
         .fill(
             vec![[0.0, 7.0], [8.0, 0.0], [16.0, 7.0]],
@@ -382,10 +382,7 @@ pub(crate) fn color_arrow<S: ColorEditorHost>(state: &S) -> Option<El> {
                 tx.instant();
             })
             .anchored(
-                format!(
-                    "color-{}-anchor",
-                    transformation::index(picker.transformation)
-                ),
+                format!("{}-anchor", target.trigger()),
                 Side::Bottom,
                 Align::Center,
                 3.0,
@@ -522,16 +519,12 @@ fn opacity_input<S: ColorEditorHost>(
     color_field_hover::<S>(opacity_field, ColorField::Opacity)
 }
 
-/// 按当前格式组合十六进制或三通道输入，始终保留透明度字段。
+/// 按格式组合十六进制或三通道输入，只为飞宫显示透明度。
 fn color_inputs<S: ColorEditorHost>(
     state: &S,
     picker: &crate::preferences::color_editor::PickerView<'_>,
 ) -> El {
     let field = hex_input::<S>(picker);
-    let opacity_field = opacity_input::<S>(
-        picker,
-        state.color_editor().hovered_field() == Some(ColorField::Opacity),
-    );
     let mut inputs = row()
         .gap(4.0)
         .h(24.0)
@@ -548,16 +541,33 @@ fn color_inputs<S: ColorEditorHost>(
             ));
         }
     }
-    inputs.child(opacity_field)
+    if picker.target.allows_opacity() {
+        inputs = inputs.child(opacity_input::<S>(
+            picker,
+            state.color_editor().hovered_field() == Some(ColorField::Opacity),
+        ));
+    }
+    inputs
 }
 
 /// 编辑颜色时挂载像素面板、滑条和字段组成的颜色弹层。
-pub(crate) fn color_overlay<S: ColorEditorHost>(state: &S) -> Option<El> {
+pub(crate) fn color_overlay<S: ColorEditorHost + PreferencesHost>(state: &S) -> Option<El> {
     let picker = state.color_editor().picker()?;
-    let plane = color_plane::<S>(&picker);
-    let hue = hue_slider::<S>(&picker);
-    let opacity = opacity_slider::<S>(&picker, state.palette().color(picker.transformation));
-    let inputs = color_inputs(state, &picker);
+    let rgb = match picker.target {
+        ColorTarget::Flying(value) => state.palette().color(value),
+        ColorTarget::Seal => {
+            state
+                .preferences()
+                .workspace
+                .seal_appearance
+                .colors(false)
+                .surface
+        }
+    };
+    let mut sliders = col().gap(10.0).child(hue_slider::<S>(&picker));
+    if picker.target.allows_opacity() {
+        sliders = sliders.child(opacity_slider::<S>(&picker, rgb));
+    }
     let panel = col()
         .key("color-picker")
         // 背景淡入时，子控件从第一帧开始即可交互。
@@ -580,26 +590,26 @@ pub(crate) fn color_overlay<S: ColorEditorHost>(state: &S) -> Option<El> {
             state.edit_colors().prepare_interaction();
             tx.instant();
         })
-        .child(plane)
+        .child(color_plane::<S>(&picker))
         .child(
             row()
                 .gap(12.0)
                 .center_y()
-                .child(col().gap(10.0).child(hue).child(opacity))
+                .child(sliders)
                 .child(zhiji_ui::color_preview(
-                    Color::from(state.palette().color(picker.transformation))
-                        .alpha(f32::from(picker.opacity) / 255.0),
+                    Color::from(rgb).alpha(f32::from(picker.opacity) / 255.0),
                     28,
                 )),
         )
-        .child(inputs);
+        .child(color_inputs(state, &picker));
+    let (side, align, offset) = match picker.target {
+        ColorTarget::Flying(_) => (Side::Bottom, Align::Start, 11.0),
+        ColorTarget::Seal => (Side::Top, Align::End, 8.0),
+    };
     Some(panel.anchored(
-        format!(
-            "color-{}-anchor",
-            transformation::index(picker.transformation)
-        ),
-        Side::Bottom,
-        Align::Start,
-        11.0,
+        format!("{}-anchor", picker.target.trigger()),
+        side,
+        align,
+        offset,
     ))
 }

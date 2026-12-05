@@ -7,6 +7,7 @@ use super::comments::{self, Comment, Entry};
 use crate::annotation::{Mark, Marking, ValidatedMarks, ValidationError};
 use crate::chart::InwardLabelPosition;
 use crate::color::Palette;
+use crate::preferences::seal::SealAppearance;
 use crate::preferences::settings::ChineseVariant;
 use crate::session::{ChartSnapshot, ChartView, Display, Flying, Session};
 
@@ -118,6 +119,7 @@ pub(crate) struct ImageSnapshot {
     chinese_variant: ChineseVariant,
     chart_chinese_variant: ChineseVariant,
     inward_label_position: InwardLabelPosition,
+    seal_appearance: SealAppearance,
 }
 
 #[cfg(test)]
@@ -131,12 +133,13 @@ impl From<ChartSnapshot> for ImageSnapshot {
             chinese_variant: ChineseVariant::default(),
             chart_chinese_variant: ChineseVariant::default(),
             inward_label_position: InwardLabelPosition::default(),
+            seal_appearance: SealAppearance::default(),
         }
     }
 }
 
 impl ImageSnapshot {
-    /// 冻结命盘、可见标注、主题、用字和向心标记位置。
+    /// 冻结命盘、可见标注和图片使用的外观偏好。
     pub(super) fn new(
         chart: ChartSnapshot,
         annotations: Vec<Mark>,
@@ -144,6 +147,7 @@ impl ImageSnapshot {
         chinese_variant: ChineseVariant,
         chart_chinese_variant: ChineseVariant,
         inward_label_position: InwardLabelPosition,
+        seal_appearance: SealAppearance,
     ) -> Self {
         Self {
             chart,
@@ -152,6 +156,7 @@ impl ImageSnapshot {
             chinese_variant,
             chart_chinese_variant,
             inward_label_position,
+            seal_appearance,
         }
     }
 
@@ -173,6 +178,11 @@ impl ImageSnapshot {
     /// 返回图片任务开始时选定的向心标记位置。
     pub(crate) fn inward_label_position(&self) -> InwardLabelPosition {
         self.inward_label_position
+    }
+
+    /// 返回图片任务开始时生效的来因印章配色。
+    pub(crate) fn seal_appearance(&self) -> SealAppearance {
+        self.seal_appearance
     }
 
     #[cfg(test)]

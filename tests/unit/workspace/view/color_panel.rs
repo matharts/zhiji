@@ -1,6 +1,86 @@
 use super::*;
 
 #[test]
+/// 在紧凑窗口中切换来因预设并自定义颜色，保留草稿与飞宫色。
+fn seal_presets_and_custom_color_are_independent_of_the_draft() {
+    use crate::color::Rgb;
+    use crate::preferences::color_editor::ColorTarget;
+    use crate::preferences::seal::SealPreset;
+
+    let mut state = preferences_state(AppState::with_input(sample_input(false)));
+    state
+        .workspace
+        .set_ui_scale(crate::preferences::settings::UiScale::Large);
+    let draft = state.workspace.draft_snapshot();
+    let mut runtime = Runtime::new(state, view, (900.0, 600.0), Env::new(false, 1.0));
+    runtime.on_key = Some(on_key);
+    runtime.frame(0.0);
+
+    tap(&mut runtime, "seal-preset-indigo");
+    assert_eq!(
+        runtime
+            .state
+            .workspace
+            .preferences()
+            .seal_appearance
+            .preset(),
+        Some(SealPreset::Indigo)
+    );
+    tap(&mut runtime, "seal-custom");
+    runtime.frame(0.3);
+    assert_eq!(
+        runtime.state.workspace.color_editor().active_target(),
+        Some(ColorTarget::Seal)
+    );
+    assert!(runtime.find("color-opacity").is_none());
+    let ([x, y, width, height], _) = runtime.presented("color-picker").unwrap();
+    assert!(x >= 0.0 && y >= 0.0 && x + width <= 900.0 && y + height <= 600.0);
+    replace_input(&mut runtime, "color-hex", "2c4c62");
+    let custom = Rgb(44, 76, 98);
+    let appearance = runtime.state.workspace.preferences().seal_appearance;
+    assert_eq!(appearance.preset(), None);
+    assert_eq!(appearance.colors(false).surface, custom);
+    assert_eq!(appearance.colors(true).surface, custom);
+    assert!(runtime.accessibility_action("seal-custom", rune::accesskit::Action::Focus, None));
+    runtime.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .state
+            .workspace
+            .color_editor()
+            .active_target()
+            .is_none()
+    );
+
+    tap(&mut runtime, "seal-preset-silk");
+    assert_eq!(
+        runtime
+            .state
+            .workspace
+            .preferences()
+            .seal_appearance
+            .preset(),
+        Some(SealPreset::Silk)
+    );
+    tap(&mut runtime, "seal-custom");
+    assert_eq!(
+        runtime
+            .state
+            .workspace
+            .preferences()
+            .seal_appearance
+            .colors(false)
+            .surface,
+        custom
+    );
+    assert!(runtime.state.workspace.matches_draft(&draft));
+}
+
+#[test]
 /// 验证颜色编辑控件具有悬停动画。
 fn color_editor_controls_provide_animated_hover() {
     let mut runtime = Runtime::new(
@@ -64,8 +144,8 @@ fn color_panel_fades_but_is_immediately_interactive() {
             .color_editor
             .picker()
             .unwrap()
-            .transformation,
-        zhiji_core::Transformation::B
+            .target,
+        crate::preferences::color_editor::ColorTarget::Flying(zhiji_core::Transformation::B)
     );
     tap(&mut runtime, "color-1");
     assert!(
@@ -143,13 +223,10 @@ fn color_panel_allows_single_clicks_on_other_controls() {
     tap(&mut runtime, "color-0");
     tap(&mut runtime, "color-1");
     assert_eq!(
-        runtime
-            .state
-            .workspace
-            .color_editor
-            .picker()
-            .map(|picker| picker.transformation),
-        Some(zhiji_core::Transformation::B)
+        runtime.state.workspace.color_editor.active_target(),
+        Some(crate::preferences::color_editor::ColorTarget::Flying(
+            zhiji_core::Transformation::B
+        ))
     );
     tap(&mut runtime, "color-1");
     assert!(
