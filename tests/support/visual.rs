@@ -2,6 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "visual_artifacts.rs"]
+mod artifacts;
+pub(crate) use artifacts::assert_matches_fixture;
+
 const PIXEL_TOLERANCE: u8 = 8;
 /// 不同图形后端对整帧半透明合成允许的最大舍入级差。
 const RASTERIZER_ROUNDING: u8 = 4;
