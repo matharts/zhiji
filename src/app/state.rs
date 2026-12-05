@@ -392,6 +392,7 @@ impl AppState {
                 super::preferences::Recovery::Approved(_)
             )
         {
+            self.preference_writer.complete_recovery();
             self.preferences_recovery = super::preferences::Recovery::Healthy;
         }
         self.preferences_error = self.preference_writer.failure().is_some()
