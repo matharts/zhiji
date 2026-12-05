@@ -22,7 +22,11 @@ export function mergeScope(paths: readonly string[]): { desktop: boolean; websit
   let desktop = false;
   let website = false;
   for (const path of paths) {
-    if (standaloneDocs.has(path) || path.startsWith('docs/research/')) continue;
+    if (
+      standaloneDocs.has(path)
+      || path.startsWith('docs/research/')
+      || (path.startsWith('docs/images/readme/') && /\.(?:png|webp)$/u.test(path))
+    ) continue;
     if (path.startsWith('website/') || path === '.github/workflows/website.yml') {
       website = true;
     } else if (desktopFiles.has(path) || ['src/', 'crates/', 'packaging/'].some(prefix => path.startsWith(prefix))) {
