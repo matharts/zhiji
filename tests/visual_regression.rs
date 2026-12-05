@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 #[path = "support/visual.rs"]
 mod visual;
 
-use visual::{Image, compare, fixture};
+use visual::{Image, assert_matches_fixture, compare, fixture};
 
 #[cfg(target_os = "windows")]
 #[test]
@@ -139,6 +139,32 @@ fn run(binary: &Path, arguments: &[&str]) {
     assert!(status.success(), "desktop failed: {status}\n{output}");
 }
 
+/// 保存可移植的场景参数，将临时输出和当前工作树的绝对路径换成相对路径。
+fn compare_snapshot(
+    case: &str,
+    scale: &str,
+    reference: &Path,
+    actual: &Path,
+    args: &[&str],
+    test: &str,
+) {
+    let root = std::env::current_dir().unwrap();
+    let mut replay = args
+        .iter()
+        .map(|arg| match Path::new(arg).strip_prefix(&root) {
+            Ok(path) => path.to_string_lossy().replace('\\', "/"),
+            Err(_) => (*arg).to_owned(),
+        })
+        .collect::<Vec<_>>();
+    if let Some(index) = args.iter().position(|arg| *arg == "--snap") {
+        replay[index + 1] = "target/visual-reproduction.png".to_owned();
+    }
+    let reproduction = format!(
+        "mise exec -- cargo test --locked -p zhiji --test visual_regression --all-features {test} -- --ignored --exact --test-threads=1\nScreenshot arguments: {replay:?}",
+    );
+    assert_matches_fixture(case, scale, reference, &Image::read(actual), &reproduction);
+}
+
 #[test]
 /// 同一测试产物从另一个检出运行时，参考图与交互脚本跟随运行目录。
 fn fixtures_follow_the_test_checkout() {
@@ -203,6 +229,74 @@ fn comparison_rejects_a_visible_change() {
 }
 
 #[test]
+/// 成功时没有证据文件。故意改变固定场景像素时，子进程失败且保留四份证据。
+fn fixture_comparison_retains_failure_evidence() {
+    const CHILD: &str = "ZHIJI_VISUAL_EVIDENCE_TEST_CHILD";
+    const CASE: &str = "fixture_comparison_retains_failure_evidence";
+    let reference = fixture("reference-1x.png");
+    if let Ok(mode) = std::env::var(CHILD) {
+        let mut actual = Image::read(&reference);
+        if mode == "changed" {
+            for y in 0..32 {
+                for x in 0..32 {
+                    let offset = (y * actual.width as usize + x) * 4;
+                    actual.rgba[offset] ^= 255;
+                }
+            }
+        }
+        assert_matches_fixture("evidence", "1", &reference, &actual, "--scene reference");
+        return;
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let evidence = directory.path().join("evidence");
+    let run = |mode| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE])
+            .env(CHILD, mode)
+            .env("ZHIJI_VISUAL_FAILURE_DIR", &evidence)
+            .output()
+            .unwrap()
+    };
+    assert!(run("unchanged").status.success());
+    assert!(!evidence.exists());
+
+    let failed = run("changed");
+    assert!(!failed.status.success());
+    let stdout = String::from_utf8_lossy(&failed.stdout);
+    assert!(stdout.contains("visual difference too large"), "{stdout}");
+    let artifact = std::fs::read_dir(&evidence)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(std::fs::read_dir(&artifact).unwrap().count(), 4);
+    let prefix = format!(
+        "evidence-1x-{}-{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let path = |suffix| artifact.join(format!("{prefix}-{suffix}"));
+    assert_eq!(
+        std::fs::read(path("reference.png")).unwrap(),
+        std::fs::read(&reference).unwrap()
+    );
+    let expected = Image::read(&reference);
+    let actual = Image::read(&path("actual.png"));
+    let difference = Image::read(&path("diff.png"));
+    assert_eq!(actual.rgba[0], expected.rgba[0] ^ 255);
+    let delta = expected.rgba[0].abs_diff(actual.rgba[0]);
+    assert_eq!(&difference.rgba[..4], &[delta, delta, delta, 255]);
+    assert_eq!(&difference.rgba[32 * 4..33 * 4], &[0, 0, 0, 255]);
+    assert!(
+        std::fs::read_to_string(path("scene.txt"))
+            .unwrap()
+            .contains("--scene reference")
+    );
+}
+
+#[test]
 /// 允许后端对整帧合成产生不可辨的舍入，但拒绝继续增大的通道偏移。
 fn comparison_limits_backend_rounding() {
     let expected = Image::read(&fixture("help-guide-1x.png"));
@@ -228,26 +322,27 @@ fn single_frame_matches_reference_fixture() {
     let binary = Path::new(env!("CARGO_BIN_EXE_zhiji"));
     let output = tempfile::tempdir().unwrap();
     let actual = output.path().join("reference.png");
-    run(
-        binary,
-        &[
-            "--scene",
-            "reference",
-            "--snap",
-            actual.to_str().unwrap(),
-            "--at",
-            "0",
-            "--size",
-            "1300x800",
-            "--scale",
-            "1",
-        ],
+    let args = [
+        "--scene",
+        "reference",
+        "--snap",
+        actual.to_str().unwrap(),
+        "--at",
+        "0",
+        "--size",
+        "1300x800",
+        "--scale",
+        "1",
+    ];
+    run(binary, &args);
+    compare_snapshot(
+        "single-frame",
+        "1",
+        &fixture("reference-1x.png"),
+        &actual,
+        &args,
+        "single_frame_matches_reference_fixture",
     );
-    compare(
-        &Image::read(&fixture("reference-1x.png")),
-        &Image::read(&actual),
-    )
-    .unwrap_or_else(|error| panic!("single frame: {error}"));
 }
 
 #[test]
@@ -257,28 +352,29 @@ fn chart_matches_original_reference_independently_of_window_layout() {
     let binary = Path::new(env!("CARGO_BIN_EXE_zhiji"));
     let output = tempfile::tempdir().unwrap();
     let actual = output.path().join("chart.png");
-    run(
-        binary,
-        &[
-            "--scene",
-            "reference",
-            "--crop",
-            "chart",
-            "--snap",
-            actual.to_str().unwrap(),
-            "--at",
-            "0",
-            "--size",
-            "1300x800",
-            "--scale",
-            "1",
-        ],
+    let args = [
+        "--scene",
+        "reference",
+        "--crop",
+        "chart",
+        "--snap",
+        actual.to_str().unwrap(),
+        "--at",
+        "0",
+        "--size",
+        "1300x800",
+        "--scale",
+        "1",
+    ];
+    run(binary, &args);
+    compare_snapshot(
+        "chart-original",
+        "1",
+        &fixture("chart-original-1x.png"),
+        &actual,
+        &args,
+        "chart_matches_original_reference_independently_of_window_layout",
     );
-    compare(
-        &Image::read(&fixture("chart-original-1x.png")),
-        &Image::read(&actual),
-    )
-    .unwrap_or_else(|error| panic!("original chart: {error}"));
 }
 
 /// 测量边框内笔画的外接矩形中心，排除格线和抗锯齿边缘。
@@ -1178,10 +1274,14 @@ fn window_matches_visual_fixtures() {
         ]);
         run(binary, &args);
         println!("{name}");
-        let expected = Image::read(&fixture(&format!("{name}.png")));
-        let actual = Image::read(&actual);
-        let result = compare(&expected, &actual);
-        result.unwrap_or_else(|error| panic!("{name}: {error}"));
+        compare_snapshot(
+            name,
+            scale,
+            &fixture(&format!("{name}.png")),
+            &actual,
+            &args,
+            "window_matches_visual_fixtures",
+        );
     }
 }
 
