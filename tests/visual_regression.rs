@@ -245,16 +245,18 @@ fn assert_ink_center(
     scale: usize,
     area: [usize; 4],
     expected: [f32; 2],
-    is_ink: impl Fn(&[u8]) -> bool,
+    is_ink: impl Fn(&[u8], &[u8]) -> bool,
 ) {
     let [left, top, right, bottom] = area;
+    let origin = (top * scale * image.width as usize + left * scale) * 4;
+    let background = &image.rgba[origin..origin + 3];
     let (mut min_x, mut min_y) = (usize::MAX, usize::MAX);
     let (mut max_x, mut max_y) = (0, 0);
     for y in top * scale..bottom * scale {
         for x in left * scale..right * scale {
             let offset = (y * image.width as usize + x) * 4;
             let channels = &image.rgba[offset..offset + 3];
-            if is_ink(channels) {
+            if is_ink(channels, background) {
                 min_x = min_x.min(x);
                 min_y = min_y.min(y);
                 max_x = max_x.max(x);
@@ -342,11 +344,20 @@ fn framed_chart_labels_are_centered_by_ink() {
                     ([x + 28, y + 103, x + 122, y + 122], [x0 + 75.0, y0 + 112.5]),
                     ([x + 28, y + 128, x + 122, y + 147], [x0 + 75.0, y0 + 137.5]),
                 ] {
-                    assert_ink_center(&image, scale, area, center, |channels| {
+                    assert_ink_center(&image, scale, area, center, |channels, background| {
+                        // 相对底色识别笔画，避免夜间深浅两种宫格在不同后端截断细笔画。
                         if night {
-                            channels.iter().all(|&channel| channel > 140)
+                            channels
+                                .iter()
+                                .zip(background)
+                                .all(|(ink, base)| ink.saturating_sub(*base) >= 85)
+                                && channels.iter().max().unwrap() - channels.iter().min().unwrap()
+                                    < 45
                         } else {
-                            channels.iter().all(|&channel| channel < 150)
+                            channels
+                                .iter()
+                                .zip(background)
+                                .all(|(ink, base)| base.saturating_sub(*ink) >= 105)
                         }
                     });
                 }
@@ -357,7 +368,7 @@ fn framed_chart_labels_are_centered_by_ink() {
                     scale,
                     [x - 8, y + 5, x + 8, y + 37],
                     [x as f32, y as f32 + 21.2],
-                    |channels| channels.iter().all(|&channel| channel > 210),
+                    |channels, _| channels.iter().all(|&channel| channel > 210),
                 );
             }
         }

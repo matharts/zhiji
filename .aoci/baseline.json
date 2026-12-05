@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-28T15:17:49Z",
-  "updated_at": "2026-12-05T02:03:37Z",
+  "updated_at": "2026-12-05T02:20:20Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -2358,9 +2358,9 @@
     },
     "tests/visual_regression.rs": {
       "role": "observe",
-      "sha256": "58b8abdcf30f14264bc4b0c6b265ed5e2f72c8d272c976562fc1c1245464e675",
-      "size": 50317,
-      "normalized_sha256": "58b8abdcf30f14264bc4b0c6b265ed5e2f72c8d272c976562fc1c1245464e675"
+      "sha256": "fb03536aec23bbc3a2a45d1197534e566202eb23e7ee33ee760b16c05e1a2472",
+      "size": 51010,
+      "normalized_sha256": "fb03536aec23bbc3a2a45d1197534e566202eb23e7ee33ee760b16c05e1a2472"
     },
     "tools/README.md": {
       "role": "index",
