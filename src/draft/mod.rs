@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use rune::{FileDialogError, Waker};
 
+use crate::task::{TaskPanicked, spawn_detached};
 use crate::workspace::DraftSnapshot;
 
 mod document;
@@ -28,7 +29,7 @@ enum WorkKind {
     Open,
 }
 
-type WorkReceiver<T> = mpsc::Receiver<Result<T, DraftError>>;
+type WorkReceiver<T> = mpsc::Receiver<Result<Result<T, DraftError>, TaskPanicked>>;
 
 enum Pending {
     SaveDialog(DraftSnapshot),
@@ -48,30 +49,19 @@ enum Pending {
     OpenDraft(Box<OpenedDraft>),
 }
 
-/// 后台任务先交付结果再唤醒窗口，线程异常与启动失败均有明确结果。
+/// 启动后台草稿操作，将启动错误转换为草稿诊断。
 fn spawn_work<T: Send + 'static>(
     wake: Option<Waker>,
     work: impl FnOnce() -> Result<T, DraftError> + Send + 'static,
 ) -> Result<WorkReceiver<T>, DraftError> {
-    let (sender, receiver) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("chart-draft".into())
-        .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                .unwrap_or(Err(DraftError::Panicked));
-            let _ = sender.send(result);
-            if let Some(wake) = wake {
-                wake();
-            }
-        })
-        .map_err(|error| DraftError::Start(error.kind()))?;
-    Ok(receiver)
+    spawn_detached("chart-draft", wake, work).map_err(|error| DraftError::Start(error.kind()))
 }
 
 /// 非阻塞获取任务结果，断开时交付失败以便退出当前阶段。
 fn take_work_result<T>(receiver: &WorkReceiver<T>) -> Option<Result<T, DraftError>> {
     match receiver.try_recv() {
-        Ok(result) => Some(result),
+        Ok(Ok(result)) => Some(result),
+        Ok(Err(TaskPanicked)) => Some(Err(DraftError::Panicked)),
         Err(mpsc::TryRecvError::Empty) => None,
         Err(mpsc::TryRecvError::Disconnected) => Some(Err(DraftError::Disconnected)),
     }

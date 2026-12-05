@@ -5,6 +5,7 @@ use crate::color::Rgb;
 use crate::session::{Action, Session, Visibility};
 use crate::workspace::{ValidatedWorkspaceContent, Workspace};
 use rune::Phase;
+use std::sync::{Arc, Mutex};
 use zhiji_core::Stem;
 use zhiji_core::Transformation;
 
@@ -15,6 +16,41 @@ fn wait(store: &mut DraftState) {
         store.poll();
         assert!(Instant::now() < deadline, "draft worker timed out");
         std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+/// 保存结果和线程异常在首次唤醒时均可读取，工作线程退出尚可等待。
+fn save_result_is_readable_before_the_worker_exits() {
+    for panics in [false, true] {
+        let (notify, notified) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let released = Mutex::new(released);
+        let wake: Waker = Arc::new(move || {
+            let _ = notify.send(());
+            let _ = released.lock().unwrap().recv();
+        });
+        let snapshot = Workspace::with_input(Default::default()).draft_snapshot();
+        let mut store = DraftState::default();
+        store.start_save(snapshot, Some(wake), move || {
+            assert!(!panics, "simulated draft worker panic");
+            Ok(SaveResult::Saved {
+                path: PathBuf::from("test.ziwei"),
+                fingerprint: blake3::hash(b"test"),
+            })
+        });
+
+        notified.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(store.poll());
+        assert!(!store.is_working());
+        let expected = if panics {
+            assert!(store.feedback().unwrap().1.contains("草稿处理任务异常"));
+            SaveOutcome::Failed
+        } else {
+            SaveOutcome::Saved
+        };
+        assert_eq!(store.take_save_outcome(), Some(expected));
+        release.send(()).unwrap();
     }
 }
 
