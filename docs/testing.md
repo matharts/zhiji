@@ -14,6 +14,8 @@ mise exec -- node tools/verify.ts --help
 
 [合并检查工作流](../.github/workflows/merge-checks.yml)按 PR 的变更路径运行桌面或官网验证。桌面源码与打包配置跑桌面格式、Clippy、跨平台测试和视觉回归。官网目录跑类型检查、网站构建和 Chromium 检查。修改两端共用的使用帮助、排盘参考数据或检验工具时，两套都跑。独立文档只跑合并检查。
 
+桌面架构检查还会核对 `Cargo.toml` 与成员清单里的全部 Rune Git 依赖，要求主依赖和配套补丁固定在同一个完整提交。
+
 在 GitHub 的 `main` 分支规则中，将 GitHub Actions 的 `Merge checks` 设为必需状态检查。改动检查名称时，先在测试 PR 上确认新的检查名与结果，再更新规则。
 
 安装包构建和签名仍由桌面工作流的推送和手动运行负责。发布与原生系统验收按[构建与发布](releasing.md)执行。
