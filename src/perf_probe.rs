@@ -8,6 +8,9 @@ use rune::App;
 
 use crate::app::AppState;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod native_export;
+
 /// 按显式环境变量安装测量回调，首帧报告写出后退出测试实例。
 pub(crate) fn attach(app: App<AppState>, started: Instant) -> App<AppState> {
     let mut app = app;

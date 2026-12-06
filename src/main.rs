@@ -152,6 +152,8 @@ fn desktop_arguments(
 
 /// 创建桌面应用，安装平台文件事件、生命周期和菜单后进入事件循环。
 fn main() {
+    #[cfg(all(feature = "perf-probe", target_os = "macos"))]
+    perf_probe::native_export::setup().expect("could not isolate the native export probe");
     if platform::update_install::finish_restart() {
         return;
     }

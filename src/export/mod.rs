@@ -274,6 +274,13 @@ impl Export {
         match answer {
             Ok(Some(path)) => {
                 let output = png_path(path);
+                #[cfg(all(feature = "perf-probe", target_os = "macos"))]
+                if !crate::perf_probe::native_export::permits_output(&output) {
+                    self.status = State::failed(ExportError::Dialog(FileDialogError(
+                        "原生测量只能在临时目录内写入新图片".into(),
+                    )));
+                    return true;
+                }
                 #[cfg(feature = "visual-test")]
                 crate::typesetting_probe::record(format!(
                     "export-start lang={} scale={scale} path={}",
@@ -519,6 +526,8 @@ pub(crate) fn dialog_options(input: &Input) -> FileDialogOptions {
     FileDialogOptions {
         title: crate::i18n::t("导出图片"),
         file_name: Some(filename(input)),
+        #[cfg(all(feature = "perf-probe", target_os = "macos"))]
+        directory: crate::perf_probe::native_export::directory().map(std::path::Path::to_path_buf),
         ..Default::default()
     }
     .filter(crate::i18n::t("PNG 图片"), &["png"])
