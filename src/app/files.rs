@@ -145,7 +145,7 @@ impl AppState {
 
     /// 普通退出和更新重启共用未保存决策，再按意图执行完成动作。
     pub(super) fn request_exit(&mut self, intent: ExitIntent, tx: &mut Tx) {
-        if self.preferences_prompt_active() {
+        if self.preferences_prompt_active() || self.workspace.has_pending_comment_edits() {
             if let Some(handle) = &self.app_handle {
                 handle.open();
             }

@@ -8,6 +8,21 @@ pub(crate) mod update_install;
 #[cfg(target_os = "windows")]
 pub(crate) mod window_icon;
 
+/// 原子替换普通文件时保留原用户组和访问位；暂存文件不继承特殊执行权限。
+#[cfg(unix)]
+pub(crate) fn preserve_file_access(
+    staged: &std::fs::File,
+    existing: &std::fs::Metadata,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+
+    // 先对齐组，再放开权限，避免将组权限授予暂存目录的另一组。
+    if staged.metadata()?.gid() != existing.gid() {
+        fchown(staged, None, Some(existing.gid()))?;
+    }
+    staged.set_permissions(std::fs::Permissions::from_mode(existing.mode() & 0o777))
+}
+
 /// 启动协调失败时显示系统错误并结束，绝不创建未持锁的第二个工作区。
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(crate) fn startup_failed(error: &std::io::Error) -> ! {
