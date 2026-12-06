@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, Offset, TimeZone};
+use tz::{DateTime, TimeZoneRef, UtcDateTime, datetime::FoundDateTimeKind};
 
 use crate::{CivilCalendar, CivilDateTime, Error, Result, SolarDate, TimeOfDay, UtcOffset};
 
@@ -23,41 +23,46 @@ pub enum LocalTimeResolution {
 
 /// 检查内嵌时区数据库是否认识该 IANA 标识。
 pub fn valid_time_zone(zone: &str) -> bool {
-    zone.parse::<chrono_tz::Tz>().is_ok()
+    lookup(zone).is_ok()
+}
+
+/// 从嵌入的 IANA 数据读取规则，所有平台使用同一份历史与远期定义。
+pub(crate) fn lookup(zone: &str) -> Result<TimeZoneRef<'static>> {
+    tzdb_data::find_tz(zone.as_bytes())
+        .copied()
+        .ok_or(Error::InvalidTimeZone)
+}
+
+/// 从已投影的时区日期时间中读取前推格里高利历字段。
+fn civil(value: DateTime) -> Result<CivilDateTime> {
+    Ok(CivilDateTime {
+        date: SolarDate::new(
+            value.year(),
+            value.month(),
+            value.month_day(),
+            CivilCalendar::ProlepticGregorian,
+        )?,
+        time: TimeOfDay::new(value.hour(), value.minute(), value.second())?,
+    })
 }
 
 /// 将 UTC 字段投影到指定时区，保留该瞬间实际采用的历史偏移。
-pub(crate) fn local_at_utc(zone: chrono_tz::Tz, utc: CivilDateTime) -> Result<ResolvedLocalTime> {
-    use chrono::{Datelike, Timelike};
-    let naive = NaiveDate::from_ymd_opt(
+pub(crate) fn local_at_utc(zone: TimeZoneRef<'_>, utc: CivilDateTime) -> Result<ResolvedLocalTime> {
+    let instant = UtcDateTime::new(
         utc.date.year(),
-        utc.date.month().into(),
-        utc.date.day().into(),
+        utc.date.month(),
+        utc.date.day(),
+        utc.time.hour(),
+        utc.time.minute(),
+        utc.time.second(),
+        0,
     )
-    .ok_or(Error::InvalidSolarDate)?
-    .and_hms_opt(
-        utc.time.hour().into(),
-        utc.time.minute().into(),
-        utc.time.second().into(),
-    )
-    .ok_or(Error::InvalidTime)?;
-    let local = zone.from_utc_datetime(&naive);
+    .map_err(|_| Error::InvalidTime)?;
+    let projected = instant.project(zone).map_err(|_| Error::InvalidTime)?;
     Ok(ResolvedLocalTime {
-        local: CivilDateTime {
-            date: SolarDate::new(
-                local.year(),
-                local.month() as u8,
-                local.day() as u8,
-                CivilCalendar::ProlepticGregorian,
-            )?,
-            time: TimeOfDay::new(
-                local.hour() as u8,
-                local.minute() as u8,
-                local.second() as u8,
-            )?,
-        },
+        local: civil(projected)?,
         utc,
-        offset: UtcOffset::from_seconds(local.offset().fix().local_minus_utc())?,
+        offset: UtcOffset::from_seconds(projected.local_time_type().ut_offset())?,
     })
 }
 
@@ -67,46 +72,36 @@ pub fn resolve_local_time(zone: &str, local: CivilDateTime) -> Result<LocalTimeR
     if local.date.calendar() != CivilCalendar::ProlepticGregorian {
         return Err(Error::InvalidSearchRange);
     }
-    let tz: chrono_tz::Tz = zone.parse().map_err(|_| Error::InvalidTimeZone)?;
-    let date = NaiveDate::from_ymd_opt(
+    let matches = DateTime::find(
         local.date.year(),
-        local.date.month().into(),
-        local.date.day().into(),
+        local.date.month(),
+        local.date.day(),
+        local.time.hour(),
+        local.time.minute(),
+        local.time.second(),
+        0,
+        lookup(zone)?,
     )
-    .ok_or(Error::InvalidSolarDate)?;
-    let naive = date
-        .and_hms_opt(
-            local.time.hour().into(),
-            local.time.minute().into(),
-            local.time.second().into(),
-        )
-        .ok_or(Error::InvalidTime)?;
-    let convert = |value: chrono::DateTime<chrono_tz::Tz>| -> Result<ResolvedLocalTime> {
-        use chrono::{Datelike, Timelike};
-        let utc = value.naive_utc();
+    .map_err(|_| Error::InvalidTime)?;
+    let resolve = |value: DateTime| -> Result<ResolvedLocalTime> {
         Ok(ResolvedLocalTime {
             local,
-            utc: CivilDateTime {
-                date: SolarDate::new(
-                    utc.year(),
-                    utc.month() as u8,
-                    utc.day() as u8,
-                    CivilCalendar::ProlepticGregorian,
-                )?,
-                time: TimeOfDay::new(utc.hour() as u8, utc.minute() as u8, utc.second() as u8)?,
-            },
-            offset: UtcOffset::from_seconds(value.offset().fix().local_minus_utc())?,
+            utc: civil(
+                value
+                    .project(TimeZoneRef::utc())
+                    .map_err(|_| Error::InvalidTime)?,
+            )?,
+            offset: UtcOffset::from_seconds(value.local_time_type().ut_offset())?,
         })
     };
-    match tz.from_local_datetime(&naive) {
-        chrono::LocalResult::Single(value) => Ok(LocalTimeResolution::Unique(convert(value)?)),
-        chrono::LocalResult::Ambiguous(a, b) => {
-            let (earlier, later) = if a <= b { (a, b) } else { (b, a) };
-            Ok(LocalTimeResolution::Ambiguous {
-                earlier: convert(earlier)?,
-                later: convert(later)?,
-            })
-        }
-        chrono::LocalResult::None => Ok(LocalTimeResolution::Nonexistent),
+    use FoundDateTimeKind::{Normal, Skipped};
+    match matches.into_inner().as_slice() {
+        [Normal(value)] => Ok(LocalTimeResolution::Unique(resolve(*value)?)),
+        [Normal(earlier), Normal(later)] => Ok(LocalTimeResolution::Ambiguous {
+            earlier: resolve(*earlier)?,
+            later: resolve(*later)?,
+        }),
+        [Skipped { .. }] => Ok(LocalTimeResolution::Nonexistent),
+        _ => Err(Error::BackendInconsistent),
     }
 }

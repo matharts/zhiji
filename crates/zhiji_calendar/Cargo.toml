@@ -11,5 +11,5 @@ workspace = true
 [dependencies]
 tyme4rs = "=1.5.1"
 time = { version = "0.3.55", default-features = false }
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
-chrono-tz = "0.10.4"
+tz-rs = { version = "0.7.3", default-features = false, features = ["alloc"] }
+tzdb_data = "0.2.6"
