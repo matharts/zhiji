@@ -1629,3 +1629,84 @@ fn annotation_caret_remains_visible_with_reduced_motion() {
         "caret cover must stay transparent: {first}, {second}"
     );
 }
+
+#[test]
+fn pen_dot_shrinks_when_side_handle_moves_inward() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-pen");
+    click_chart(&mut ui, (250.0, 250.0));
+    drag_handle(&mut ui, "annotation-handle-se", 90.0, 90.0);
+    let width = ui.state.workspace.marking.marks()[0].stroke_width;
+    drag_handle(&mut ui, "annotation-handle-e", -10.0, 0.0);
+    assert!(ui.state.workspace.marking.marks()[0].stroke_width < width);
+}
+
+#[test]
+fn selected_palette_tracks_undo_and_redo() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-rectangle");
+    draw(&mut ui, (200.0, 200.0), (300.0, 260.0));
+    tap(&mut ui, "mark-tool-rectangle");
+    tap(&mut ui, "mark-color-1");
+    for (button, expected) in [("mark-undo", Ink::Indigo), ("mark-redo", Ink::Teal)] {
+        tap(&mut ui, button);
+        let marking = &ui.state.workspace.marking;
+        assert_eq!(marking.selected_index(), Some(0));
+        assert_eq!(marking.marks()[0].ink, expected);
+        assert_eq!(marking.ink(), expected);
+    }
+}
+
+#[test]
+fn cancelled_custom_color_drag_restores_the_color_before_applying() {
+    for control in ["mark-custom-hue", "mark-custom-plane"] {
+        let mut ui = runtime();
+        tap(&mut ui, "mark-tool-rectangle");
+        tap(&mut ui, "mark-custom-color");
+        let original = ui.state.workspace.marking.custom_color.rgb();
+        let ([x, y, w, h], _) = ui.presented(control).unwrap();
+        ui.pointer_down(x + w * 0.45, y + h / 2.0);
+        ui.pointer_move(x + w * 0.1, y + h / 2.0);
+        ui.frame(0.0);
+        assert_ne!(ui.state.workspace.marking.custom_color.rgb(), original);
+        ui.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        ui.pointer_up(x + w * 0.1, y + h / 2.0);
+        ui.frame(0.0);
+        tap(&mut ui, "mark-custom-apply");
+        assert_eq!(ui.state.workspace.marking.ink().rgb(), original);
+    }
+}
+
+#[test]
+fn thin_ellipse_is_selectable_on_its_visible_stroke() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-ellipse");
+    draw(&mut ui, (150.0, 200.0), (450.0, 202.0));
+    tap(&mut ui, "mark-tool-select");
+    click_chart(&mut ui, (500.0, 400.0));
+    assert_eq!(ui.state.workspace.marking.selected_index(), None);
+    click_chart(&mut ui, (305.0, 201.0));
+    assert_eq!(ui.state.workspace.marking.selected_index(), Some(0));
+}
+
+#[test]
+fn text_editor_grows_to_show_lines_wrapped_at_chart_edge() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-text");
+    click_chart(&mut ui, (570.0, 250.0));
+    let initial = ui.presented("annotation-text").unwrap().0[3];
+    ui.ime(rune::Ime::Commit("这是需要换行的备注内容".repeat(5)));
+    ui.frame(0.0);
+    let editing = ui.presented("annotation-text").unwrap().0[3];
+    ui.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    ui.frame(0.0);
+    let committed = ui.presented("annotation-object-0").unwrap().0[3];
+    assert!(committed > initial * 2.0);
+    assert!(editing >= committed, "{editing} < {committed}");
+}

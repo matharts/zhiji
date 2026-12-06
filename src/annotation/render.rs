@@ -3,8 +3,8 @@
 use rune::{El, LineCap, Shape, TextStyle, canvas, el, text};
 use zhiji_ui::ColorToken;
 
-use super::geometry::{self, Rect, TextLayout, arrow_wings};
-use crate::annotation::{Mark, MarkKind, Marking, Point};
+use super::geometry::{self, Rect, TextLayout, arrow_wings, ellipse};
+use crate::annotation::{Mark, MarkKind, Marking};
 use crate::chart::SIZE;
 use crate::i18n::ChineseVariant;
 
@@ -138,21 +138,6 @@ pub(super) fn measure_text(layout: TextLayout<'_>) -> [f32; 2] {
 
 pub(crate) fn measure_bounds(mark: &Mark) -> Rect {
     geometry::bounds(mark, measure_text)
-}
-
-/// 用固定采样数生成任意端点方向下的椭圆轮廓。
-fn ellipse(a: Point, b: Point) -> Vec<Point> {
-    let center = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-    let radii = [(a[0] - b[0]).abs() / 2.0, (a[1] - b[1]).abs() / 2.0];
-    (0..64)
-        .map(|i| {
-            let angle = i as f32 * std::f32::consts::TAU / 64.0;
-            [
-                center[0] + radii[0] * angle.cos(),
-                center[1] + radii[1] * angle.sin(),
-            ]
-        })
-        .collect()
 }
 
 /// 夜间盘面对低亮度墨色添加浅色描边，不改原始墨色。
