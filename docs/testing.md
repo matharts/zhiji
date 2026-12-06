@@ -10,9 +10,16 @@ mise exec -- node tools/verify.ts --help
 
 [桌面 CI](../.github/workflows/desktop.yml) · [官网 CI](../.github/workflows/website.yml)
 
+本地检查活跃文档中的仓库内链接与 Markdown 锚点。
+
+```sh
+mise exec -- pnpm --dir tools install --frozen-lockfile
+mise exec -- node --test tests/docs_links.test.ts
+```
+
 ## 按变更运行 CI
 
-[仓库检查工作流](../.github/workflows/merge-checks.yml)在 PR 和推送到 `main` 时按变更路径选择任务。桌面源码、资源及桌面测试跑桌面检查。官网目录跑类型检查、构建和 Chromium 检查。共用的使用帮助、排盘参考数据、CI 路由和未分类文件跑两套检查。独立文档只做路径判定，PR 还会报告合并检查结果。
+[仓库检查工作流](../.github/workflows/merge-checks.yml)在 PR 和推送到 `main` 时校验仓库内文档链接，并按变更路径选择任务。桌面源码、资源及桌面测试跑桌面检查。官网目录跑类型检查、构建和 Chromium 检查。共用的使用帮助、排盘参考数据、CI 路由和未分类文件跑两套检查。独立文档改动运行链接和路径检查，PR 还会报告合并检查结果。
 
 桌面架构检查还会核对 `Cargo.toml` 与成员清单里的全部 Rune Git 依赖，要求主依赖和配套补丁固定在同一个完整提交。
 
