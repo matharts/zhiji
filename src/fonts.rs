@@ -42,7 +42,7 @@ pub(crate) fn finish_frame() {
 }
 
 /// 判断当前线程的窗口帧门闩是否已释放，供视觉测试核对原生回调。
-#[cfg(any(test, feature = "visual-test"))]
+#[cfg(feature = "visual-test")]
 pub(crate) fn frame_scope_clear() -> bool {
     gate::frame_scope_clear()
 }
