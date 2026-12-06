@@ -88,9 +88,8 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         )));
     }
     let today_here = source.today.year() == solar.year() && source.today.month() == solar.month();
-    let active = solar
-        .day()
-        .unwrap_or(if today_here { source.today.day() } else { 1 });
+    let selected_day = solar.day();
+    let active = selected_day.unwrap_or(if today_here { source.today.day() } else { 1 });
     let mut days = CalendarGrid::new(
         "solar-days",
         t(format!("{} 年 {} 月", solar.year(), solar.month())),
@@ -112,7 +111,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         let mut cell = ChoiceOption::new(
             format!("solar-day-{day}"),
             day.to_string(),
-            solar.day() == Some(day),
+            selected_day == Some(day),
         )
         .calendar_cell()
         .label(t(format!(

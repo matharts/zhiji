@@ -102,7 +102,7 @@ pub(crate) enum SolarField {
 pub(crate) struct SolarDraft {
     year: u16,
     month: u8,
-    day: Option<u8>,
+    preferred_day: Option<u8>,
     hour: Option<u8>,
     minute: Option<u8>,
 }
@@ -113,7 +113,7 @@ impl SolarDraft {
         Self {
             year: today.year(),
             month: today.month(),
-            day: None,
+            preferred_day: None,
             hour: None,
             minute: None,
         }
@@ -127,9 +127,10 @@ impl SolarDraft {
     pub(crate) fn month(&self) -> u8 {
         self.month
     }
-    /// 返回已选日期，未选择时为空。
+    /// 保留用户明确选择的日号，短月内仅显示和提交该月最后一天。
     pub(crate) fn day(&self) -> Option<u8> {
-        self.day
+        self.preferred_day
+            .map(|day| day.min(self.month_info().days))
     }
     /// 返回已选 24 小时制小时。
     pub(crate) fn hour(&self) -> Option<u8> {
@@ -155,12 +156,11 @@ impl SolarDraft {
 
     /// 校验并一次性切换年月，保留或截断已有日期选择。
     pub(crate) fn set_month_view(&mut self, year: u16, month: u8) -> bool {
-        let Ok(info) = GregorianMonth::new(i32::from(year), month) else {
+        if GregorianMonth::new(i32::from(year), month).is_err() {
             return false;
-        };
+        }
         self.year = year;
         self.month = month;
-        self.day = self.day.map(|day| day.min(info.days));
         true
     }
 
@@ -169,7 +169,7 @@ impl SolarDraft {
         if !(1..=self.month_info().days).contains(&day) {
             return false;
         }
-        self.day = Some(day);
+        self.preferred_day = Some(day);
         true
     }
 
@@ -177,7 +177,7 @@ impl SolarDraft {
     pub(crate) fn choose_today(&mut self, today: CivilDate) {
         self.year = today.year();
         self.month = today.month();
-        self.day = Some(today.day());
+        self.preferred_day = Some(today.day());
     }
 
     /// 设置或清空小时，拒绝 24 及以上数值。
@@ -220,7 +220,7 @@ impl SolarDraft {
 
     /// 按日期、小时、分钟的顺序检查必填项，完整时返回民用时刻。
     fn clock(&self) -> Result<CivilDateTime, SolarField> {
-        let day = self.day.ok_or(SolarField::Day)?;
+        let day = self.day().ok_or(SolarField::Day)?;
         let hour = self.hour.ok_or(SolarField::Hour)?;
         let minute = self.minute.ok_or(SolarField::Minute)?;
         let date = CivilDate::new(self.year, self.month, day).expect("validated solar date");
