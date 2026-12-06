@@ -103,6 +103,10 @@ jobs:
             --pattern 'zhiji-*-setup.exe' --pattern 'zhiji-*.AppImage'
           mise exec -- node tools/release/updates.ts mirror-plan "$tag" "$RUNNER_TEMP/update-assets" \
             > "$RUNNER_TEMP/update-plan.json"
+      - name: Plan website alias uploads
+        if: steps.revision.outputs.current == 'true'
+        working-directory: source
+        run: mise exec node -- node website/scripts/deployment-aliases.ts ../dist > "$RUNNER_TEMP/website-aliases"
       - name: Install COSCLI
         if: steps.revision.outputs.current == 'true'
         shell: bash
@@ -162,6 +166,14 @@ jobs:
           "${coscli[@]}" cp ./dist/ "$destination" --recursive --skip-dir --include '\.html$' \
             --exclude '(^|/)experience/index\.html$' --meta "$html_meta"
 
+          while IFS= read -r -d '' key && IFS= read -r -d '' file; do
+            alias_acl=()
+            if [[ "$key" == experience ]]; then
+              alias_acl=(--acl public-read)
+            fi
+            "${coscli[@]}" cp "$file" "${destination}$key" --meta "$html_meta" "${alias_acl[@]}"
+          done < "$RUNNER_TEMP/website-aliases"
+
           if [[ -s "$RUNNER_TEMP/update-plan.json" ]]; then
             tag="$(jq -r '.tag' "$RUNNER_TEMP/update-plan.json")"
             # 先上架并回读所有版本化安装包，最后更新各平台的最新清单。
@@ -195,4 +207,4 @@ jobs:
       - name: Verify public website
         if: steps.revision.outputs.current == 'true'
         working-directory: source
-        run: mise exec -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"
+        run: mise exec node -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"

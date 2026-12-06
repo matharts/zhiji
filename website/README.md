@@ -18,6 +18,8 @@ mise exec -- node tools/verify.ts website-browser
 
 [官网 CI](../.github/workflows/website.yml) · [官网部署](../docs/releasing.md#官网部署)
 
+部署时先上传资源和规范页面，再根据发布清单把目录页上传到对应的无斜杠 COS 对象键，例如以 `guide/index.html` 的内容写入 `guide`。这样直达 `/guide` 时能取得指南页。发布后探针对两种 URL 都核对 MIME 和页面内容。
+
 ## 下载与发布状态
 
 公开或撤下测试版时更新 [发布配置](src/scripts/release.ts)。

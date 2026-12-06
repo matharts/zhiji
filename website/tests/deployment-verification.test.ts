@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { verifyPublishedWebsite, websiteDeploymentManifest } from '../../tools/release/verify-website.ts';
 
 const routes = ['/', '/download/', '/experience/', '/features/', '/guide/', '/one-screen/'];
@@ -89,6 +91,28 @@ test('部署探针指出缺页、旧缓存、错误 MIME 和不匹配的最终�
     assert.match(message, /\/experience\/index\.html: redirect leaves the website/u);
     return true;
   });
+});
+
+test('五个无斜杠入口回退到首页，上传对应页面对象后通过同一探针', async t => {
+  const directory = build(t);
+  const aliases = routes.slice(1).map(route => route.slice(0, -1));
+  const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
+  const objects = new Map(aliases.map(alias => [alias, { body: homepage }]));
+  const { origin } = await preview(t, directory, objects);
+  await assert.rejects(verifyPublishedWebsite(directory, origin), {
+    message: ['Website deployment verification failed:',
+      ...aliases.map(alias => `  ${alias}: content differs from the current build`)].join('\n'),
+  });
+
+  const planner = fileURLToPath(new URL('../scripts/deployment-aliases.ts', import.meta.url));
+  const uploaded = execFileSync(process.execPath, [planner, directory], { encoding: 'utf8' }).split('\0');
+  const expected = aliases.flatMap(alias => [alias.slice(1), join(directory, alias, 'index.html')]);
+  assert.deepEqual(uploaded, [...expected, '']);
+  for (let index = 0; index < uploaded.length - 1; index += 2) {
+    const [key, file] = uploaded.slice(index, index + 2);
+    objects.set(`/${key}`, { body: readFileSync(file, 'utf8') });
+  }
+  assert.equal(await verifyPublishedWebsite(directory, origin), 20);
 });
 
 test('构建缺少公开页时在部署前给出缺失路由', t => {
