@@ -683,7 +683,7 @@ impl Workspace {
 
     /// 文档快捷键与外部文件操作应等待批注对话框结束。
     pub(crate) fn comment_dialog_open(&self) -> bool {
-        self.comments.editor.is_some() || self.comments.deleting.is_some()
+        self.comments.dialog_open()
     }
 }
 
