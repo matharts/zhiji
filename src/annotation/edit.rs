@@ -182,6 +182,9 @@ impl Marking {
                     return true;
                 }
                 if let Some(entry) = self.reverse(entry) {
+                    if let Some(mark) = self.selected() {
+                        (self.ink, self.weight) = (mark.ink, mark.weight);
+                    }
                     match direction {
                         HistoryDirection::Undo => self.redo.push(entry, self.waker.clone()),
                         HistoryDirection::Redo => self.undo.push(entry, self.waker.clone()),
