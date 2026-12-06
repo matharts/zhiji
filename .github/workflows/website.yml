@@ -71,7 +71,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.mirror_latest_updates && 30 || 10 }}
+    timeout-minutes: ${{ inputs.mirror_latest_updates && 150 || 10 }}
     concurrency:
       group: website-${{ github.ref }}
       queue: max
@@ -195,19 +195,31 @@ jobs:
           if [[ -s "$RUNNER_TEMP/update-plan.json" ]]; then
             tag="$(jq -r '.tag' "$RUNNER_TEMP/update-plan.json")"
             # 先上架并回读所有版本化安装包，最后更新各平台的最新清单。
-            while IFS=$'\t' read -r filename size; do
-              # 签名包最大 256 MiB，使用单次 PutObject，复用官网的上传权限。
-              "${coscli[@]}" cp "$RUNNER_TEMP/update-assets/$filename" "${destination}updates/$tag/$filename" \
-                --part-size 512 --acl public-read \
-                --meta 'Cache-Control:public, max-age=3600#Content-Type:application/octet-stream'
-              headers="$(curl --fail --silent --show-error --head --retry 2 --max-time 20 \
-                --proto '=https' "$WEBSITE_URL/updates/$tag/$filename")"
-              actual_size="$(awk 'tolower($1) == "content-length:" { sub(/\r$/, "", $2); print $2 }' <<< "$headers")"
-              if [[ "$actual_size" != "$size" ]]; then
-                echo "::error::镜像 $filename 的公开字节数与签名清单不一致。"
-                exit 1
+            upload_package() {
+              local filename="$1" size="$2" headers
+              local source="$RUNNER_TEMP/update-assets/$filename" target="${destination}updates/$tag/$filename"
+              local options=(--acl public-read --meta 'Cache-Control:public, max-age=3600#Content-Type:application/octet-stream')
+              # 分块并发适合跨境慢链路；仅获单次写入权限的账号仍可上传。
+              if ! "${coscli[@]}" cp "$source" "$target" --part-size 4 --thread-num 8 --err-retry-num 0 "${options[@]}"; then
+                "${coscli[@]}" cp "$source" "$target" --part-size 512 "${options[@]}"
               fi
+              headers="$(curl --fail --silent --show-error --range 0-0 --retry 2 --max-time 30 \
+                --dump-header - --output /dev/null --proto '=https' "$WEBSITE_URL/updates/$tag/$filename")"
+              if ! tr -d '\r' <<< "$headers" | grep -Eiq "^content-range: bytes 0-0/${size}$"; then
+                echo "::error::镜像 $filename 的公开字节数与签名清单不一致。"
+                return 1
+              fi
+            }
+            uploads=()
+            while IFS=$'\t' read -r filename size; do
+              upload_package "$filename" "$size" &
+              uploads+=("$!")
             done < <(jq -r '.assets[] | [.filename, .size] | @tsv' "$RUNNER_TEMP/update-plan.json")
+            failed=0
+            for pid in "${uploads[@]}"; do
+              wait "$pid" || failed=1
+            done
+            [[ "$failed" == 0 ]]
 
             latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
               --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')"
