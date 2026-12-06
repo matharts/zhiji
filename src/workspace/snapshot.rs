@@ -14,6 +14,8 @@ use crate::session::{ChartSnapshot, ChartView, Display, Flying, Session};
 #[derive(Clone)]
 pub(crate) struct DraftSnapshot {
     content: Arc<WorkspaceContent<Vec<Mark>>>,
+    // 单独持有标识，让标注层可以区分基线而无需保留已经过时的草稿内容。
+    identity: Arc<()>,
 }
 
 /// 快照可持有普通标注，恢复入口则要求已校验的 `ValidatedMarks`。
@@ -80,6 +82,7 @@ impl DraftSnapshot {
                 visible: marking.visible(),
                 comments: comments.iter().map(Entry::snapshot).collect(),
             }),
+            identity: Arc::new(()),
         }
     }
 
@@ -90,12 +93,13 @@ impl DraftSnapshot {
             && self.content.palette == *session.palette()
             && self.content.flying == session.view().flying
             && self.content.visible == marking.visible()
-            && self.content.marks == marking.marks()
+            && marking.matches_saved_marks(&self.identity, 0, &self.content.marks)
             && self.content.comments.len() == comments.len()
             && comments
                 .iter()
                 .zip(&self.content.comments)
-                .all(|(entry, saved)| entry.matches(saved))
+                .enumerate()
+                .all(|(index, (entry, saved))| entry.matches(saved, &self.identity, index + 1))
     }
 
     /// 后台编码需要拥有文件模型；快照仍作为基线时只在后台复制内容。

@@ -3,6 +3,7 @@
 use crate::annotation::{Mark, MarkValidation, Marking};
 use crate::chart::SIZE;
 use rune::{TextEdit, Waker};
+use std::sync::Arc;
 
 const MAX_COMMENTS: usize = 256;
 const MAX_TITLE: usize = 80;
@@ -121,13 +122,15 @@ impl Entry {
     }
 
     /// 比较已提交内容和未处理的笔画，切换主题时不复制标注。
-    pub(super) fn matches(&self, comment: &Comment) -> bool {
+    pub(super) fn matches(&self, comment: &Comment, snapshot: &Arc<()>, layer: usize) -> bool {
         !self.marking.has_rejected_draw()
             && self.position == comment.position
             && self.title == comment.title
             && self.body == comment.body
             && self.marking.visible() == comment.visible
-            && self.marking.marks() == comment.marks
+            && self
+                .marking
+                .matches_saved_marks(snapshot, layer, &comment.marks)
     }
 }
 

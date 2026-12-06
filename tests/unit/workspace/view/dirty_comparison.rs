@@ -132,6 +132,20 @@ fn dirty_check_uses_the_new_baseline_after_async_save() {
     assert!(runtime.state.document_modified());
 }
 
+#[test]
+/// 同一快照内的两个标注层各自比较，避免批注下标移动时沿用旧结果。
+fn dirty_check_distinguishes_layers_within_the_same_baseline() {
+    let runtime = dirty_runtime(64);
+    let marking = runtime.state.workspace.marking();
+    let original = marking.marks().to_vec();
+    let mut changed = original.clone();
+    changed[0].ink = Ink::Red;
+    let snapshot = std::sync::Arc::new(());
+    assert!(marking.matches_saved_marks(&snapshot, 1, &original));
+    assert!(!marking.matches_saved_marks(&snapshot, 2, &changed));
+    assert!(marking.matches_saved_marks(&snapshot, 1, &original));
+}
+
 /// 释放测试保存任务的闸门，由真实应用轮询接收结果。
 fn finish_test_save(runtime: &mut Runtime<AppState>, releaser: mpsc::Sender<()>) {
     assert!(runtime.state.document.is_working());
