@@ -49,18 +49,29 @@ pub(crate) struct Tasks {
 }
 
 impl crate::preferences::AboutHost for AppState {
-    /// 请求复制应用信息并安排短暂反馈。
+    /// 请求复制应用信息，写入确认后显示短暂反馈。
     fn copy_app_info(&mut self, tx: &mut Tx) {
-        tx.copy(super::links::app_info());
-        self.show_text_copy(super::text_copy::TextCopyTarget::AppInfo, tx);
+        self.copy_text(
+            super::text_copy::TextCopyTarget::AppInfo,
+            super::links::app_info(),
+            tx,
+        );
     }
 
-    /// 请求复制诊断路径；没有目录时不发出复制请求。
+    /// 请求复制诊断路径，写入确认后显示短暂反馈。
     fn copy_diagnostics_path(&mut self, tx: &mut Tx) {
-        if let Some(path) = self.diagnostics.directory() {
-            tx.copy(path.to_string_lossy());
-            self.show_text_copy(super::text_copy::TextCopyTarget::DiagnosticsPath, tx);
-        }
+        let path = self
+            .diagnostics
+            .directory()
+            .map(std::path::Path::to_path_buf);
+        let Some(path) = path else {
+            return;
+        };
+        self.copy_text(
+            super::text_copy::TextCopyTarget::DiagnosticsPath,
+            path.to_string_lossy(),
+            tx,
+        );
     }
 
     /// 借用版本检查结果，不隐式发起请求。
@@ -226,11 +237,26 @@ impl AppState {
             }
         }
     }
-    /// 记录复制请求并安排反馈到期重绘；文案只确认请求已排队。
-    fn show_text_copy(&mut self, target: super::text_copy::TextCopyTarget, tx: &mut Tx) {
-        self.text_copy.show(target);
-        tx.wake_after(Duration::from_secs(3));
+    /// 发出文本复制请求，等 Rune 回报写入结果后再把待确认状态改为结果。
+    fn copy_text(
+        &mut self,
+        target: super::text_copy::TextCopyTarget,
+        text: impl Into<String>,
+        tx: &mut Tx,
+    ) {
+        let request = self.text_copy.begin(target);
+        tx.copy_then(text, move |state: &mut AppState, result, tx| {
+            state.finish_text_copy(request, result.is_ok(), tx);
+        });
         tx.instant();
+    }
+
+    /// 应用当前文本复制结果；被后续复制请求取代的回调保持静默。
+    fn finish_text_copy(&mut self, request: u64, succeeded: bool, tx: &mut Tx) {
+        if self.text_copy.complete(request, succeeded) {
+            tx.wake_after(Duration::from_secs(3));
+            tx.instant();
+        }
     }
 
     /// 安装应用句柄、读取偏好，并按运行模式准备首次启动流程。
@@ -515,6 +541,14 @@ impl AppState {
             tx.wake_after(Duration::from_secs(3));
         }
         tx.instant();
+    }
+
+    /// 应用图片写入结果并安排反馈到期重绘。
+    pub(crate) fn finish_image_copy(&mut self, result: Result<(), rune::CopyError>, tx: &mut Tx) {
+        if self.tasks.copy_image.finish(result) {
+            tx.wake_after(Duration::from_secs(3));
+            tx.instant();
+        }
     }
 
     /// 请求普通保存，已有文档路径时直接进入指纹检查流程。

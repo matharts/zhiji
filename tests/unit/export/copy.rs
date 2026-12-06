@@ -21,6 +21,64 @@ fn png_keeps_dimensions_and_pixel_contents() {
 }
 
 #[test]
+/// 图片复制等系统剪贴板确认后才报告成功，拒绝写入时显示失败。
+fn image_copy_reports_the_system_clipboard_result() {
+    let (release, receiver) = std::sync::mpsc::channel();
+    let mut state = crate::app::AppState::default();
+    state.tasks.copy_image = CopyImage::pending_until(receiver, true);
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::app::view::render,
+        (1300.0, 800.0),
+        rune::Env::new(false, 1.0),
+    );
+    runtime.poll = Some(crate::app::AppState::poll);
+    let clipboard = rune::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+    runtime.frame(0.0);
+    release.send(()).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime.state.tasks.copy_image.is_busy() {
+        assert!(Instant::now() < deadline);
+        runtime.frame(0.0);
+        std::thread::yield_now();
+    }
+
+    let (succeeded, message) = runtime
+        .state
+        .tasks
+        .copy_image
+        .feedback()
+        .expect("copy result should be visible");
+    assert!(succeeded);
+    assert_eq!(message, "已复制");
+    assert_eq!(clipboard.content().unwrap().image().unwrap().size(), (1, 1));
+
+    let (release, receiver) = std::sync::mpsc::channel();
+    runtime.state.tasks.copy_image = CopyImage::pending_until(receiver, true);
+    clipboard.fail_writes(Some("denied"));
+    runtime.frame(0.0);
+    release.send(()).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime.state.tasks.copy_image.is_busy() {
+        assert!(Instant::now() < deadline);
+        runtime.frame(0.0);
+        std::thread::yield_now();
+    }
+
+    let (succeeded, message) = runtime
+        .state
+        .tasks
+        .copy_image
+        .feedback()
+        .expect("copy failure should be visible");
+    assert!(!succeeded);
+    assert_eq!(message, "复制图片失败：系统剪贴板未接受");
+}
+
+#[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
 /// 验证复制冻结可见命盘并排除隐藏标注。
 fn copy_freezes_the_visible_chart_and_hidden_marks_are_excluded() {
@@ -89,12 +147,21 @@ fn copy_freezes_the_visible_chart_and_hidden_marks_are_excluded() {
     let clipboard = rune::clipboard::memory();
     runtime.use_clipboard(&clipboard);
     runtime.frame(0.0);
+    let settle = |runtime: &mut Runtime<AppState>| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while runtime.state.tasks.copy_image.is_busy() {
+            assert!(Instant::now() < deadline);
+            runtime.frame(0.0);
+            std::thread::yield_now();
+        }
+    };
     runtime.update(|state, tx| {
         state.request_copy_image(tx);
         state.workspace.marking_mut_for_test().toggle_visibility();
     });
     woke.recv_timeout(Duration::from_secs(30)).unwrap();
     runtime.frame(0.0);
+    settle(&mut runtime);
     let copied = clipboard.content().unwrap().image().unwrap().clone();
     let decode = |image: &ClipboardImage| {
         let mut reader = png::Decoder::new(std::io::Cursor::new(image.png()))
@@ -113,6 +180,7 @@ fn copy_freezes_the_visible_chart_and_hidden_marks_are_excluded() {
     runtime.update(|state, tx| state.request_copy_image(tx));
     woke.recv_timeout(Duration::from_secs(30)).unwrap();
     runtime.frame(0.0);
+    settle(&mut runtime);
     let hidden = clipboard.content().unwrap().image().unwrap().clone();
     assert_eq!(decode(&hidden), clean.rgba, "hidden markings are excluded");
 }

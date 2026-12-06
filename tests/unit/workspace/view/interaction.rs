@@ -1,5 +1,18 @@
 use super::*;
 
+/// 推进一帧直到 Rune 回报文本复制结果。
+fn settle_text_copy(runtime: &mut Runtime<AppState>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while matches!(
+        runtime.state.text_copy.feedback(),
+        Some((_, "正在复制…", _))
+    ) {
+        assert!(std::time::Instant::now() < deadline);
+        runtime.frame(0.0);
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 /// 两处复制分别反馈，连续操作只保留最新提示，原设置布局保持稳定。
 fn text_copy_feedback_follows_the_action_and_disappears() {
@@ -23,6 +36,7 @@ fn text_copy_feedback_follows_the_action_and_disappears() {
         runtime.frame(0.0);
         let before = runtime.presented("settings-diagnostics").unwrap().0;
         tap(&mut runtime, "settings-copy-app-info");
+        settle_text_copy(&mut runtime);
         assert!(
             clipboard
                 .text()
@@ -39,6 +53,7 @@ fn text_copy_feedback_follows_the_action_and_disappears() {
                 && element.label.as_deref() == Some("已复制")
         }));
         tap(&mut runtime, "settings-copy-diagnostics");
+        settle_text_copy(&mut runtime);
         assert_eq!(clipboard.text().unwrap().as_str(), path.to_string_lossy());
         assert!(runtime.find("settings-app-info-copy-status").is_none());
         assert!(runtime.find("settings-diagnostics-copy-status").is_some());
@@ -52,6 +67,41 @@ fn text_copy_feedback_follows_the_action_and_disappears() {
         runtime.frame(0.0);
         assert!(runtime.find("settings-diagnostics-copy-status").is_none());
     }
+}
+
+#[test]
+/// 平台拒绝写入时显示失败，而不是在请求排队后宣称已复制。
+fn text_copy_failure_is_reported_without_claiming_success() {
+    let mut state = AppState::default();
+    state.workspace.set_settings_open(true);
+    state
+        .workspace
+        .set_settings_category(crate::preferences::Category::About);
+    let mut runtime = runtime_with_app_fonts(state, (1300.0, 800.0));
+    let clipboard = rune::clipboard::memory();
+    clipboard.fail_writes(Some("denied"));
+    runtime.use_clipboard(&clipboard);
+    runtime.frame(0.0);
+
+    tap(&mut runtime, "settings-copy-app-info");
+    settle_text_copy(&mut runtime);
+
+    assert!(clipboard.text().is_none());
+    assert_eq!(
+        runtime.state.text_copy.feedback(),
+        Some((
+            crate::app::text_copy::TextCopyTarget::AppInfo,
+            "复制失败",
+            true,
+        ))
+    );
+    let feedback = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("settings-app-info-copy-status"))
+        .expect("copy failure should be visible");
+    assert_eq!(feedback.role, "alert");
+    assert_eq!(feedback.label.as_deref(), Some("复制失败"));
 }
 
 #[test]

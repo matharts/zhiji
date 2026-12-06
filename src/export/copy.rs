@@ -3,7 +3,7 @@
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use rune::{ClipboardContent, ClipboardImage, Tx, Waker};
+use rune::{ClipboardContent, ClipboardImage, CopyError, Tx, Waker};
 
 use super::render::{self, Raster};
 use crate::workspace::ImageSnapshot;
@@ -13,6 +13,8 @@ type ResultImage = Result<ClipboardImage, String>;
 #[derive(Default)]
 pub(crate) struct CopyImage {
     pending: Option<mpsc::Receiver<ResultImage>>,
+    awaiting_clipboard: bool,
+    completed: bool,
     feedback: Option<(bool, String, Instant)>,
 }
 
@@ -44,12 +46,14 @@ impl CopyImage {
         });
         Self {
             pending: Some(receiver),
+            awaiting_clipboard: false,
+            completed: false,
             feedback: None,
         }
     }
-    /// 判断是否仍在等待图片编码结果。
+    /// 判断是否仍在编码图片或等待系统剪贴板确认。
     pub(crate) fn is_busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.awaiting_clipboard
     }
     /// 借用当前复制反馈及其成功标记。
     pub(crate) fn feedback(&self) -> Option<(bool, &str)> {
@@ -88,6 +92,8 @@ impl CopyImage {
             return false;
         }
         self.feedback = None;
+        self.awaiting_clipboard = false;
+        self.completed = false;
         let (sender, receiver) = mpsc::channel();
         let wake = wake.unwrap_or_else(|| Arc::new(|| {}));
         match std::thread::Builder::new()
@@ -109,8 +115,12 @@ impl CopyImage {
             }
         }
     }
-    /// 非阻塞接收渲染结果，通过 Rune 请求复制并安排反馈到期唤醒。
+    /// 非阻塞接收渲染结果，再等 Rune 回报剪贴板写入是否被接受。
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
+        if self.completed {
+            self.completed = false;
+            return true;
+        }
         let Some(receiver) = &self.pending else {
             return false;
         };
@@ -122,13 +132,40 @@ impl CopyImage {
         self.pending = None;
         match result {
             Ok(image) => {
-                tx.copy_rich(ClipboardContent::default().with_image(image));
-                // Rune 只排队原生剪贴板请求，不反馈平台后端写入失败。
-                self.set_feedback(true, "已复制".into());
+                self.awaiting_clipboard = true;
+                tx.copy_rich_then(
+                    ClipboardContent::default().with_image(image),
+                    |state: &mut crate::app::AppState, result, tx| {
+                        state.finish_image_copy(result, tx);
+                    },
+                );
+                false
             }
-            Err(error) => self.set_feedback(false, format!("复制图片失败：{error}")),
+            Err(error) => {
+                self.set_feedback(false, format!("复制图片失败：{error}"));
+                tx.wake_after(Duration::from_secs(3));
+                true
+            }
         }
-        tx.wake_after(Duration::from_secs(3));
+    }
+
+    /// 记录系统剪贴板的最终写入结果，供下一次轮询交给文件与关闭流程。
+    pub(crate) fn finish(&mut self, result: Result<(), CopyError>) -> bool {
+        if !self.awaiting_clipboard {
+            return false;
+        }
+        self.awaiting_clipboard = false;
+        self.completed = true;
+        match result {
+            Ok(()) => self.set_feedback(true, "已复制".into()),
+            Err(CopyError::Superseded) => {
+                self.set_feedback(false, "复制图片已取消：剪贴板已有新的写入".into())
+            }
+            Err(CopyError::Failed(_)) => {
+                self.set_feedback(false, "复制图片失败：系统剪贴板未接受".into())
+            }
+            Err(_) => self.set_feedback(false, "复制图片失败".into()),
+        }
         true
     }
 }
