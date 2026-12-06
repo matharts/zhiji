@@ -6,6 +6,7 @@ mod color_sliders;
 mod comments;
 mod draft;
 mod feature_binding;
+mod i18n_cache;
 mod interaction;
 mod marking;
 mod performance;
