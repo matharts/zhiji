@@ -89,4 +89,6 @@ ZHIJI_FIRST_FRAME_REPORT=/tmp/zhiji-first-frame.txt target/release/zhiji
 
 出生地性能同时使用原生窗口与无窗口 CPU 探针。[复测步骤](research/birthplace-performance.md)
 
+命盘操作可在 macOS 测量真实窗口、系统保存面板和 AppKit 命名剪贴板。[复测步骤](research/native-export-performance.md)
+
 [历史截图与验收](../.scratch/testing-history/README.md) · [产品发布验收](releasing.md)
