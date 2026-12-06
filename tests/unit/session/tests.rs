@@ -72,12 +72,69 @@ fn date_result_updates_parameters_together_and_preserves_display_and_palette() {
     assert_eq!(session.input.month, Some(next.month));
     assert_eq!(session.input.hour, Some(next.hour));
     assert!(session.input.main.is_none());
+    assert_eq!(session.chart.main, Some(branch("戌")));
     assert_eq!(session.input.decade, session.chart.main);
     assert_eq!(session.input.yearly, Some(branch("辰")));
     assert!(!session.input.show_location_stars);
     assert_eq!(session.chart, calculate(&session.input));
     assert_eq!(session.display, display);
     assert_eq!(session.palette, palette);
+}
+
+#[test]
+/// 逐个验证十二月乘十二时由核心推算，结果只存在于命盘。
+fn month_hour_choices_follow_the_core_for_all_pairs() {
+    for month_index in 1..=12 {
+        for hour_index in 0..12 {
+            let month = Month::new(month_index).unwrap();
+            let hour = Branch::from_index(hour_index).unwrap();
+            let mut session = Session::default();
+            assert!(session.apply(Action::Month(month)));
+            assert!(session.chart().main.is_none());
+            assert!(session.apply(Action::Hour(hour)));
+            let core_input = Input {
+                month: Some(month),
+                hour: Some(hour),
+                ..Input::default()
+            };
+            assert_eq!(session.input().main, None, "{month_index}/{hour_index}");
+            assert_eq!(session.chart(), &calculate(&core_input));
+            assert_eq!(session.input().decade, session.chart().main);
+        }
+    }
+}
+
+#[test]
+/// 验证手选切换、月时尚未齐全以及大限只在命宫变化时联动。
+fn manual_main_returns_to_calculation_only_when_month_and_hour_are_complete() {
+    let month = Action::Month(Month::new(1).unwrap());
+    let hour = Action::Hour(branch("子"));
+    for [first, second] in [[month, hour], [hour, month]] {
+        for (manual_main, expected_decade) in [("午", "寅"), ("寅", "酉")] {
+            let mut session = Session::with_input(Input {
+                stem: Some(stem("甲")),
+                ziwei: Some(branch("辰")),
+                month: Month::new(2),
+                hour: Some(branch("子")),
+                ..Input::default()
+            });
+            assert_eq!(session.chart().main, Some(branch("卯")));
+            assert!(session.apply(Action::Main(branch(manual_main))));
+            assert_eq!(session.input().main, Some(branch(manual_main)));
+            assert!(session.input().month.is_none() && session.input().hour.is_none());
+            assert!(session.apply(Action::Decade(branch("酉"))));
+
+            assert!(session.apply(first));
+            assert_eq!(session.input().main, Some(branch(manual_main)));
+            assert_eq!(session.chart().main, Some(branch(manual_main)));
+            assert_eq!(session.chart().decade, Some(branch("酉")));
+
+            assert!(session.apply(second));
+            assert!(session.input().main.is_none());
+            assert_eq!(session.chart().main, Some(branch("寅")));
+            assert_eq!(session.chart().decade, Some(branch(expected_decade)));
+        }
+    }
 }
 
 #[test]

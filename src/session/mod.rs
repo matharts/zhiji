@@ -238,11 +238,11 @@ impl Session {
             Action::Ziwei(value) => self.input.ziwei = Some(value),
             Action::Month(value) => {
                 self.input.month = Some(value);
-                self.update_main_from_month_hour();
+                self.resume_main_calculation_if_ready();
             }
             Action::Hour(value) => {
                 self.input.hour = Some(value);
-                self.update_main_from_month_hour();
+                self.resume_main_calculation_if_ready();
             }
             Action::Main(value) if self.is_main_enabled() => {
                 self.input.main = Some(value);
@@ -290,11 +290,10 @@ impl Session {
         true
     }
 
-    /// 月、时均已选择时按现有规则同步命宫，否则保留当前选择。
-    fn update_main_from_month_hour(&mut self) {
-        if let (Some(month), Some(hour)) = (self.input.month, self.input.hour) {
-            let index = (i32::from(month.value()) - 1 - i32::from(hour.index()) + 2).rem_euclid(12);
-            self.input.main = Branch::from_index(index as u8);
+    /// 月、时均已选择时清除命宫覆盖值，由核心恢复推算。
+    fn resume_main_calculation_if_ready(&mut self) {
+        if self.input.month.is_some() && self.input.hour.is_some() {
+            self.input.main = None;
         }
     }
 

@@ -146,6 +146,7 @@ pub struct Input {
     pub ziwei: Option<Branch>,
     pub month: Option<Month>,
     pub hour: Option<Branch>,
+    /// 命宫覆盖值，留空时按月、时推算。生效值见 `Chart::main`。
     pub main: Option<Branch>,
     pub decade: Option<Branch>,
     pub yearly: Option<Branch>,
