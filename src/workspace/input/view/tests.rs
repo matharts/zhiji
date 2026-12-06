@@ -943,6 +943,39 @@ fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
 }
 
 #[test]
+/// 重选甲日后仍以手选的丙子时反推出当日晚间。
+fn reselecting_day_stem_preserves_late_zi_reverse_result() {
+    use super::super::calculation::solar_clock;
+
+    let mut runtime = runtime();
+    for key in [
+        "date-mode-pillars",
+        "pillar-year-stem-5",
+        "pillar-year-branch-3",
+        "pillar-month-stem-3",
+        "pillar-month-branch-1",
+        "pillar-day-stem-0",
+        "pillar-day-branch-0",
+        "pillar-hour-stem-2",
+        "pillar-hour-branch-0",
+        "pillar-day-stem-0",
+        "date-source-submit",
+    ] {
+        tap(&mut runtime, key);
+    }
+    wait_for_reverse(&mut runtime);
+    let start = solar_clock(2000, 1, 7, 23, 0).unwrap();
+    let end = solar_clock(2000, 1, 8, 0, 0).unwrap();
+    let candidates = runtime.state.source.candidates().unwrap();
+    assert!(
+        candidates
+            .iter()
+            .any(|value| value.local.start == start && value.local.end == end),
+        "expected late Zi hour in {candidates:?}"
+    );
+}
+
+#[test]
 /// 验证四柱纵向联动、年份组及出生地可选语义。
 fn input_editor_view_pillar_vertical_linkage_cycles_and_birthplace_optional() {
     let mut runtime = runtime();
