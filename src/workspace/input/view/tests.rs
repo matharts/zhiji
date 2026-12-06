@@ -447,6 +447,22 @@ fn date_input_dst_gap_cannot_apply_and_repeated_time_requires_choice() {
             .seconds(),
         -5 * 3600
     );
+    tap(&mut runtime, "date-source-toggle");
+    tap(&mut runtime, "date-source-submit");
+    tap(&mut runtime, "date-fold-0");
+    tap(&mut runtime, "date-source-submit");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .last_result()
+            .unwrap()
+            .original
+            .unwrap()
+            .offset
+            .seconds(),
+        -4 * 3600
+    );
 }
 
 #[test]
