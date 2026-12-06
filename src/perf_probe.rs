@@ -18,21 +18,13 @@ pub(crate) fn attach(app: App<AppState>, started: Instant) -> App<AppState> {
             .open(path)
         {
             Ok(mut file) => {
-                let mut recorded = None;
                 app = app.on_frame_encoded(move |frame| {
                     // 测量回调会替换应用安装的帧回调，仍需在每帧结束时释放语言锁。
                     crate::fonts::finish_frame();
-                    let Some(input) = rune::last_input() else {
+                    let Some(delay) = frame.input_to_frame() else {
                         return;
                     };
-                    if frame.outcome() != rune::FrameOutcome::Drawn
-                        || recorded == Some(input)
-                        || frame.at() < input
-                    {
-                        return;
-                    }
-                    recorded = Some(input);
-                    let delay = frame.at().duration_since(input).as_secs_f64() * 1_000.0;
+                    let delay = delay.as_secs_f64() * 1_000.0;
                     let _ = writeln!(
                         file,
                         "input_to_submit_ms={delay:.3} update_ms={:.3} encode_ms={:.3}",
