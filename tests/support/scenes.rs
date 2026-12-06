@@ -49,7 +49,7 @@ pub(crate) fn update_preview(state: &mut AppState, failed: bool) {
         UpdateStatus::Failed(UpdateError::Network)
     } else {
         UpdateStatus::Available(ReleaseDetails {
-            version: "0.2.0".into(),
+            version: "0.2.1".into(),
             notes: None,
         })
     });
