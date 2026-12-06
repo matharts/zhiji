@@ -61,10 +61,28 @@ pub(crate) fn mark_layers(comments: &[Comment]) -> impl Iterator<Item = &[Mark]>
 
 pub(super) struct Editor {
     position: [f32; 2],
-    pub(super) index: Option<usize>,
     pub(super) title: TextEdit,
     pub(super) body: TextEdit,
     pub(super) return_focus: String,
+}
+
+impl Editor {
+    /// 校验输入是否可提交，错误可直接显示在对话框中。
+    pub(super) fn validate(&self) -> Result<(), &'static str> {
+        let title = self.title.text.trim();
+        if title.is_empty() {
+            return Err("");
+        }
+        if title.chars().count() > MAX_TITLE {
+            return Err("主题最多 80 字");
+        }
+        if self.body.text.chars().count() > MAX_BODY {
+            return Err("正文最多 4000 字");
+        }
+        valid_note(self.position, title, &self.body.text)
+            .then_some(())
+            .ok_or("批注内容无效")
+    }
 }
 
 /// 批注及其独立的盘面标注编辑器，包含当前会话的撤销历史。
@@ -130,6 +148,33 @@ impl Preview {
     }
 }
 
+/// 限定回调的有效期，防止旧下标命中删除或重载后占用同一位置的批注。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct DialogRevision(u64);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct MenuTarget {
+    pub(super) index: usize,
+    revision: DialogRevision,
+}
+
+pub(super) enum MenuAction {
+    Edit { return_focus: String },
+    Delete,
+}
+
+#[derive(Default)]
+pub(super) enum Dialog {
+    #[default]
+    Idle,
+    Adding(Editor),
+    Editing {
+        index: usize,
+        editor: Editor,
+    },
+    Deleting(usize),
+}
+
 #[derive(Default)]
 pub(super) struct Comments {
     entries: Vec<Entry>,
@@ -137,8 +182,9 @@ pub(super) struct Comments {
     pub(super) visible: bool,
     pub(super) selected: Option<usize>,
     pub(super) preview: Option<Preview>,
-    pub(super) editor: Option<Editor>,
-    pub(super) deleting: Option<usize>,
+    dialog: Dialog,
+    revision: DialogRevision,
+    detached_input: Option<Box<TextEdit>>,
 }
 
 impl Comments {
@@ -152,6 +198,7 @@ impl Comments {
                 .map(|entry| Entry::restore(entry, waker.as_ref()))
                 .collect(),
             waker,
+            revision: DialogRevision(self.revision.0 + 1),
             ..Self::default()
         };
     }
@@ -234,57 +281,113 @@ impl Comments {
         self.entries.len() < MAX_COMMENTS
     }
 
+    /// 查询文件操作和快捷键是否需要等待批注对话框结束。
+    pub(super) fn dialog_open(&self) -> bool {
+        !matches!(self.dialog, Dialog::Idle)
+    }
+
+    /// 借用当前对话框，回调携带版本以识别已关闭的对话框。
+    pub(super) fn dialog(&self) -> (&Dialog, DialogRevision) {
+        (&self.dialog, self.revision)
+    }
+
+    /// 操作菜单只为当前可用的条目生成操作目标。
+    pub(super) fn menu_target(&self) -> Option<MenuTarget> {
+        let Preview::Menu(index) = self.preview? else {
+            return None;
+        };
+        (!self.dialog_open() && index < self.entries.len()).then_some(MenuTarget {
+            index,
+            revision: self.revision,
+        })
+    }
+
     /// 在指定位置开始编辑，确认前不增加文档内容。
-    pub(super) fn begin(&mut self, position: [f32; 2], return_focus: String) {
-        if self.can_add() {
-            self.editor = Some(Editor {
-                position: position.map(|axis| axis.clamp(0.0, SIZE)),
-                index: None,
-                title: TextEdit::default(),
-                body: TextEdit::default(),
-                return_focus,
-            });
+    pub(super) fn begin(&mut self, position: [f32; 2], return_focus: String) -> bool {
+        if self.dialog_open() || !self.can_add() {
+            return false;
+        }
+        self.set_dialog(Dialog::Adding(Editor {
+            position: position.map(|axis| axis.clamp(0.0, SIZE)),
+            title: TextEdit::default(),
+            body: TextEdit::default(),
+            return_focus,
+        }));
+        true
+    }
+
+    /// 从仍然有效的菜单进入编辑或删除确认，保留编辑条目的位置和主题。
+    pub(super) fn open_menu_dialog(&mut self, target: MenuTarget, action: MenuAction) -> bool {
+        if self.menu_target() != Some(target) {
+            return false;
+        }
+        let index = target.index;
+        let dialog = match action {
+            MenuAction::Edit { return_focus } => {
+                let comment = &self.entries[index];
+                Dialog::Editing {
+                    index,
+                    editor: Editor {
+                        position: comment.position,
+                        title: TextEdit::new(comment.title.clone()),
+                        body: TextEdit::new(comment.body.clone()),
+                        return_focus,
+                    },
+                }
+            }
+            MenuAction::Delete => Dialog::Deleting(index),
+        };
+        self.preview = None;
+        self.set_dialog(dialog);
+        true
+    }
+
+    /// 切换对话框时使前一界面的操作失效。
+    fn set_dialog(&mut self, dialog: Dialog) -> Dialog {
+        self.revision.0 += 1;
+        std::mem::replace(&mut self.dialog, dialog)
+    }
+
+    /// 取消同一个对话框，放弃表单填写或删除确认。
+    pub(super) fn cancel_dialog(&mut self, revision: DialogRevision) {
+        if self.revision == revision && self.dialog_open() {
+            self.set_dialog(Dialog::Idle);
         }
     }
 
-    /// 编辑已有批注，继承原有位置与主题。
-    pub(super) fn edit(&mut self, index: usize, return_focus: String) {
-        if let Some(comment) = self.entries.get(index) {
-            self.editor = Some(Editor {
-                position: comment.position,
-                index: Some(index),
-                title: TextEdit::new(comment.title.clone()),
-                body: TextEdit::new(comment.body.clone()),
-                return_focus,
-            });
+    /// Rune 的旧输入节点在同一帧还可能处理指针焦点，给它一个空白文本缓冲。
+    pub(super) fn edit_field(
+        &mut self,
+        revision: DialogRevision,
+        field: impl FnOnce(&mut Editor) -> &mut TextEdit,
+    ) -> &mut TextEdit {
+        match &mut self.dialog {
+            Dialog::Adding(editor) | Dialog::Editing { editor, .. }
+                if self.revision == revision =>
+            {
+                field(editor)
+            }
+            _ => self.detached_input.insert(Box::default()),
         }
-    }
-
-    /// 校验输入是否可提交，错误可直接显示在对话框中。
-    pub(super) fn prepared(&self) -> Result<(), &'static str> {
-        let editor = self.editor.as_ref().ok_or("")?;
-        let title = editor.title.text.trim();
-        if title.is_empty() {
-            return Err("");
-        }
-        if title.chars().count() > MAX_TITLE {
-            return Err("主题最多 80 字");
-        }
-        if editor.body.text.chars().count() > MAX_BODY {
-            return Err("正文最多 4000 字");
-        }
-        valid_note(editor.position, title, &editor.body.text)
-            .then_some(())
-            .ok_or("批注内容无效")
     }
 
     /// 提交增改并定位到该条批注，返回索引中应接收焦点的下标。
-    pub(super) fn commit(&mut self) -> Option<usize> {
-        self.prepared().ok()?;
-        let mut editor = self.editor.take()?;
+    pub(super) fn commit(&mut self, revision: DialogRevision) -> Option<usize> {
+        if self.revision != revision {
+            return None;
+        }
+        match &self.dialog {
+            Dialog::Adding(editor) | Dialog::Editing { editor, .. } => editor.validate().ok()?,
+            Dialog::Idle | Dialog::Deleting(_) => return None,
+        }
+        let (index, mut editor) = match self.set_dialog(Dialog::Idle) {
+            Dialog::Editing { index, editor } => (Some(index), editor),
+            Dialog::Adding(editor) => (None, editor),
+            _ => return None,
+        };
         let title = editor.title.text.trim().to_owned();
         let body = std::mem::take(&mut editor.body.text);
-        let index = if let Some(index) = editor.index {
+        let index = if let Some(index) = index {
             let entry = self.entries.get_mut(index)?;
             entry.title = title;
             entry.body = body;
@@ -309,12 +412,15 @@ impl Comments {
         Some(index)
     }
 
-    /// 删除确认的条目，若删的是当前组则改选相邻项。
-    pub(super) fn confirm_delete(&mut self) -> Option<usize> {
-        let index = self.deleting.take()?;
-        if index >= self.entries.len() {
+    /// 删除同一个对话框确认的条目，返回是否删除成功及剩余选中项。
+    pub(super) fn confirm_delete(&mut self, revision: DialogRevision) -> Option<Option<usize>> {
+        let Dialog::Deleting(index) = self.dialog else {
+            return None;
+        };
+        if self.revision != revision || index >= self.entries.len() {
             return None;
         }
+        self.set_dialog(Dialog::Idle);
         self.entries.remove(index);
         self.selected = self
             .selected
@@ -328,6 +434,6 @@ impl Comments {
                 std::cmp::Ordering::Greater => Some(selected - 1),
             });
         self.visible = !self.entries.is_empty();
-        self.selected
+        Some(self.selected)
     }
 }

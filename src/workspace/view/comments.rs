@@ -11,7 +11,7 @@ use zhiji_ui::{
 use super::WorkspaceHost;
 use crate::i18n::{LocalizedEl, label, t};
 use crate::workspace::Workspace;
-use crate::workspace::comments::{Editor, Preview};
+use crate::workspace::comments::{Dialog, DialogRevision, MenuAction, MenuTarget, Preview};
 
 pub(crate) const TOGGLE: &str = "comment-sidebar-toggle";
 const LIST: &str = "comment-list";
@@ -274,9 +274,8 @@ pub(crate) fn preview<S: WorkspaceHost>(
 
 /// 将低频操作放在浮卡的菜单内，并让菜单持有预览直到关闭。
 pub(crate) fn actions_menu<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
-    let Preview::Menu(index) = workspace.comments.preview? else {
-        return None;
-    };
+    let target = workspace.comments.menu_target()?;
+    let index = target.index;
     Some(
         menu_panel()
             .key("comment-actions-menu")
@@ -290,15 +289,14 @@ pub(crate) fn actions_menu<S: WorkspaceHost>(workspace: &Workspace) -> Option<El
             })
             .child(
                 menu_item(EDIT, t("编辑批注"), true, move |state: &mut S, tx| {
-                    let workspace = state.workspace_mut();
-                    workspace.comments.preview = None;
-                    if workspace.finish_transient_edits() {
-                        workspace.comments.edit(index, row_key(index));
-                        tx.focus(TITLE, tx.focus_visible());
-                    } else {
-                        tx.focus("annotation-text", tx.focus_visible());
-                    }
-                    tx.instant();
+                    open_menu_dialog(
+                        state,
+                        target,
+                        MenuAction::Edit {
+                            return_focus: row_key(index),
+                        },
+                        tx,
+                    );
                 })
                 .role("menuitem"),
             )
@@ -308,21 +306,39 @@ pub(crate) fn actions_menu<S: WorkspaceHost>(workspace: &Workspace) -> Option<El
                     t("删除批注…"),
                     true,
                     move |state: &mut S, tx| {
-                        let workspace = state.workspace_mut();
-                        workspace.comments.preview = None;
-                        if workspace.finish_transient_edits() {
-                            workspace.comments.deleting = Some(index);
-                            tx.focus("comment-delete-cancel", tx.focus_visible());
-                        } else {
-                            tx.focus("annotation-text", tx.focus_visible());
-                        }
-                        tx.instant();
+                        open_menu_dialog(state, target, MenuAction::Delete, tx);
                     },
                 )
                 .role("menuitem"),
             )
             .anchored(MORE, Side::Bottom, Align::End, 4.0),
     )
+}
+
+/// 先检查菜单是否仍有效，再处理当前主题的暂存编辑和对话框焦点。
+fn open_menu_dialog<S: WorkspaceHost>(
+    state: &mut S,
+    target: MenuTarget,
+    action: MenuAction,
+    tx: &mut Tx,
+) {
+    let workspace = state.workspace_mut();
+    if workspace.comments.menu_target() != Some(target) {
+        return;
+    }
+    if !workspace.finish_transient_edits() {
+        workspace.comments.preview = None;
+        tx.focus("annotation-text", tx.focus_visible());
+    } else {
+        let focus = match &action {
+            MenuAction::Edit { .. } => TITLE,
+            MenuAction::Delete => "comment-delete-cancel",
+        };
+        if workspace.comments.open_menu_dialog(target, action) {
+            tx.focus(focus, tx.focus_visible());
+        }
+    }
+    tx.instant();
 }
 
 /// 结束标注暂存并打开与命盘坐标对应的新增表单。
@@ -334,11 +350,10 @@ pub(super) fn start<S: WorkspaceHost>(
 ) {
     let workspace = state.workspace_mut();
     workspace.dismiss_menus();
-    if workspace.finish_transient_edits() {
-        workspace.comments.begin(position, return_focus);
-        tx.focus(TITLE, tx.focus_visible());
-    } else {
+    if !workspace.finish_transient_edits() {
         tx.focus("annotation-text", tx.focus_visible());
+    } else if workspace.comments.begin(position, return_focus) {
+        tx.focus(TITLE, tx.focus_visible());
     }
     tx.instant();
 }
@@ -361,59 +376,51 @@ fn editor_field(title: &str, field: El) -> El {
         .child(field)
 }
 
-/// 文本编辑事件只在表单仍挂载时分发到相同的草稿。
-fn editor_mut<S: WorkspaceHost>(state: &mut S) -> &mut Editor {
-    state
-        .workspace_mut()
-        .comments
-        .editor
-        .as_mut()
-        .expect("批注输入框须有编辑状态")
+/// 只有确认后才删除批注，取消后焦点返回原书签。
+fn delete_confirmation<S: WorkspaceHost>(index: usize, revision: DialogRevision) -> El {
+    ConfirmationDialog::new(
+        "comment-delete-dialog",
+        t("删除批注"),
+        t("删除批注"),
+        regular_label(
+            t("这条批注及其图形和文字标注将被删除。"),
+            14.0,
+            ColorToken::InkBody,
+        ),
+        dialog_button("comment-delete-cancel", t("取消"), false).on_press_tx(
+            move |state: &mut S, tx| {
+                state.workspace_mut().comments.cancel_dialog(revision);
+                tx.instant();
+            },
+        ),
+        dialog_button("comment-delete-confirm", t("删除"), true).on_press_tx(
+            move |state: &mut S, tx| {
+                if let Some(next) = state.workspace_mut().comments.confirm_delete(revision) {
+                    tx.focus(next.map_or_else(|| "mark-more".to_owned(), row_key), true);
+                    tx.instant();
+                }
+            },
+        ),
+    )
+    .modal(row_key(index), move |state: &mut S| {
+        state.workspace_mut().comments.cancel_dialog(revision);
+    })
 }
 
-/// 组合编辑表单或删除确认，完成前不改变文档内容。
+/// 根据当前批注操作渲染对话框。
 pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
-    if let Some(index) = workspace.comments.deleting {
-        return Some(
-            ConfirmationDialog::new(
-                "comment-delete-dialog",
-                t("删除批注"),
-                t("删除批注"),
-                regular_label(
-                    t("这条批注及其图形和文字标注将被删除。"),
-                    14.0,
-                    ColorToken::InkBody,
-                ),
-                dialog_button("comment-delete-cancel", t("取消"), false).on_press_tx(
-                    |state: &mut S, tx| {
-                        state.workspace_mut().comments.deleting = None;
-                        tx.instant();
-                    },
-                ),
-                dialog_button("comment-delete-confirm", t("删除"), true).on_press_tx(
-                    |state: &mut S, tx| {
-                        let next = state.workspace_mut().comments.confirm_delete();
-                        tx.focus(next.map_or_else(|| "mark-more".to_owned(), row_key), true);
-                        tx.instant();
-                    },
-                ),
-            )
-            .modal(row_key(index), |state: &mut S| {
-                state.workspace_mut().comments.deleting = None;
-            }),
-        );
-    }
-    let editor = workspace.comments.editor.as_ref()?;
-    let (title, submit) = if editor.index.is_some() {
-        ("编辑批注", "完成")
-    } else {
-        ("添加批注", "添加")
+    let (dialog, revision) = workspace.comments.dialog();
+    let (editor, title, submit) = match dialog {
+        Dialog::Idle => return None,
+        Dialog::Adding(editor) => (editor, "添加批注", "添加"),
+        Dialog::Editing { editor, .. } => (editor, "编辑批注", "完成"),
+        Dialog::Deleting(index) => return Some(delete_confirmation::<S>(*index, revision)),
     };
     let style = font(14.0, 400.0);
     let paragraph = style.lh(style.size * 1.5);
     // 正文在框内滚动，连续输入时窗口和操作按钮不跳动。
     let body_height = paragraph.line_px() * 4.0 + 16.0;
-    let validation = workspace.comments.prepared();
+    let validation = editor.validate();
     let can_save = validation.is_ok();
     let field_base = |field: El| {
         field
@@ -429,7 +436,12 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
             .local_label("主题")
             .h((style.size * 1.3 + 16.0).max(36.0))
             .single_line()
-            .on_edit(|state: &mut S| &mut editor_mut(state).title)
+            .on_edit(move |state: &mut S| {
+                state
+                    .workspace_mut()
+                    .comments
+                    .edit_field(revision, |editor| &mut editor.title)
+            })
             .on_input_change(|_: &mut S, tx| tx.instant()),
         editor.title.focused,
     );
@@ -438,10 +450,19 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
         .local_label("判断")
         .min_h(body_height)
         .wrap_anywhere()
-        .on_edit(|state: &mut S| &mut editor_mut(state).body)
+        .on_edit(move |state: &mut S| {
+            state
+                .workspace_mut()
+                .comments
+                .edit_field(revision, |editor| &mut editor.body)
+        })
         .on_input_change(|_: &mut S, tx| tx.instant())
-        .on_submit(|state: &mut S, tx| {
-            editor_mut(state).body.insert("\n");
+        .on_submit(move |state: &mut S, tx| {
+            state
+                .workspace_mut()
+                .comments
+                .edit_field(revision, |editor| &mut editor.body)
+                .insert("\n");
             tx.instant();
         });
     let body_frame = editor_field_surface(
@@ -453,9 +474,9 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
     );
     let apply = Button::new("comment-apply", t(submit))
         .disabled(!can_save)
-        .on_press_tx(|state: &mut S, tx| {
+        .on_press_tx(move |state: &mut S, tx| {
             let comments = &mut state.workspace_mut().comments;
-            if let Some(index) = comments.commit() {
+            if let Some(index) = comments.commit(revision) {
                 tx.focus(row_key(index), tx.focus_visible());
                 tx.scroll_into_view_in(LIST, row_key(index));
                 tx.instant();
@@ -509,8 +530,8 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
                 )
                 .child(
                     Button::new("comment-cancel", t("取消"))
-                        .on_press_tx(|state: &mut S, tx| {
-                            state.workspace_mut().comments.editor = None;
+                        .on_press_tx(move |state: &mut S, tx| {
+                            state.workspace_mut().comments.cancel_dialog(revision);
                             tx.instant();
                         })
                         .build()
@@ -531,8 +552,8 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
             .role("dialog")
             .local_label(title)
             .child(panel)
-            .modal(false, |state: &mut S| {
-                state.workspace_mut().comments.editor = None;
+            .modal(false, move |state: &mut S| {
+                state.workspace_mut().comments.cancel_dialog(revision);
             })
             .focus_return(editor.return_focus.clone()),
     )
