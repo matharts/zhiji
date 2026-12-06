@@ -244,6 +244,7 @@ pub(crate) struct LunarDraft {
     day: u8,
     shichen: Branch,
     leap: bool,
+    month_days: u8,
     pub(crate) page: LunarPage,
     year_start: u16,
 }
@@ -251,15 +252,18 @@ pub(crate) struct LunarDraft {
 impl LunarDraft {
     /// 创建当前年份正月初一午时的编辑值，不代表已完成历法有效性校验。
     fn new(today: CivilDate) -> Self {
-        Self {
+        let mut draft = Self {
             year: today.year(),
             month: 1,
             day: 1,
             shichen: Branch::from_index(6).expect("午 is a valid branch"),
             leap: false,
+            month_days: 0,
             page: LunarPage::Day,
             year_start: (((today.year() - 1) / 12) * 12 + 1).clamp(1, 9988),
-        }
+        };
+        draft.refresh_month_days();
+        draft
     }
 
     /// 返回编辑中的农历年份。
@@ -286,9 +290,25 @@ impl LunarDraft {
     pub(crate) fn year_start(&self) -> u16 {
         self.year_start
     }
-    /// 切换闰月标记，具体年份是否存在该月留待历法校验。
+    /// 月份不存在或历法不支持时没有可选日期，提交时按具体错误反馈。
+    pub(crate) fn month_days(&self) -> u8 {
+        self.month_days
+    }
+    /// 仅在年月或闰月切换时查询月长，避免每一帧重复换算。
+    fn refresh_month_days(&mut self) {
+        self.month_days = zhiji_calendar::LunarMonth::new(self.month, self.leap)
+            .and_then(|month| {
+                zhiji_calendar::Calendar.lunar_month_days(i32::from(self.year), month)
+            })
+            .unwrap_or(0);
+        if self.month_days > 0 {
+            self.day = self.day.min(self.month_days);
+        }
+    }
+    /// 切换闰月标记并重新核对日期。
     pub(crate) fn toggle_leap(&mut self) {
         self.leap = !self.leap;
+        self.refresh_month_days();
     }
     /// 打开年月选择页，再次点击同页时回到日期页。
     pub(crate) fn toggle_page(&mut self, page: LunarPage) {
@@ -309,6 +329,7 @@ impl LunarDraft {
             return false;
         }
         self.year = year;
+        self.refresh_month_days();
         self.page = LunarPage::Day;
         true
     }
@@ -318,12 +339,13 @@ impl LunarDraft {
             return false;
         }
         self.month = month;
+        self.refresh_month_days();
         self.page = LunarPage::Day;
         true
     }
-    /// 接受 1 至 30 的编辑日期，具体月长留待提交时校验。
+    /// 只接受当前农历月内的有效日期。
     pub(crate) fn set_day(&mut self, day: u8) -> bool {
-        if !(1..=30).contains(&day) {
+        if !(1..=self.month_days).contains(&day) {
             return false;
         }
         self.day = day;

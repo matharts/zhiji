@@ -912,6 +912,33 @@ fn lunar_date_selector_transitions_and_remains_interactive() {
 }
 
 #[test]
+/// 2024 年正月只有二十九天；从大月切回来同步修正已选日。
+fn lunar_short_month_prevents_selecting_day_thirty() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "date-mode-lunar");
+    tap(&mut runtime, "lunar-day-30");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 1);
+    tap(&mut runtime, "lunar-month-trigger");
+    tap(&mut runtime, "lunar-month-2");
+    tap(&mut runtime, "lunar-day-30");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 30);
+    tap(&mut runtime, "lunar-month-trigger");
+    tap(&mut runtime, "lunar-month-1");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 29);
+    tap(&mut runtime, "date-source-submit");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .last_result()
+            .unwrap()
+            .actual_lunar
+            .day(),
+        29
+    );
+}
+
+#[test]
 /// 验证农历各分页及不存在闰月的反馈。
 fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
     let mut runtime = runtime();
@@ -924,7 +951,7 @@ fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
     assert_eq!(runtime.state.source.draft.lunar.year(), year);
     tap(&mut runtime, "lunar-month-trigger");
     tap(&mut runtime, "lunar-month-12");
-    tap(&mut runtime, "lunar-day-30");
+    assert!(!info(&runtime, "lunar-day-30").focusable);
     tap(&mut runtime, "lunar-shichen-11");
     assert_eq!(
         (
@@ -932,7 +959,7 @@ fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
             runtime.state.source.draft.lunar.day(),
             runtime.state.source.draft.lunar.shichen().index()
         ),
-        (12, 30, 11)
+        (12, 1, 11)
     );
     tap(&mut runtime, "date-source-submit");
     assert_eq!(

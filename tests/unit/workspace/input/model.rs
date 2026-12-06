@@ -158,31 +158,33 @@ fn input_editor_solar_grid_weekdays_match_gregorian_dates() {
 }
 
 #[test]
-/// 验证农历编辑只保存三十日选择和闰月标记。
-fn input_editor_lunar_grid_is_selection_only_with_thirty_days_and_leap_toggle() {
+/// 农历月长随年份、月号和闰月变化，越界编辑保留原选择。
+fn input_editor_lunar_dates_follow_month_length() {
     let mut lunar = source().lunar;
     assert_eq!(
         (
             lunar.year(),
             lunar.month(),
             lunar.day(),
-            lunar.shichen().index(),
-            lunar.leap()
+            lunar.shichen().index()
         ),
-        (2024, 1, 1, 6, false)
+        (2024, 1, 1, 6)
     );
-    assert!(lunar.set_year(9999));
-    assert!(lunar.set_month(12));
+    assert!(!lunar.set_day(30));
+    assert!(lunar.set_month(2));
     assert!(lunar.set_day(30));
-    lunar.toggle_leap();
-    assert_eq!(lunar.month_label(), "闰腊月");
     assert_eq!(lunar.day_label(), "三十");
     assert!(!lunar.set_year(0));
     assert!(!lunar.set_month(13));
     assert!(!lunar.set_day(31));
-    assert_eq!((lunar.year(), lunar.month(), lunar.day()), (9999, 12, 30));
+    assert!(lunar.set_year(2023));
     lunar.toggle_leap();
-    assert_eq!(lunar.month_label(), "腊月");
+    assert_eq!(lunar.month_label(), "闰二月");
+    assert_eq!(lunar.day(), 29);
+    assert!(!lunar.set_day(30));
+    lunar.toggle_leap();
+    assert_eq!(lunar.month_label(), "二月");
+    assert!(lunar.set_day(30));
 }
 
 #[test]
