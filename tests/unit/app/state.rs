@@ -1994,3 +1994,27 @@ fn draft_commands_respect_file_prompt_and_allow_its_save_actions() {
     assert_eq!(runtime.state.document.path(), Some(alternate.as_path()));
     assert_eq!(std::fs::read(original).unwrap(), b"external");
 }
+
+#[test]
+#[cfg(unix)]
+/// 覆盖共享草稿后保留原有的用户组读写权限。
+fn replacing_shared_draft_preserves_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.ziwei");
+    let mut runtime = document_runtime();
+    save_document_at(&mut runtime, path.clone());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+    runtime
+        .state
+        .workspace
+        .apply(Action::Gender(Gender::Female));
+    assert!(runtime.state.document_modified());
+    runtime.update(AppState::request_save_draft);
+    settle_document_work(&mut runtime);
+    assert!(!runtime.state.document_modified());
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o660
+    );
+}

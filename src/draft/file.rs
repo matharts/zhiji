@@ -177,6 +177,13 @@ impl StagedDraft {
 
     /// 原子替换解析后的目标以保留链接；最终读取和改名之间仍可能有外部写入。
     fn replace(self, target: &Path) -> Result<SaveResult, DraftError> {
+        #[cfg(unix)]
+        {
+            let existing =
+                std::fs::metadata(target).map_err(|error| DraftError::Read(error.kind()))?;
+            crate::platform::preserve_file_access(self.file.as_file(), &existing)
+                .map_err(|error| DraftError::Write(error.kind()))?;
+        }
         self.file
             .persist(target)
             .map_err(|error| DraftError::Write(error.error.kind()))?;
