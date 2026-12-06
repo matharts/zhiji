@@ -1,14 +1,16 @@
-name: Pull request checks
+name: Repository checks
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
@@ -19,14 +21,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: node
       - run: mise exec -- node --test tests/merge_scope.test.ts
-      - id: paths
-        run: mise exec -- node tools/checks/merge-scope.ts
+      - name: Select checks from changed paths
+        id: paths
+        env:
+          BASE_REVISION: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ "$BASE_REVISION" =~ ^0+$ ]] ||
+                ! git fetch --quiet --no-tags --depth=1 origin "$BASE_REVISION"; then
+              echo "::warning::无法读取推送前的提交，将运行两套检查。"
+              printf 'desktop=true\nwebsite=true\n' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          mise exec -- node tools/checks/merge-scope.ts "$BASE_REVISION" HEAD >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: scope
@@ -40,7 +55,7 @@ jobs:
 
   gate:
     name: Merge checks
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [scope, desktop, website]
     runs-on: ubuntu-24.04
     env:
