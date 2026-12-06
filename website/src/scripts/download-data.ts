@@ -95,6 +95,8 @@ export function isPlatform(value: string | undefined): value is Platform {
 /** 按安装包扩展名和归档文件的平台标识分类，无法识别时忽略。 */
 function platformFor(name: string): Platform | null {
     const file = name.toLowerCase();
+    // .app.tar.gz 是应用内更新器消费的归档；官网手动安装提供各架构的 ZIP。
+    if (file.endsWith(".app.tar.gz")) return null;
     if (/\.(dmg|pkg)$/.test(file)) return "macos";
     if (/\.(exe|msi)$/.test(file)) return "windows";
     if (/\.(deb|rpm|appimage)$/.test(file)) return "linux";
