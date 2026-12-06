@@ -16,7 +16,10 @@ use std::sync::{Arc, mpsc};
 use rune::{FileDialogError, FileDialogOptions, Waker};
 use zhiji_core::{Gender, Input};
 
-use crate::workspace::ImageSnapshot;
+use crate::{
+    task::{poll_detached, spawn_detached},
+    workspace::ImageSnapshot,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RequestId(u64);
@@ -290,22 +293,16 @@ impl Export {
         operation: WorkerOperation,
         work: impl FnOnce(&CommitControl) -> WorkerResult + Send + 'static,
     ) {
-        let (sender, receiver) = mpsc::channel();
-        let wake = wake.unwrap_or_else(|| Arc::new(|| {}));
         let control = CommitControl::default();
         let worker_control = control.clone();
-        let worker = std::thread::Builder::new()
-            .name("chart-export".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&worker_control)
-                }))
-                .unwrap_or_else(|payload| Err(ExportError::panicked(operation, payload)));
-                let _ = sender.send(result);
-                wake();
-            });
+        let worker = spawn_detached(
+            "chart-export",
+            wake,
+            move || work(&worker_control),
+            move |payload| ExportError::panicked(operation, payload),
+        );
         self.status = match worker {
-            Ok(_) => State::Saving {
+            Ok(receiver) => State::Saving {
                 id,
                 receiver,
                 control,
@@ -354,10 +351,8 @@ impl Export {
             return false;
         };
         let id = *id;
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => Err(ExportError::Disconnected),
+        let Some(result) = poll_detached(receiver, || ExportError::Disconnected) else {
+            return false;
         };
         self.finished(id, result)
     }

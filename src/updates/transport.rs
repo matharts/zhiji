@@ -1,6 +1,7 @@
 //! 三端使用相同的有界 HTTPS 请求和 Minisign 签名验证。
 
 use super::{Offer, Outcome, UpdateError};
+use crate::task::Cancellation;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cargo_packager_updater::{Config, RemoteRelease, Update};
 use minisign_verify::{PublicKey, Signature};
@@ -8,7 +9,7 @@ use serde::Deserialize;
 use std::{
     io::Read,
     path::Path,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -51,7 +52,7 @@ pub(super) fn verify(bytes: &[u8], signature: &str, public_key: &str) -> Result<
 }
 
 /// 优先查询国内镜像；镜像不可用或暂未发现新版时仍可读取 GitHub。
-pub(super) fn check(destination: &Path, cancel: &AtomicBool) -> Result<Outcome, UpdateError> {
+pub(super) fn check(destination: &Path, cancel: &Cancellation) -> Result<Outcome, UpdateError> {
     let target = cargo_packager_updater::target().ok_or(UpdateError::Unavailable)?;
     let name = format!("latest-{target}.json");
     let mirror = check_source(
@@ -99,9 +100,9 @@ fn check_source(
     timeout: Duration,
     target: &str,
     destination: &Path,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
 ) -> Result<Outcome, UpdateError> {
-    if cancel.load(Ordering::Relaxed) {
+    if cancel.is_cancelled() {
         return Err(UpdateError::Cancelled);
     }
     let response = match agent(timeout).get(url).call() {
@@ -214,7 +215,7 @@ pub(super) fn mirror_asset_url(offer: &Offer) -> String {
 /// 下载进度只反映已读取字节；字节数与签名均通过后才能出现重启动作。
 pub(super) fn download(
     offer: &Offer,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
     progress: &AtomicU64,
     wake: &rune::Waker,
 ) -> Result<Vec<u8>, UpdateError> {
@@ -234,11 +235,11 @@ pub(super) fn download(
 fn download_from(
     url: &str,
     offer: &Offer,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
     progress: &AtomicU64,
     wake: &rune::Waker,
 ) -> Result<Vec<u8>, UpdateError> {
-    if cancel.load(Ordering::Relaxed) {
+    if cancel.is_cancelled() {
         return Err(UpdateError::Cancelled);
     }
     let response = agent(Duration::from_secs(240))
@@ -277,13 +278,13 @@ fn download_from(
 pub(super) fn read_bounded(
     mut reader: impl Read,
     limit: u64,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<Vec<u8>, UpdateError> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 64 * 1024];
     loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(UpdateError::Cancelled);
         }
         let count = reader.read(&mut buffer).map_err(|_| UpdateError::Network)?;

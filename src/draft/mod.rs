@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rune::{FileDialogError, Waker};
 
-use crate::task::{TaskPanicked, spawn_detached};
+use crate::task::{poll_detached, spawn_detached};
 use crate::workspace::DraftSnapshot;
 
 mod document;
@@ -30,7 +30,7 @@ enum WorkKind {
     Open,
 }
 
-type WorkReceiver<T> = mpsc::Receiver<Result<Result<T, DraftError>, TaskPanicked>>;
+type WorkReceiver<T> = mpsc::Receiver<Result<T, DraftError>>;
 
 enum Pending {
     SaveDialog(DraftSnapshot),
@@ -52,17 +52,8 @@ fn spawn_work<T: Send + 'static>(
     wake: Option<Waker>,
     work: impl FnOnce() -> Result<T, DraftError> + Send + 'static,
 ) -> Result<WorkReceiver<T>, DraftError> {
-    spawn_detached("chart-draft", wake, work).map_err(|error| DraftError::Start(error.kind()))
-}
-
-/// 非阻塞获取任务结果，断开时交付失败以便退出当前阶段。
-fn take_work_result<T>(receiver: &WorkReceiver<T>) -> Option<Result<T, DraftError>> {
-    match receiver.try_recv() {
-        Ok(Ok(result)) => Some(result),
-        Ok(Err(TaskPanicked)) => Some(Err(DraftError::Panicked)),
-        Err(mpsc::TryRecvError::Empty) => None,
-        Err(mpsc::TryRecvError::Disconnected) => Some(Err(DraftError::Disconnected)),
-    }
+    spawn_detached("chart-draft", wake, work, |_| DraftError::Panicked)
+        .map_err(|error| DraftError::Start(error.kind()))
 }
 
 #[derive(Clone, Copy)]
@@ -274,7 +265,7 @@ impl DraftState {
     pub(crate) fn poll(&mut self) -> bool {
         match &self.pending {
             Some(Pending::Opening(receiver)) => {
-                let Some(result) = take_work_result(receiver) else {
+                let Some(result) = poll_detached(receiver, || DraftError::Disconnected) else {
                     return false;
                 };
                 self.pending = None;
@@ -284,7 +275,7 @@ impl DraftState {
                 }
             }
             Some(Pending::Saving { receiver, .. }) => {
-                let Some(result) = take_work_result(receiver) else {
+                let Some(result) = poll_detached(receiver, || DraftError::Disconnected) else {
                     return false;
                 };
                 let Some(Pending::Saving { snapshot, .. }) = self.pending.take() else {

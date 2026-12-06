@@ -1,11 +1,12 @@
 //! 后台将冻结命盘编码为 PNG，再由窗口线程请求写入剪贴板。
 
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rune::{ClipboardContent, ClipboardImage, CopyError, Tx, Waker};
 
 use super::render::{self, Raster};
+use crate::task::{poll_detached, spawn_detached};
 use crate::workspace::ImageSnapshot;
 
 type ResultImage = Result<ClipboardImage, String>;
@@ -30,20 +31,24 @@ impl CopyImage {
     #[cfg(test)]
     /// 创建由测试信号控制完成时机的复制任务，可指定成功或失败。
     pub(crate) fn pending_until(signal: mpsc::Receiver<()>, succeeds: bool) -> Self {
-        let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = signal.recv();
-            let result = if succeeds {
-                encode(Raster {
-                    width: 1,
-                    height: 1,
-                    rgba: vec![255, 0, 0, 255],
-                })
-            } else {
-                Err("test copy failure".into())
-            };
-            let _ = sender.send(result);
-        });
+        let receiver = spawn_detached(
+            "test-chart-copy",
+            None,
+            move || {
+                let _ = signal.recv();
+                if succeeds {
+                    encode(Raster {
+                        width: 1,
+                        height: 1,
+                        rgba: vec![255, 0, 0, 255],
+                    })
+                } else {
+                    Err("test copy failure".into())
+                }
+            },
+            |_| "test copy panic".into(),
+        )
+        .unwrap();
         Self {
             pending: Some(receiver),
             awaiting_clipboard: false,
@@ -94,18 +99,13 @@ impl CopyImage {
         self.feedback = None;
         self.awaiting_clipboard = false;
         self.completed = false;
-        let (sender, receiver) = mpsc::channel();
-        let wake = wake.unwrap_or_else(|| Arc::new(|| {}));
-        match std::thread::Builder::new()
-            .name("chart-copy".into())
-            .spawn(move || {
-                let result =
-                    std::panic::catch_unwind(|| render::rasterize(snapshot, 2).and_then(encode))
-                        .unwrap_or_else(|_| Err("图片渲染任务异常".into()));
-                let _ = sender.send(result);
-                wake();
-            }) {
-            Ok(_) => {
+        match spawn_detached(
+            "chart-copy",
+            wake,
+            move || render::rasterize(snapshot, 2).and_then(encode),
+            |_| "图片渲染任务异常".into(),
+        ) {
+            Ok(receiver) => {
                 self.pending = Some(receiver);
                 true
             }
@@ -124,10 +124,8 @@ impl CopyImage {
         let Some(receiver) = &self.pending else {
             return false;
         };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => Err("图片渲染任务已中断".into()),
+        let Some(result) = poll_detached(receiver, || "图片渲染任务已中断".into()) else {
+            return false;
         };
         self.pending = None;
         match result {

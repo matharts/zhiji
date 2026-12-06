@@ -24,7 +24,7 @@ mod record;
 #[path = "../../tests/unit/annotation/history.rs"]
 mod tests;
 
-use crate::task::Cancellation;
+use crate::task::{Cancellation, poll_detached, spawn_detached};
 #[cfg(test)]
 use record::read_record;
 use record::{Spilled, read_record_cancellable, spill};
@@ -288,30 +288,24 @@ impl History {
             let segment = self.segments.back().ok_or("撤销记录临时文件丢失")?;
             let file = Arc::clone(&segment.file);
             let end = segment.end;
-            let (sender, receiver) = mpsc::channel();
             let cancel = Cancellation::default();
             let worker_cancel = cancel.clone();
             #[cfg(test)]
             let gate = self.read_gate.take();
-            std::thread::Builder::new()
-                .name("marking-history-read".into())
-                .spawn(move || {
-                    let result = std::panic::catch_unwind(|| {
-                        #[cfg(test)]
-                        if let Some(gate) = gate {
-                            gate.recv_timeout(std::time::Duration::from_secs(10))
-                                .map_err(|error| error.to_string())?;
-                        }
-                        read_record_cancellable(&file, end, Some(&worker_cancel))
-                    })
-                    .unwrap_or_else(|_| Err("撤销记录读取任务异常".into()));
-                    drop(file);
-                    let _ = sender.send(result);
-                    if let Some(wake) = wake {
-                        wake();
+            let receiver = spawn_detached(
+                "marking-history-read",
+                wake,
+                move || {
+                    #[cfg(test)]
+                    if let Some(gate) = gate {
+                        gate.recv_timeout(std::time::Duration::from_secs(10))
+                            .map_err(|error| error.to_string())?;
                     }
-                })
-                .map_err(|error| format!("无法启动标注历史读取：{error}"))?;
+                    read_record_cancellable(&file, end, Some(&worker_cancel))
+                },
+                |_| "撤销记录读取任务异常".into(),
+            )
+            .map_err(|error| format!("无法启动标注历史读取：{error}"))?;
             self.reading = Some(Reading {
                 version: self.version,
                 receiver,
@@ -335,10 +329,9 @@ impl History {
         let Some(reading) = &self.reading else {
             return false;
         };
-        let result = match reading.receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => Err("撤销记录读取任务已中断".into()),
+        let Some(result) = poll_detached(&reading.receiver, || "撤销记录读取任务已中断".into())
+        else {
+            return false;
         };
         if reading.version == self.version {
             self.read_result = Some(result);
@@ -358,13 +351,10 @@ impl History {
             self.start_if_needed(wake);
             return false;
         };
-        let result = match pending.receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => {
-                self.pending = Some(pending);
-                return false;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => Err("撤销记录转存任务已中断".into()),
+        let Some(result) = poll_detached(&pending.receiver, || "撤销记录转存任务已中断".into())
+        else {
+            self.pending = Some(pending);
+            return false;
         };
         match result {
             Ok(spilled) => self.commit_spill(spilled),
@@ -540,29 +530,24 @@ impl History {
         let fail = std::mem::take(&mut self.fail_next_write);
         #[cfg(test)]
         let gate = self.write_gate.take();
-        let (sender, receiver) = mpsc::channel();
-        let spawned = std::thread::Builder::new()
-            .name("marking-history".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(|| {
-                    #[cfg(test)]
-                    if fail {
-                        return Err("模拟磁盘错误".into());
-                    }
-                    #[cfg(test)]
-                    if let Some(gate) = gate {
-                        gate.wait();
-                    }
-                    spill(file, start, &entries)
-                })
-                .unwrap_or_else(|_| Err("撤销记录转存任务异常".into()));
-                let _ = sender.send(result);
-                if let Some(wake) = wake {
-                    wake();
+        let spawned = spawn_detached(
+            "marking-history",
+            wake,
+            move || {
+                #[cfg(test)]
+                if fail {
+                    return Err("模拟磁盘错误".into());
                 }
-            });
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    gate.wait();
+                }
+                spill(file, start, &entries)
+            },
+            |_| "撤销记录转存任务异常".into(),
+        );
         match spawned {
-            Ok(_) => {
+            Ok(receiver) => {
                 self.pending = Some(Pending {
                     first_id,
                     target,
