@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "performance.rs"]
+mod performance;
+
 /// 构造缓存回归使用的短路径。
 fn cached_line(offset: f32) -> Mark {
     Mark {
@@ -96,6 +99,100 @@ fn cached_annotation_layer_reuses_unchanged_nodes_and_bounds() {
         marking.annotation_cache.borrow().test_build_counts(),
         (0, 0)
     );
+}
+
+#[test]
+/// 检查路径粗筛保留精确描边命中并跳过不相干的形状边界。
+fn pointer_hit_keeps_precise_shape_results() {
+    let path = vec![[30.0, 55.75], [140.125, 55.75], [140.125, 290.0]];
+    let mut marking = Marking::default();
+    for kind in [
+        MarkKind::Pen(path.clone()),
+        MarkKind::Highlighter(path),
+        MarkKind::Pen(vec![[30.0, 55.75]]),
+        MarkKind::Arrow([30.0, 56.0], [140.125, 56.0]),
+        MarkKind::Rectangle([30.0, 55.75], [140.125, 290.0]),
+        MarkKind::Ellipse([30.0, 55.75], [140.125, 290.0]),
+    ] {
+        marking.restore(
+            vec![Mark {
+                ink: Ink::Black,
+                weight: Weight::Medium,
+                stroke_width: 2.5,
+                kind,
+            }],
+            true,
+        );
+        let mark = &marking.marks()[0];
+        for position in [
+            [23.75, 55.75],
+            [23.75_f32.next_down(), 55.75],
+            [30.0, 62.0],
+            [85.0, 49.5],
+            [85.0, 49.5_f32.next_down()],
+            [129.125, 67.0],
+            [140.125, 173.0],
+            [85.0, 173.0],
+            [146.375, 173.0],
+            [146.375_f32.next_up(), 173.0],
+            [650.0, 650.0],
+        ] {
+            assert_eq!(
+                marking.hit_at(0, position),
+                geometry::hit(mark, position),
+                "{:?} at {position:?}",
+                mark.kind,
+            );
+        }
+    }
+}
+
+#[test]
+/// 验证移动、取消、撤销、重做与恢复后，命中不会沿用失效路径边界。
+fn pointer_hit_bounds_follow_edits_and_restore() {
+    let mut marking = Marking::default();
+    let original = cached_line(0.0);
+    let original_hit = [55.5, 103.5];
+    let moved_hit = [255.5, 303.5];
+    marking.restore(vec![original.clone(), original.clone()], true);
+    assert!(marking.select_at(original_hit));
+    assert_eq!(marking.selected_index(), Some(1));
+    assert!(marking.delete_selected());
+    assert!(marking.select_at(original_hit));
+    assert_eq!(marking.selected_index(), Some(0));
+
+    let builds = marking.annotation_cache.borrow().test_build_counts();
+    for _ in 0..3 {
+        let _ = marking.update_cursor([650.0, 650.0]);
+    }
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        builds
+    );
+    assert_eq!(marking.cursor(), Cursor::Default);
+
+    marking.gesture(Phase::Down, false, original_hit);
+    marking.gesture(Phase::Move, false, moved_hit);
+    assert!(marking.hit_at(0, moved_hit));
+    assert!(!marking.hit_at(0, original_hit));
+    marking.gesture(Phase::Up, true, moved_hit);
+    assert!(marking.hit_at(0, original_hit));
+    assert!(!marking.hit_at(0, moved_hit));
+
+    marking.gesture(Phase::Down, false, original_hit);
+    marking.gesture(Phase::Up, false, moved_hit);
+    assert!(marking.hit_at(0, moved_hit));
+    assert!(!marking.hit_at(0, original_hit));
+    marking.undo();
+    assert!(marking.hit_at(0, original_hit));
+    assert!(!marking.hit_at(0, moved_hit));
+    marking.redo();
+    assert!(marking.hit_at(0, moved_hit));
+    assert!(!marking.hit_at(0, original_hit));
+
+    marking.restore(vec![original], true);
+    assert!(marking.hit_at(0, original_hit));
+    assert!(!marking.hit_at(0, moved_hit));
 }
 
 #[test]

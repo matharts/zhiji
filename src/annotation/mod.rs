@@ -257,6 +257,41 @@ impl Marking {
         self.selected.and_then(|index| self.marks.get(index))
     }
 
+    /// 为指针交互复用路径边界，文字和其他形状仍使用原来的几何计算。
+    fn interaction_bounds(&self, index: usize) -> geometry::Rect {
+        let mark = &self.marks[index];
+        if matches!(mark.kind, MarkKind::Pen(_) | MarkKind::Highlighter(_)) {
+            render::cached_bounds(self, index, mark)
+        } else {
+            geometry::bounds(mark)
+        }
+    }
+
+    /// 为选中对象的缩放柄与边界容差共享同一份边界。
+    fn selection_geometry(&self) -> Option<(usize, &Mark, geometry::Rect)> {
+        let index = self.selected?;
+        let mark = self.marks.get(index)?;
+        Some((index, mark, self.interaction_bounds(index)))
+    }
+
+    /// 判断指定标注的实际描边命中，只在多点路径需要时读取缓存边界。
+    fn hit_at(&self, index: usize, position: Point) -> bool {
+        let mark = &self.marks[index];
+        if matches!(&mark.kind, MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() > 1)
+            && !geometry::path_may_hit(mark, render::cached_bounds(self, index, mark), position)
+        {
+            return false;
+        }
+        geometry::hit(mark, position)
+    }
+
+    /// 依照绘制顺序选中同一点最上层的标注。
+    fn topmost_hit(&self, position: Point) -> Option<usize> {
+        (0..self.marks.len())
+            .rev()
+            .find(|&index| self.hit_at(index, position))
+    }
+
     /// 优先使用命中测试光标，否则按当前工具选择默认或十字光标。
     pub(crate) fn cursor(&self) -> Cursor {
         self.hover_cursor.unwrap_or(if self.tool == Tool::Select {
@@ -268,19 +303,17 @@ impl Marking {
 
     /// 按缩放柄、对象命中和拖动阶段更新光标，返回是否变化。
     pub(crate) fn update_cursor(&mut self, position: Point) -> bool {
-        let handle = self
-            .selected()
-            .and_then(|mark| geometry::handle_at(mark, position));
+        let selected = self.selection_geometry();
+        let handle =
+            selected.and_then(|(_, mark, bounds)| geometry::handle_at(mark, bounds, position));
         let cursor = if let Some(handle) = handle {
             match handle {
                 Handle::North | Handle::South => Cursor::ResizeRow,
                 Handle::East | Handle::West => Cursor::ResizeColumn,
                 _ => Cursor::Crosshair,
             }
-        } else if self.marks.iter().any(|mark| geometry::hit(mark, position))
-            || self
-                .selected()
-                .is_some_and(|mark| geometry::bounds(mark).contains(position, 2.0))
+        } else if (0..self.marks.len()).any(|index| self.hit_at(index, position))
+            || selected.is_some_and(|(_, _, bounds)| bounds.contains(position, 2.0))
         {
             if matches!(self.interaction, Some(Interaction::Move { .. })) {
                 Cursor::Grabbing
