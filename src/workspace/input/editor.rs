@@ -267,9 +267,8 @@ impl InputEditor {
         }
     }
 
-    /// 关闭子弹层并取消未确认地点搜索，不关闭主面板。
+    /// 关闭子弹层并释放搜索焦点。
     pub(super) fn dismiss_popup(&mut self) {
-        self.draft.places.cancel();
         self.draft.popup = DatePopup::None;
         self.search.focused = false;
     }

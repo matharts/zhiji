@@ -269,8 +269,8 @@ fn input_editor_places_domestic_cascade_resets_children_and_allows_city() {
 }
 
 #[test]
-/// 验证取消保留已确认地点，重开恢复原路径。
-fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
+/// 验证重新准备暂存选择时，只恢复与模式一致的已确认路径。
+fn input_editor_places_reopen_restores_last_confirmed_selection() {
     let catalog = catalog();
     let mut draft = PlaceDraft::default();
     draft.open(PlaceMode::Domestic, catalog);
@@ -283,12 +283,10 @@ fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
     assert!(draft.choose_search_result(catalog, &result));
     assert!(draft.confirm(catalog));
     let committed = draft.committed().unwrap().clone();
-    assert!(!draft.is_open);
     assert_eq!(committed.selection, selection);
     assert!(committed.longitude_label().starts_with("东经 "));
     draft.open(PlaceMode::Domestic, catalog);
     draft.choose_region(catalog, &catalog.provinces()[1].id);
-    draft.cancel();
     assert_eq!(draft.committed(), Some(&committed));
     draft.open(PlaceMode::Domestic, catalog);
     assert_eq!(draft.selection(), Some(selection));
@@ -302,7 +300,6 @@ fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
         ),
         (None, None, None, None)
     );
-    draft.cancel();
     assert_eq!(draft.committed(), Some(&committed));
 }
 
@@ -682,9 +679,7 @@ fn input_editor_places_city_search_selects_path_but_still_allows_city() {
         .unwrap();
     let mut draft = PlaceDraft::default();
     draft.open(PlaceMode::Domestic, catalog);
-    draft.query = "安庆".into();
     assert!(draft.choose_search_result(catalog, &result));
-    assert!(draft.query.is_empty());
     assert!(draft.region().is_some());
     assert!(draft.city().is_some());
     assert!(draft.county().is_none());

@@ -726,13 +726,11 @@ impl InputDraft {
     }
     /// 取消地点暂存并关闭子弹层和主面板。
     pub(crate) fn close(&mut self) {
-        self.places.cancel();
         self.popup = DatePopup::None;
         self.is_open = false;
     }
     /// 切换取数方式并取消嵌套地点编辑，不清除各方式的已选日期。
     pub(crate) fn set_mode(&mut self, mode: DateMode) {
-        self.places.cancel();
         self.popup = DatePopup::None;
         self.mode = mode;
         self.status.clear();
@@ -745,7 +743,6 @@ impl InputDraft {
         if self.popup == DatePopup::None {
             self.close();
         } else {
-            self.places.cancel();
             self.popup = DatePopup::None;
         }
         true
