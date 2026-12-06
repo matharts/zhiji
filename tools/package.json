@@ -6,7 +6,7 @@
     "check:types": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "github-slugger": "2.0.0",
     "marked": "18.4.0",
     "parse5": "8.1.1",
