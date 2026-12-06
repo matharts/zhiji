@@ -604,3 +604,19 @@ fn comment_preview_adapts_to_text_and_window_size() {
     assert!(x >= 0.0 && y >= 0.0 && x + width <= 900.0 && y + height <= 600.0);
     assert!(body[2] <= width && body[3] > scroll[3]);
 }
+
+#[test]
+/// 退出时保留正在填写的批注，明确取消后允许退出。
+fn quit_keeps_pending_comment_until_dismissed() {
+    let mut runtime =
+        runtime_with_app_fonts(AppState::with_input(sample_input(false)), (1300.0, 800.0));
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+    enter_comment(&mut runtime, [200.0, 230.0], "工作变动", "尚未提交的判断");
+    runtime.update(AppState::request_quit);
+    assert!(!matches!(runtime.shell_request, Some(rune::Shell::Quit)));
+    assert!(runtime.state.workspace.comment_dialog_open());
+    tap(&mut runtime, "comment-cancel");
+    runtime.update(AppState::request_quit);
+    assert!(matches!(runtime.shell_request, Some(rune::Shell::Quit)));
+}

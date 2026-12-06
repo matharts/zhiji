@@ -700,6 +700,20 @@ impl Workspace {
         true
     }
 
+    /// 批注正文尚未写入文档，退出前应让用户完成或取消这次编辑。
+    pub(crate) fn has_pending_comment_edits(&self) -> bool {
+        match self.comments.dialog().0 {
+            comments::Dialog::Adding(editor) => {
+                !editor.title.text.is_empty() || !editor.body.text.is_empty()
+            }
+            comments::Dialog::Editing { index, editor } => {
+                let entry = &self.comments.entries()[*index];
+                editor.title.text != entry.title || editor.body.text != entry.body
+            }
+            _ => false,
+        }
+    }
+
     /// 文档快捷键与外部文件操作应等待批注对话框结束。
     pub(crate) fn comment_dialog_open(&self) -> bool {
         self.comments.dialog_open()
