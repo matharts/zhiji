@@ -754,3 +754,16 @@ fn overseas_display_name_is_searchable() {
         PlaceSearchTarget::Selection(PlaceSelection::Overseas { city, .. }) if city == "1272423"
     )));
 }
+
+#[test]
+/// 同一州的同名海外地点在选择前显示经度以供区分。
+fn overseas_duplicate_search_results_show_longitude() {
+    let catalog = catalog();
+    let results = catalog.search(PlaceMode::Overseas, "列克星敦");
+    for (id, longitude) in [("4297983", "-84.47772°"), ("4297999", "-84.45855°")] {
+        let result = results.iter().find(|r| matches!(&r.target,
+            PlaceSearchTarget::Selection(PlaceSelection::Overseas { city, .. }) if city == id
+        )).unwrap();
+        assert!(format!("{} {}", result.name, result.context).contains(longitude));
+    }
+}
