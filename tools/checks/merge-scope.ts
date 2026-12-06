@@ -47,10 +47,29 @@ export function mergeScope(paths: readonly string[]): { desktop: boolean; websit
   return { desktop, website };
 }
 
+/** 浅克隆从远端读取推送基线，基线未提供、为零或读取失败时请求保守回退。 */
+function fetchPushBase(base: string): boolean {
+  if (!/^[0-9a-f]+$/u.test(base) || /^0+$/u.test(base)) return false;
+  try {
+    execFileSync('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', base], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 比较完整提交范围，按删除和新增处理跨目录移动。 */
 function main(): void {
-  const [base, head, ...extra] = process.argv.slice(2);
-  if (!base || !head || extra.length) throw Error('Usage: node tools/checks/merge-scope.ts <base> <head>');
+  const [base, head, mode, ...extra] = process.argv.slice(2);
+  const push = mode === '--push';
+  if ((!base && !push) || !head || (mode !== undefined && !push) || extra.length) {
+    throw Error('Usage: node tools/checks/merge-scope.ts <base> <head> [--push]');
+  }
+  if (push && !fetchPushBase(base)) {
+    console.error('::warning::无法读取推送前的提交，将检查所有受支持的范围。');
+    process.stdout.write('desktop=true\nwebsite=true\n');
+    return;
+  }
   const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', '--end-of-options', base, head, '--'], {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
   });

@@ -1,6 +1,8 @@
 name: Website
 
 on:
+  push:
+    branches: [main]
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -13,7 +15,28 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Select website check scope
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    outputs:
+      website: ${{ steps.paths.outputs.website }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: node
+      - name: Select checks from changed paths
+        id: paths
+        env:
+          BASE_REVISION: ${{ github.event.before }}
+        run: mise exec node -- node tools/checks/merge-scope.ts "$BASE_REVISION" HEAD --push >> "$GITHUB_OUTPUT"
+
   verify:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.scope.outputs.website == 'true') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +63,10 @@ jobs:
           retention-days: 7
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/website.yml@{1}', github.repository, github.ref) &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.mirror_latest_updates && 30 || 10 }}
