@@ -428,14 +428,14 @@ impl DraftState {
         let operation = match kind {
             WorkKind::Save => {
                 self.save_outcome = Some(SaveOutcome::Failed);
-                "save"
+                crate::diagnostics::DraftOperation::Save
             }
-            WorkKind::Open => "open",
+            WorkKind::Open => crate::diagnostics::DraftOperation::Open,
         };
-        crate::diagnostics::record(format!(
-            "draft {operation} failed reason={}",
-            error.diagnostic()
-        ));
+        crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::DraftFailed {
+            operation,
+            failure: error.diagnostic(),
+        });
         self.set_feedback(false, error.message(kind));
     }
 

@@ -20,9 +20,249 @@ const MAX_MESSAGE_BYTES: usize = 4096;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
 
-/// panic 记录只使用固定标记，不读取可能含路径、用户内容或异常载荷的 hook 参数。
-const PANIC_MAIN: &str = "rust panic observed thread=main";
-const PANIC_WORKER: &str = "rust panic observed thread=worker";
+/// 默认诊断只接受明确事件；格式化后的文本不能携带调用方自由拼接的上下文。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DiagnosticEvent {
+    Startup,
+    PreferencesReadFailed(PreferenceReadFailure),
+    PreferencesWriteFailed(io::ErrorKind),
+    DraftFailed {
+        operation: DraftOperation,
+        failure: DraftFailure,
+    },
+    DateInputFailed(DateInputFailure),
+    ExportFailed(ExportFailure),
+    DiagnosticsOpenFailed(io::ErrorKind),
+    Panic(PanicThread),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreferenceReadFailure {
+    Missing,
+    Io(io::ErrorKind),
+    TooLarge,
+    Invalid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DraftOperation {
+    Save,
+    Open,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SerializationFailure {
+    Io,
+    Syntax,
+    Data,
+    Eof,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AnnotationFailure {
+    TooManyMarks,
+    TooManyPoints,
+    TextTooLong,
+    InvalidStroke,
+    InvalidMark,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DraftFailure {
+    UnsupportedVersion(u32),
+    Path(io::ErrorKind),
+    Read(io::ErrorKind),
+    Write(io::ErrorKind),
+    Decode(SerializationFailure),
+    Encode(SerializationFailure),
+    Start(io::ErrorKind),
+    InvalidComments,
+    InvalidAnnotations(AnnotationFailure),
+    TooLarge,
+    InvalidInput,
+    BirthPair,
+    InvalidFlyingBranch,
+    InvalidFlyingStars,
+    UnavailableLink,
+    UnverifiedSaveTarget,
+    WorkerPanicked,
+    WorkerDisconnected,
+    FileDialog,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DateInputFailure {
+    InvalidHour,
+    SolarTime(zhiji_calendar::Error),
+    Calendar(zhiji_calendar::Error),
+    MissingFiveElement,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportFileOperation {
+    CreateTemporary,
+    EncodePng,
+    SaveNew,
+    Replace,
+    RemoveTemporary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportWorkerOperation {
+    RenderAndSave,
+    Replace,
+    Discard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportFailure {
+    File {
+        operation: ExportFileOperation,
+        kind: io::ErrorKind,
+    },
+    Start {
+        operation: ExportWorkerOperation,
+        kind: io::ErrorKind,
+    },
+    WorkerPanic {
+        operation: ExportWorkerOperation,
+    },
+    Dialog,
+    Render,
+    Disconnected,
+    Cancelled,
+    IdExhausted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanicThread {
+    Main,
+    Worker,
+}
+
+impl PreferenceReadFailure {
+    /// 输出设置读取失败的固定类别，不携带设置路径或内容。
+    fn line(self) -> String {
+        match self {
+            Self::Missing => "missing".into(),
+            Self::Io(kind) => format!("io kind={kind:?}"),
+            Self::TooLarge => "too_large".into(),
+            Self::Invalid => "invalid".into(),
+        }
+    }
+}
+
+impl DraftOperation {
+    /// 用稳定的操作名区分保存和打开。
+    fn name(self) -> &'static str {
+        match self {
+            Self::Save => "save",
+            Self::Open => "open",
+        }
+    }
+}
+
+impl DraftFailure {
+    /// 输出草稿失败阶段和可枚举原因，不复制文件或标注内容。
+    fn line(self) -> String {
+        match self {
+            Self::UnsupportedVersion(version) => {
+                format!("unsupported_version version={version}")
+            }
+            Self::Path(kind) => format!("path kind={kind:?}"),
+            Self::Read(kind) => format!("read kind={kind:?}"),
+            Self::Write(kind) => format!("write kind={kind:?}"),
+            Self::Decode(kind) => format!("decode kind={kind:?}"),
+            Self::Encode(kind) => format!("encode kind={kind:?}"),
+            Self::Start(kind) => format!("start kind={kind:?}"),
+            Self::InvalidComments => "invalid_comments".into(),
+            Self::InvalidAnnotations(kind) => format!("invalid_annotations kind={kind:?}"),
+            Self::TooLarge => "too_large".into(),
+            Self::InvalidInput => "invalid_input".into(),
+            Self::BirthPair => "invalid_birth_pair".into(),
+            Self::InvalidFlyingBranch => "invalid_flying_branch".into(),
+            Self::InvalidFlyingStars => "invalid_flying_stars".into(),
+            Self::UnavailableLink => "unavailable_symlink_target".into(),
+            Self::UnverifiedSaveTarget => "unverified_save_target".into(),
+            Self::WorkerPanicked => "worker_panicked".into(),
+            Self::WorkerDisconnected => "worker_disconnected".into(),
+            Self::FileDialog => "file_dialog".into(),
+        }
+    }
+}
+
+impl DateInputFailure {
+    /// 输出取数失败类别及历法错误枚举，不包含原始日期输入。
+    fn line(self) -> String {
+        match self {
+            Self::InvalidHour => "invalid_hour".into(),
+            Self::SolarTime(error) => format!("solar_time error={error:?}"),
+            Self::Calendar(error) => format!("calendar error={error:?}"),
+            Self::MissingFiveElement => "missing_five_element".into(),
+        }
+    }
+}
+
+impl ExportFailure {
+    /// 输出导出阶段、操作和错误类别，不包含路径、渲染文本或异常载荷。
+    fn line(self) -> String {
+        match self {
+            Self::File { operation, kind } => {
+                format!("file operation={operation:?} kind={kind:?}")
+            }
+            Self::Start { operation, kind } => {
+                format!("start operation={operation:?} kind={kind:?}")
+            }
+            Self::WorkerPanic { operation } => {
+                format!("worker panic operation={operation:?}")
+            }
+            Self::Dialog => "dialog failed".into(),
+            Self::Render => "render failed".into(),
+            Self::Disconnected => "worker disconnected".into(),
+            Self::Cancelled => "cancelled".into(),
+            Self::IdExhausted => "request id exhausted".into(),
+        }
+    }
+}
+
+impl DiagnosticEvent {
+    /// 只格式化事件允许的字段；不接收调用方拼接的自由文本。
+    pub(crate) fn line(self) -> String {
+        match self {
+            Self::Startup => format!(
+                "startup version={} os={} arch={}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+            ),
+            Self::PreferencesReadFailed(reason) => {
+                format!("preferences read failed reason={}", reason.line())
+            }
+            Self::PreferencesWriteFailed(kind) => {
+                format!("preferences write failed kind={kind:?}")
+            }
+            Self::DraftFailed { operation, failure } => format!(
+                "draft {} failed reason={}",
+                operation.name(),
+                failure.line()
+            ),
+            Self::DateInputFailed(failure) => {
+                format!("date input conversion failed reason={}", failure.line())
+            }
+            Self::ExportFailed(failure) => format!("export {}", failure.line()),
+            Self::DiagnosticsOpenFailed(kind) => {
+                format!("diagnostics open failed kind={kind:?}")
+            }
+            Self::Panic(thread) => format!(
+                "rust panic observed thread={}",
+                match thread {
+                    PanicThread::Main => "main",
+                    PanicThread::Worker => "worker",
+                }
+            ),
+        }
+    }
+}
 
 /// 仅正常桌面启动启用默认日志；测试和无头工具不会自动写入用户配置。
 pub(crate) fn enable() {
@@ -43,11 +283,11 @@ fn install_panic_hook(directory: PathBuf) {
             // 主线程可能即将退出，使用已有非阻塞文件锁同步尽力落盘。
             // 不读取 hook 参数，且忽略写入错误，避免在异常处理中再次打印敏感内容。
             let marker = if std::thread::current().name() == Some("main") {
-                PANIC_MAIN
+                PanicThread::Main
             } else {
-                PANIC_WORKER
+                PanicThread::Worker
             };
-            let _ = append(&directory, marker);
+            let _ = append_event(&directory, DiagnosticEvent::Panic(marker));
             previous(info);
         }));
     });
@@ -101,26 +341,31 @@ fn append(directory: &Path, message: &str) -> io::Result<()> {
     file.write_all(line.as_bytes())
 }
 
-/// 在已有后台任务中写入脱敏摘要；调用者不得传入用户路径、盘面或输入内容。
-pub(crate) fn write_default(message: &str) {
+/// 将结构化事件格式化为单行记录。
+fn append_event(directory: &Path, event: DiagnosticEvent) -> io::Result<()> {
+    append(directory, &event.line())
+}
+
+/// 在已有后台任务中写入结构化事件，只保留事件声明允许的字段。
+pub(crate) fn write_default(event: DiagnosticEvent) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
     if let Some(directory) = default_directory()
-        && let Err(error) = append(&directory, message)
+        && let Err(error) = append_event(&directory, event)
     {
         eprintln!("无法写入默认诊断日志：{:?}", error.kind());
     }
 }
 
-/// 在独立线程尽力记录静态摘要，不阻塞界面或承诺强制退出时落盘。
-pub(crate) fn record(message: String) {
+/// 在独立线程尽力记录结构化事件，不阻塞界面或承诺强制退出时落盘。
+pub(crate) fn record(event: DiagnosticEvent) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
     if let Err(error) = std::thread::Builder::new()
         .name("zhiji-diagnostics".into())
-        .spawn(move || write_default(&message))
+        .spawn(move || write_default(event))
     {
         eprintln!("无法启动诊断记录：{:?}", error.kind());
     }
@@ -257,7 +502,7 @@ impl Diagnostics {
     /// 界面提示保留恢复路径，日志仅记录错误类别。
     fn fail(&mut self, error: io::Error) {
         self.error = Some("无法打开诊断目录，请复制路径后手动打开。".into());
-        record(format!("diagnostics open failed kind={:?}", error.kind()));
+        record(DiagnosticEvent::DiagnosticsOpenFailed(error.kind()));
     }
 }
 
