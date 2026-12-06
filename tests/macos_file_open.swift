@@ -95,17 +95,27 @@ struct FileOpenCheck {
         guard titleContains(app, first.lastPathComponent) else { throw Failure("损坏文件替换了当前文档") }
         // 等待错误反馈结束，后续打开不能覆盖尚未展示的错误。
         try wait("错误反馈结束") { !showsInvalidDraft() }
-        try wait("关闭测试窗口就绪") { !mainWindows(process.processIdentifier).isEmpty }
+        try wait("关闭测试窗口就绪") { titleContains(app, first.lastPathComponent) }
         try key(0x0d, .maskCommand, process.processIdentifier)
         try wait("关闭但保持进程") { windows(app).isEmpty && process.isRunning }
         try open([second], bundleURL, process.processIdentifier)
         try wait("关闭后恢复") { !windows(app).isEmpty && titleContains(app, second.lastPathComponent) }
         NSRunningApplication(processIdentifier: process.processIdentifier)?.activate(options: [.activateAllWindows])
         try wait("窗口前台激活") { NSRunningApplication(processIdentifier: process.processIdentifier)?.isActive == true }
+        guard let window = windows(app).first(where: {
+            (attribute($0, kAXTitleAttribute) as? String)?.contains(second.lastPathComponent) == true
+        }) else { throw Failure("无法定位当前草稿主窗口") }
+        // 台前调度可能已激活应用但仅显示其缩略图。先升起实际文档窗口。
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         var windowID: NSNumber?
         do {
             try wait("系统主窗口就绪") {
-                windowID = mainWindows(process.processIdentifier).first?[kCGWindowNumber as String] as? NSNumber
+                guard let owned = mainWindows(process.processIdentifier) else { return false }
+                let visible = owned.filter {
+                    $0[kCGWindowIsOnscreen as String] as? Bool == true
+                }
+                guard visible.count == 1 else { return false }
+                windowID = visible[0][kCGWindowNumber as String] as? NSNumber
                 return windowID != nil
             }
         } catch {
@@ -114,19 +124,23 @@ struct FileOpenCheck {
             }
             throw Failure("系统窗口不可见：\(owned)")
         }
-        guard let windowID else { throw Failure("无法定位主窗口") }
-        try key(0x2e, .maskCommand, process.processIdentifier)
-        // 台前调度下最小化窗口会退出 AX 窗口列表，使用系统窗口 ID 证明它仍存在但已离屏。
+        guard let windowID else { throw Failure("无法定位系统主窗口") }
+        // 直接最小化已显示的草稿窗口，避免窗口激活与快捷键投递之间的竞争。
+        guard AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
+        else { throw Failure("无法最小化当前草稿窗口") }
         try wait("最小化") {
-            mainWindows(process.processIdentifier).contains {
-                $0[kCGWindowNumber as String] as? NSNumber == windowID && $0[kCGWindowIsOnscreen as String] as? Bool != true
+            if attribute(window, kAXMinimizedAttribute) as? Bool == true { return true }
+            // 不同系统可能保留离屏窗口，也可能移除记录。查询失败不能当作窗口离屏。
+            guard let owned = mainWindows(process.processIdentifier) else { return false }
+            return !owned.contains {
+                $0[kCGWindowNumber as String] as? NSNumber == windowID && $0[kCGWindowIsOnscreen as String] as? Bool == true
             }
         }
         try open([first], bundleURL, process.processIdentifier)
         try wait("恢复最小化窗口") {
-            titleContains(app, first.lastPathComponent) && mainWindows(process.processIdentifier).contains {
+            titleContains(app, first.lastPathComponent) && mainWindows(process.processIdentifier)?.contains {
                 $0[kCGWindowNumber as String] as? NSNumber == windowID && $0[kCGWindowIsOnscreen as String] as? Bool == true
-            }
+            } == true
         }
         NSRunningApplication(processIdentifier: process.processIdentifier)?.hide()
         try wait("隐藏应用") { NSRunningApplication(processIdentifier: process.processIdentifier)?.isHidden == true }
@@ -151,8 +165,9 @@ func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
 // 获取测试实例的辅助功能窗口；最小化时系统可能返回空列表。
 func windows(_ app: AXUIElement) -> [AXUIElement] { attribute(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] }
 // 用进程、层级和尺寸筛出主窗口，保留离屏窗口以核验恢复前后的身份。
-func mainWindows(_ pid: pid_t) -> [[String: Any]] {
-    let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+func mainWindows(_ pid: pid_t) -> [[String: Any]]? {
+    guard let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    else { return nil }
     return all.filter {
         guard ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
               $0[kCGWindowLayer as String] as? Int == 0,
