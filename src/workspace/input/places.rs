@@ -497,13 +497,23 @@ impl PlaceCatalog {
         })
     }
 
-    /// 首次搜索时为可选城市生成检索键。
+    /// 首次搜索时为可选城市生成检索键，对同国同地区的重名记录附加经度。
     fn overseas_search_entries(&self) -> &[OverseasSearchEntry] {
         self.overseas_search.get_or_init(|| {
-            self.places
+            let selectable: Vec<_> = self
+                .places
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| !is_domestic_code(p.country()) && self.is_selectable(p))
+                .collect();
+            let mut counts = BTreeMap::new();
+            for (_, place) in &selectable {
+                *counts
+                    .entry((place.country(), place.region(), place.name()))
+                    .or_insert(0usize) += 1;
+            }
+            selectable
+                .into_iter()
                 .map(|(place_index, place)| {
                     let context = format!(
                         "{} / {} / {}",
@@ -511,7 +521,11 @@ impl PlaceCatalog {
                         self.country_name(place.country()),
                         place.region()
                     );
-                    let name = place.name().to_owned();
+                    let name = if counts[&(place.country(), place.region(), place.name())] > 1 {
+                        format!("{} · {:.5}°", place.name(), place.longitude())
+                    } else {
+                        place.name().to_owned()
+                    };
                     let text = format!("{name} {} {context}", place.english_name());
                     let search_text = search_queries(&text).join("\n");
                     OverseasSearchEntry {
