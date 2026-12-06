@@ -1,12 +1,50 @@
 //! 编译时内嵌的使用帮助；与网站文档共用内容，不依赖网络或网页运行时。
 
-use crate::i18n::{LocalizedEl, label, regular_label, t};
+use std::sync::OnceLock;
+
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row};
+use serde::Deserialize;
 use zhiji_ui::{ColorToken, color};
+
+use crate::i18n::{LocalizedEl, label, regular_label, t};
 
 use super::AppState;
 
-const GUIDE: &str = include_str!("../../docs/user-guide.md");
+const SHORTCUTS_ID: &str = "shortcuts";
+
+#[derive(Deserialize)]
+struct Guide {
+    intro: Vec<String>,
+    sections: Vec<Section>,
+    shortcuts: Shortcuts,
+}
+
+#[derive(Deserialize)]
+struct Section {
+    id: String,
+    title: String,
+    body: NativeBody,
+    #[serde(rename = "afterTable")]
+    after_table: Option<NativeBody>,
+}
+
+#[derive(Deserialize)]
+struct NativeBody {
+    text: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Shortcuts {
+    rows: Vec<[String; 3]>,
+}
+
+fn guide() -> &'static Guide {
+    static GUIDE: OnceLock<Guide> = OnceLock::new();
+    GUIDE.get_or_init(|| {
+        serde_json::from_str(include_str!("../../docs/user-guide.structure.json"))
+            .expect("内嵌使用帮助结构必须通过构建检查")
+    })
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum HelpPage {
@@ -39,11 +77,6 @@ impl AppState {
     }
 }
 
-/// 对原生文本移除文档中的加粗标记，保留正文内容。
-fn plain(line: &str) -> String {
-    line.replace("**", "").replace('`', "")
-}
-
 /// 阅读正文按面板宽度换行，行距随现有界面字号倍率缩放。
 fn paragraph(text: impl Into<String>, size: f32, ink: ColorToken) -> El {
     let font = zhiji_ui::font(size, 400.0);
@@ -54,37 +87,37 @@ fn paragraph(text: impl Into<String>, size: f32, ink: ColorToken) -> El {
         .wrap()
 }
 
-/// 从同一份文档选择正文或当前平台快捷键，避免维护第二份帮助文案。
+/// 展示共享结构中的原生正文或当前平台快捷键。
 fn content(page: HelpPage) -> El {
+    let guide = guide();
     let mut result = col().w_full().gap(10.0);
-    let mut shortcuts = false;
-    let mut shortcut_table_seen = false;
-    for line in GUIDE.lines() {
-        if let Some(heading) = line.strip_prefix("## ") {
-            shortcuts = heading == "快捷键";
-            if page == HelpPage::Guide && !shortcuts {
+    match page {
+        HelpPage::Guide => {
+            for line in &guide.intro {
+                result = result.child(paragraph(line.as_str(), 13.0, ColorToken::InkBody));
+            }
+            for section in guide
+                .sections
+                .iter()
+                .filter(|section| section.id != SHORTCUTS_ID)
+            {
                 result = result.child(
-                    label(heading, 13.0, ColorToken::InkHeading)
+                    label(section.title.as_str(), 13.0, ColorToken::InkHeading)
                         .pt(8.0)
                         .w_full(),
                 );
-            }
-            continue;
-        }
-        if line.is_empty() || line.starts_with("# ") {
-            continue;
-        }
-        match page {
-            HelpPage::Guide if !shortcuts => {
-                result = result.child(paragraph(plain(line), 13.0, ColorToken::InkBody));
-            }
-            HelpPage::Shortcuts if shortcuts && line.starts_with('|') => {
-                shortcut_table_seen = true;
-                let cells: Vec<_> = line.split('|').map(str::trim).collect();
-                if cells.len() < 5 || cells[1] == "操作" || cells[1].starts_with("---") {
-                    continue;
+                for line in &section.body.text {
+                    result = result.child(paragraph(line.as_str(), 13.0, ColorToken::InkBody));
                 }
-                let key = cells[if cfg!(target_os = "macos") { 2 } else { 3 }];
+            }
+        }
+        HelpPage::Shortcuts => {
+            for [action, mac, other] in &guide.shortcuts.rows {
+                let key = if cfg!(target_os = "macos") {
+                    mac
+                } else {
+                    other
+                };
                 result = result.child(
                     row()
                         .w_full()
@@ -92,17 +125,23 @@ fn content(page: HelpPage) -> El {
                         .min_h(30.0)
                         .center_y()
                         .child(
-                            regular_label(cells[1], 13.0, ColorToken::InkBody)
+                            regular_label(action.as_str(), 13.0, ColorToken::InkBody)
                                 .grow(1.0)
                                 .min_w(0.0),
                         )
-                        .child(regular_label(key, 12.0, ColorToken::InkMuted).w(200.0)),
+                        .child(regular_label(key.as_str(), 12.0, ColorToken::InkMuted).w(200.0)),
                 );
             }
-            HelpPage::Shortcuts if shortcuts && shortcut_table_seen => {
-                result = result.child(paragraph(plain(line), 12.0, ColorToken::InkMuted));
+            if let Some(notes) = guide
+                .sections
+                .iter()
+                .find(|section| section.id == SHORTCUTS_ID)
+                .and_then(|section| section.after_table.as_ref())
+            {
+                for line in &notes.text {
+                    result = result.child(paragraph(line.as_str(), 12.0, ColorToken::InkMuted));
+                }
             }
-            _ => {}
         }
     }
     result
