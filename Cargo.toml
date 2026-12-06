@@ -146,19 +146,19 @@ members = [".", "crates/zhiji_core", "crates/zhiji_ui", "crates/zhiji_calendar"]
 resolver = "3"
 
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329", default-features = false }
 
 # Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交。
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4ff9204352bfca438f2532f607caffc043eaa104" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
 
 [workspace.package]
 edition = "2024"
