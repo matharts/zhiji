@@ -41,6 +41,12 @@ pub(crate) fn finish_frame() {
     gate::finish_frame();
 }
 
+/// 判断当前线程的窗口帧门闩是否已释放，供视觉测试核对原生回调。
+#[cfg(feature = "visual-test")]
+pub(crate) fn frame_scope_clear() -> bool {
+    gate::frame_scope_clear()
+}
+
 /// 离屏语言作用域，内部持有字体模块的全局语言门闩。
 pub(crate) struct LanguageScope {
     _inner: gate::LanguageScope,

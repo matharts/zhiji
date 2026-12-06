@@ -99,12 +99,23 @@ impl CopyImage {
         self.feedback = None;
         self.awaiting_clipboard = false;
         self.completed = false;
-        match spawn_detached(
-            "chart-copy",
-            wake,
-            move || render::rasterize(snapshot, 2).and_then(encode),
-            |_| "图片渲染任务异常".into(),
-        ) {
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record(format!(
+            "copy-start lang={}",
+            snapshot.chinese_variant().tag()
+        ));
+        let rasterize = move || render::rasterize(snapshot, 2).and_then(encode);
+        #[cfg(feature = "visual-test")]
+        let rasterize = move || {
+            let result = rasterize();
+            crate::typesetting_probe::record(format!("copy-raster-done ok={}", result.is_ok()));
+            result
+        };
+        match spawn_detached("chart-copy", wake, rasterize, |_| {
+            #[cfg(feature = "visual-test")]
+            crate::typesetting_probe::record("copy-raster-done ok=false");
+            "图片渲染任务异常".into()
+        }) {
             Ok(receiver) => {
                 self.pending = Some(receiver);
                 true
@@ -130,6 +141,10 @@ impl CopyImage {
         self.pending = None;
         match result {
             Ok(image) => {
+                #[cfg(feature = "visual-test")]
+                if crate::typesetting_probe::capture_headless_copy(&image) {
+                    return true;
+                }
                 self.awaiting_clipboard = true;
                 tx.copy_rich_then(
                     ClipboardContent::default().with_image(image),
@@ -154,6 +169,8 @@ impl CopyImage {
         }
         self.awaiting_clipboard = false;
         self.completed = true;
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record(format!("copy-done ok={}", result.is_ok()));
         match result {
             Ok(()) => self.set_feedback(true, "已复制".into()),
             Err(CopyError::Superseded) => {

@@ -105,6 +105,10 @@ fn rejected_request_does_not_create_a_second_owner() {
     .expect("次实例必须在截止时返回错误");
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     assert_eq!(receiver.try_recv().unwrap(), Request::Activate);
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
 }
 
 #[test]
@@ -308,27 +312,20 @@ fn lost_acknowledgement_is_recovered_without_replaying_the_request() {
 }
 
 #[test]
-/// 失败的转发在总重试期限到达后必须返回错误，而不是把单次失败当成成功。
-fn failed_forward_retries_within_one_total_deadline() {
+/// 次实例重试首个被拒绝的转发，并在已有实例接收后退出。
+fn rejected_forward_is_retried_by_secondary() {
     let directory = tempfile::tempdir().unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let handler_calls = calls.clone();
     let _primary = Instance::open(directory.path(), Request::Activate, move |_| {
-        handler_calls.fetch_add(1, Ordering::SeqCst);
-        false
+        handler_calls.fetch_add(1, Ordering::SeqCst) > 0
     })
     .unwrap();
-    let error = Instance::open_with_retry_window(
-        directory.path(),
-        Request::Activate,
-        Duration::from_millis(500),
-        |_| panic!("不得接管"),
-    )
-    .err()
-    .expect("总重试期限到达时必须失败");
+    let secondary = Instance::open(directory.path(), Request::Activate, |_| panic!("不得接管"))
+        .expect("已接收重试后应成功返回");
 
-    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(calls.load(Ordering::SeqCst) >= 2);
+    assert!(secondary.is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
 #[test]
