@@ -1490,6 +1490,38 @@ fn clearing_birthplace_restores_default_time_and_keyboard_focus() {
 }
 
 #[test]
+/// 新的出生记录须重新确认乌鲁木齐所用的计时标准。
+fn new_birth_date_can_use_another_urumqi_clock() {
+    use crate::workspace::input::places::PlaceMode;
+    let mut ui = runtime();
+    let catalog = ui.state.source.ensure_catalog().unwrap();
+    let places = &mut ui.state.source.draft.places;
+    places.open(PlaceMode::Domestic, catalog);
+    assert!(places.choose_region(catalog, "cn:650000"));
+    assert!(places.choose_city(catalog, "cn:650100"));
+    assert!(places.confirm(catalog));
+    for (month, zone, offset) in [(1, "date-zone-0", 8), (2, "date-zone-1", 6)] {
+        set_solar(&mut ui.state.source, 2024, month, month, 12, 0);
+        ui.frame(0.0);
+        tap(&mut ui, "date-source-submit");
+        tap(&mut ui, zone);
+        tap(&mut ui, "date-source-submit");
+        assert_eq!(
+            ui.state
+                .source
+                .last_result()
+                .unwrap()
+                .original
+                .unwrap()
+                .offset
+                .seconds(),
+            offset * 3600
+        );
+        tap(&mut ui, "date-source-toggle");
+    }
+}
+
+#[test]
 /// 验证干支反推不使用公历页出生地选择。
 fn reverse_pillars_hides_birthplace_and_ignores_solar_page_selection() {
     let mut with_place = runtime();

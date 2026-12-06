@@ -115,6 +115,7 @@ impl InputEditor {
         self.draft.open(gender);
         self.step = InputStep::Editing;
         self.step_back = false;
+        self.zone_choice = None;
     }
 
     /// 关闭主面板并清理候选及嵌套提示，保留用户日期草稿。
