@@ -386,6 +386,38 @@ fn set_solar(source: &mut InputEditor, year: u16, month: u8, day: u8, hour: u8, 
 }
 
 #[test]
+/// 新的出生记录须重新确认乌鲁木齐所用的计时标准。
+fn new_birth_date_can_use_another_urumqi_clock() {
+    use crate::workspace::input::places::PlaceMode;
+    let mut ui = runtime();
+    let catalog = ui.state.source.ensure_catalog().unwrap();
+    let places = &mut ui.state.source.draft.places;
+    places.open(PlaceMode::Domestic, catalog);
+    assert!(places.choose_region(catalog, "cn:650000"));
+    assert!(places.choose_city(catalog, "cn:650100"));
+    assert!(places.confirm(catalog));
+    for (month, zone, offset) in [(1, "date-zone-0", 8), (2, "date-zone-1", 6)] {
+        set_solar(&mut ui.state.source, 2024, month, month, 12, 0);
+        ui.frame(0.0);
+        tap(&mut ui, "date-source-submit");
+        tap(&mut ui, zone);
+        tap(&mut ui, "date-source-submit");
+        assert_eq!(
+            ui.state
+                .source
+                .last_result()
+                .unwrap()
+                .original
+                .unwrap()
+                .offset
+                .seconds(),
+            offset * 3600
+        );
+        tap(&mut ui, "date-source-toggle");
+    }
+}
+
+#[test]
 /// 验证公历结果应用后仍保留原始民用时钟。
 fn date_input_applies_solar_result_and_preserves_original_clock() {
     let mut runtime = runtime();
