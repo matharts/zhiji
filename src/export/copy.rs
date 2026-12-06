@@ -94,6 +94,11 @@ impl CopyImage {
         self.feedback = None;
         self.awaiting_clipboard = false;
         self.completed = false;
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record(format!(
+            "copy-start lang={}",
+            snapshot.chinese_variant().tag()
+        ));
         let (sender, receiver) = mpsc::channel();
         let wake = wake.unwrap_or_else(|| Arc::new(|| {}));
         match std::thread::Builder::new()
@@ -102,6 +107,8 @@ impl CopyImage {
                 let result =
                     std::panic::catch_unwind(|| render::rasterize(snapshot, 2).and_then(encode))
                         .unwrap_or_else(|_| Err("图片渲染任务异常".into()));
+                #[cfg(feature = "visual-test")]
+                crate::typesetting_probe::record(format!("copy-raster-done ok={}", result.is_ok()));
                 let _ = sender.send(result);
                 wake();
             }) {
@@ -132,6 +139,10 @@ impl CopyImage {
         self.pending = None;
         match result {
             Ok(image) => {
+                #[cfg(feature = "visual-test")]
+                if crate::typesetting_probe::capture_headless_copy(&image) {
+                    return true;
+                }
                 self.awaiting_clipboard = true;
                 tx.copy_rich_then(
                     ClipboardContent::default().with_image(image),
@@ -156,6 +167,8 @@ impl CopyImage {
         }
         self.awaiting_clipboard = false;
         self.completed = true;
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record(format!("copy-done ok={}", result.is_ok()));
         match result {
             Ok(()) => self.set_feedback(true, "已复制".into()),
             Err(CopyError::Superseded) => {

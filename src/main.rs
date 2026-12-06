@@ -20,6 +20,8 @@ mod scenes;
 mod session;
 mod task;
 mod transformation;
+#[cfg(feature = "visual-test")]
+mod typesetting_probe;
 mod updates;
 mod workspace;
 
@@ -224,7 +226,15 @@ fn main() {
         .on_close(AppState::on_close)
         .on_reopen(AppState::on_reopen)
         // Rune 的桌面帧在视图构建后还要排版和编码，必须等整帧提交完再释放语言锁。
-        .on_frame_encoded(|_| fonts::finish_frame());
+        .on_frame_encoded(|_frame| {
+            fonts::finish_frame();
+            #[cfg(feature = "visual-test")]
+            typesetting_probe::record(format!(
+                "frame outcome={:?} frame_scope_clear={}",
+                _frame.outcome(),
+                fonts::frame_scope_clear()
+            ));
+        });
     #[cfg(feature = "perf-probe")]
     let app = perf_probe::attach(app, started);
     rune::tooling::run_windows_with_args(rune::RunOptions::default(), rune_args, move |displays| {

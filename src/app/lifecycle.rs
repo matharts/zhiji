@@ -50,6 +50,8 @@ impl AppState {
 
     /// 采集关闭所需的任务状态，将流程决定交给各任务执行。
     pub(super) fn poll_closing(&mut self, tx: &mut Tx, events: CloseEvents) -> bool {
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record_close();
         let draft = match self
             .file_flow
             .prepare_close(events, self.document.confirmation())

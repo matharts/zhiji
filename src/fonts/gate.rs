@@ -118,3 +118,9 @@ pub(super) fn current_language() -> Option<&'static str> {
 pub(super) fn frame_is_held() -> bool {
     FRAME_LANGUAGE.try_lock().is_err()
 }
+
+#[cfg(any(test, feature = "visual-test"))]
+/// 判断当前线程的窗口帧作用域是否已经结束，不受其他线程暂时持有全局锁影响。
+pub(super) fn frame_scope_clear() -> bool {
+    FRAME_SCOPE.with(|scope| scope.borrow().is_none())
+}

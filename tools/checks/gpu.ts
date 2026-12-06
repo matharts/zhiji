@@ -22,5 +22,6 @@ export function verifyGpu(env: NodeJS.ProcessEnv, offline: boolean): void {
   let count = 0;
   for (const name of GPU_TESTS) count += selected(['cargo', 'test', ...locked, '-p', 'zhiji', '--bin', 'zhiji', '--all-features', name, '--', '--ignored', '--exact', '--test-threads=1'], env, true);
   count += selected(['cargo', 'test', ...locked, '-p', 'zhiji', '--test', 'visual_regression', '--all-features', '--', '--ignored', '--test-threads=1'], env);
+  count += selected(['cargo', 'test', ...locked, '-p', 'zhiji', '--test', 'typesetting_lock', '--all-features', '--', '--ignored', '--test-threads=1'], env);
   console.log(`Desktop GPU checks passed: ${count} tests.`);
 }

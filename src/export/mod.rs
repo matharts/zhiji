@@ -271,6 +271,12 @@ impl Export {
         match answer {
             Ok(Some(path)) => {
                 let output = png_path(path);
+                #[cfg(feature = "visual-test")]
+                crate::typesetting_probe::record(format!(
+                    "export-start lang={} scale={scale} path={}",
+                    snapshot.chinese_variant().tag(),
+                    output.display()
+                ));
                 let rasterize = self.rasterize;
                 self.start_worker(id, wake, WorkerOperation::RenderAndSave, move |control| {
                     render::save(*snapshot, &output, rasterize, scale, control)
@@ -367,6 +373,13 @@ impl Export {
         if !matches!(&self.status, State::Saving { id: current, .. } if *current == id) {
             return false;
         }
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record(match &result {
+            Ok(file::Outcome::Saved) => "export-done ok=true".to_owned(),
+            Ok(file::Outcome::Conflict(_)) => "export-done ok=false status=conflict".to_owned(),
+            Ok(file::Outcome::Discarded) => "export-done ok=false status=discarded".to_owned(),
+            Err(error) => format!("export-done ok=false error={error}"),
+        });
         self.status = match result {
             Ok(file::Outcome::Saved) => State::Done,
             Ok(file::Outcome::Conflict(pending)) => State::Confirming { id, pending },
@@ -398,6 +411,8 @@ impl Export {
         if !matches!(self.status, State::Saving { .. }) {
             return;
         }
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record("export-abandon");
         let State::Saving { receiver, .. } = std::mem::replace(&mut self.status, State::Idle)
         else {
             unreachable!("the saving state was checked above")
