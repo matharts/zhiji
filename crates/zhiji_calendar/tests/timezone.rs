@@ -221,3 +221,38 @@ fn amsterdam_preserves_prewar_twenty_minute_offset() {
     .unwrap();
     assert_eq!(solar.apparent.time, TimeOfDay::new(8, 45, 19).unwrap());
 }
+
+#[test]
+/// 1892 年阿皮亚向后跨过日期线，两次当地正午必须分别反推到正确的 UTC 区间。
+fn apia_repeated_date_has_two_distinct_reverse_intervals() {
+    let noon = clock(1892, 7, 4, 12, 0);
+    let LocalTimeResolution::Ambiguous { earlier, later } =
+        resolve_local_time("Pacific/Apia", noon).unwrap()
+    else {
+        panic!("both occurrences of July 4 must be selectable");
+    };
+    assert_eq!(
+        (earlier.offset.seconds(), later.offset.seconds()),
+        (45_184, -41_216)
+    );
+    let longitude = Longitude::new(-171.7630955).unwrap();
+    let rules = PillarRules {
+        day_boundary: DayBoundary::StartOfZi,
+        hour_stem_day: HourStemDay::NextDayAt23,
+    };
+    let target = four_pillars_for_birth(earlier, longitude, rules).unwrap();
+    assert_eq!(
+        four_pillars_for_birth(later, longitude, rules).unwrap(),
+        target
+    );
+    let ranges =
+        zhiji_calendar::reverse_birth_pillars(target, 1892, 1892, "Pacific/Apia", longitude, rules)
+            .unwrap();
+    for visit in [earlier, later] {
+        assert!(ranges.iter().any(|r| r.offset == visit.offset
+            && r.local.start.date == noon.date
+            && r.local.end.date == noon.date
+            && r.local.start.time.hour() < 12
+            && r.local.end.time.hour() > 12));
+    }
+}
