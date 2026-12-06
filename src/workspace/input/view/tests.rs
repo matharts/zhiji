@@ -756,6 +756,22 @@ fn input_editor_view_switches_modes_and_keeps_gender_in_draft() {
 }
 
 #[test]
+/// 选择月底后往返短月，确认时仍然提交原先选中的生日。
+fn solar_month_round_trip_submits_the_explicit_day() {
+    let mut runtime = runtime();
+    set_solar(&mut runtime.state.source, 2024, 1, 31, 12, 0);
+    runtime.frame(0.0);
+    tap(&mut runtime, "solar-next-month");
+    tap(&mut runtime, "solar-prev-month");
+    tap(&mut runtime, "date-source-submit");
+    let result = runtime.state.source.last_result().unwrap();
+    assert_eq!(
+        result.original.unwrap().local,
+        super::super::calculation::solar_clock(2024, 1, 31, 12, 0).unwrap()
+    );
+}
+
+#[test]
 /// 验证公历键盘周移动与月末日期截断。
 fn input_editor_view_solar_keyboard_moves_a_week_and_clamps_month() {
     let mut runtime = runtime();
