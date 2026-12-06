@@ -213,11 +213,11 @@ test('首页和下载页共同按目标提供正式版或测试版', { timeout: 
   });
 });
 
-test('v0.1.1 的 Mac 下载面板按芯片提供 ZIP，并说明临时签名', { timeout: 15000 }, async () => {
-  const tag = 'v0.1.1';
+test('v0.2.0 的 Mac 下载面板按芯片提供 ZIP，并说明临时签名', { timeout: 15000 }, async () => {
+  const tag = 'v0.2.0';
   const files = [
-    'zhiji-0.1.1-macos-aarch64.app.tar.gz', 'zhiji-0.1.1-macos-x86_64.app.tar.gz',
-    'zhiji-0.1.1-macos-arm64.zip', 'zhiji-0.1.1-macos-x86_64.zip',
+    'zhiji-0.2.0-macos-aarch64.app.tar.gz', 'zhiji-0.2.0-macos-x86_64.app.tar.gz',
+    'zhiji-0.2.0-macos-arm64.zip', 'zhiji-0.2.0-macos-x86_64.zip',
   ];
   const url = (name: string) => releaseRoot + tag + '/' + name;
   await withSite(true, async (page, origin) => {
@@ -239,6 +239,6 @@ test('v0.1.1 的 Mac 下载面板按芯片提供 ZIP，并说明临时签名', {
       files.slice(2).map(url));
     const note = panel.locator('[data-macos-signing-note]');
     assert.equal(await note.isVisible(), true);
-    assert.match(await note.innerText(), /v0\.1\.1.*临时签名，未经 Apple 公证/u);
+    assert.match(await note.innerText(), /v0\.2\.0.*临时签名，未经 Apple 公证/u);
   });
 });
