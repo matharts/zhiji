@@ -26,15 +26,15 @@ jobs:
         os: [macos-15, macos-15-intel, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Linux development libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libssl-dev pkg-config patchelf squashfs-tools desktop-file-utils xdg-utils libx11-xcb1 libxcursor1 libxi6 libxrandr2
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - name: Install TypeScript tooling
@@ -93,7 +93,7 @@ jobs:
         run: mise exec -- node tools/verify.ts updates
       - name: Upload desktop package
         if: ${{ github.event_name != 'pull_request' && !inputs.verify_update_signing }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.os }}
           path: |
@@ -110,14 +110,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install rendering and development libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libssl-dev pkg-config libvulkan1 mesa-vulkan-drivers xvfb xauth dbus-x11 libatspi2.0-dev libglib2.0-bin at-spi2-core libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - name: Check GPU rendering and visual regression
@@ -137,7 +137,7 @@ jobs:
           mise exec -- node tools/verify.ts gpu
       - name: Upload visual comparison evidence
         if: ${{ failure() && steps.visual.outcome == 'failure' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-regression-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/zhiji-visual-failures/

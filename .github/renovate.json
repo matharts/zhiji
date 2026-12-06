@@ -52,6 +52,11 @@
       "groupName": "Mise tooling"
     },
     {
+      "description": "GitHub Actions 固定到可审核的提交，Renovate 继续提出版本和提交更新。",
+      "matchManagers": ["github-actions"],
+      "pinDigests": true
+    },
+    {
       "description": "GitHub Actions 补丁与次版本合并验证。",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["patch", "minor"],

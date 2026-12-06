@@ -13,6 +13,8 @@ mise exec -- cargo packager --release --formats appimage,deb # Linux
 
 Linux 使用 [Desktop 工作流](../.github/workflows/desktop.yml) 中已校验的 AppRun。macOS 正式分发需配置 Developer ID 签名与公证。上传的 CI 产物须经发布者审阅后公开。
 
+工作流以提交 SHA 固定外部 Actions，行末标出对应发布版本。Renovate 继续提出升级 PR。更新 Rune 时，将主依赖、同源 Cargo 补丁及成员依赖一起固定到同一提交，并更新锁文件。桌面架构检查会指出有差异的清单条目。
+
 ## 发布检查
 
 在三平台的真实安装包上检查安装、启动、草稿双击与保存、盘面复制或导出、卸载及系统默认文件关联。Linux 检查 MIME 缓存更新。公开更新源可用后，用发布过的客户端完成一次真正升级，并检查草稿与设置保持、取消和失败恢复。
