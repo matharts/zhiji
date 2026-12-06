@@ -16,6 +16,8 @@ mod text;
 mod validation;
 
 use rune::{Cursor, Phase, TextEdit, Waker};
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 
 use crate::chart::SIZE;
 use change::Undo;
@@ -75,7 +77,14 @@ pub(crate) struct Marking {
     text_size: f32,
     editing_index: Option<usize>,
     text_edit: TextEdit,
-    annotation_cache: std::cell::RefCell<render::Cache>,
+    annotation_cache: RefCell<render::Cache>,
+    saved_comparison: RefCell<Option<SavedComparison>>,
+}
+
+struct SavedComparison {
+    snapshot: Weak<()>,
+    layer: usize,
+    equal: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -111,20 +120,23 @@ impl Default for Marking {
             text_size: Weight::Medium.text_size(),
             editing_index: None,
             text_edit: TextEdit::new(""),
-            annotation_cache: std::cell::RefCell::new(render::Cache::default()),
+            annotation_cache: RefCell::new(render::Cache::default()),
+            saved_comparison: RefCell::default(),
         }
     }
 }
 
 impl Marking {
-    /// 丢弃一个标注已缓存的绘制子树与边界。
+    /// 标注内容变化时丢弃该对象的绘制缓存及本层的保存比较。
     fn invalidate_annotation(&mut self, index: usize) {
         self.annotation_cache.get_mut().invalidate(index);
+        *self.saved_comparison.get_mut() = None;
     }
 
-    /// 丢弃全部标注派生的绘制子树与边界。
+    /// 图层内容或对象顺序变化时丢弃全部绘制缓存及保存比较。
     fn clear_annotation_cache(&mut self) {
         self.annotation_cache.get_mut().clear();
+        *self.saved_comparison.get_mut() = None;
     }
 
     /// 返回当前标注工具。
@@ -164,6 +176,34 @@ impl Marking {
     pub(crate) fn marks(&self) -> &[Mark] {
         &self.marks
     }
+
+    /// 保存基线和本层内容未变时，复用完整标注比较的结果。
+    pub(crate) fn matches_saved_marks(
+        &self,
+        snapshot: &Arc<()>,
+        layer: usize,
+        saved: &[Mark],
+    ) -> bool {
+        let same_length = self.marks.len() == saved.len();
+        if !same_length || saved.is_empty() {
+            return same_length;
+        }
+        let mut comparison = self.saved_comparison.borrow_mut();
+        if let Some(previous) = comparison.as_ref()
+            && std::ptr::eq(previous.snapshot.as_ptr(), Arc::as_ptr(snapshot))
+            && previous.layer == layer
+        {
+            return previous.equal;
+        }
+        let equal = self.marks == saved;
+        *comparison = Some(SavedComparison {
+            snapshot: Arc::downgrade(snapshot),
+            layer,
+            equal,
+        });
+        equal
+    }
+
     /// 返回标注整体可见性。
     pub(crate) fn visible(&self) -> bool {
         self.visible
