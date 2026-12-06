@@ -725,6 +725,22 @@ fn keyboard_can_nudge_delete_and_restore_the_selected_mark() {
 }
 
 #[test]
+fn selected_palette_tracks_undo_and_redo() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-rectangle");
+    draw(&mut ui, (200.0, 200.0), (300.0, 260.0));
+    tap(&mut ui, "mark-tool-rectangle");
+    tap(&mut ui, "mark-color-1");
+    for (button, expected) in [("mark-undo", Ink::Indigo), ("mark-redo", Ink::Teal)] {
+        tap(&mut ui, button);
+        let marking = &ui.state.workspace.marking;
+        assert_eq!(marking.selected_index(), Some(0));
+        assert_eq!(marking.marks()[0].ink, expected);
+        assert_eq!(marking.ink(), expected);
+    }
+}
+
+#[test]
 /// 验证重叠对象优先选择顶层，颜色变化可撤销。
 fn topmost_overlapping_mark_is_selected_and_color_change_can_be_undone() {
     let mut runtime = runtime();
