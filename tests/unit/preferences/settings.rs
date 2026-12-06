@@ -133,7 +133,8 @@ fn recovery_keeps_the_original_bytes_in_unique_backups() {
     let original = b"{broken configuration \xff";
     for _ in 0..2 {
         std::fs::write(&path, original).unwrap();
-        write_recovered(&path, &Preferences::default()).unwrap();
+        backup_original(&path).unwrap();
+        write(&path, &Preferences::default()).unwrap();
         assert_eq!(read(&path).unwrap(), Preferences::default());
     }
     let backups: Vec<_> = std::fs::read_dir(directory.path())

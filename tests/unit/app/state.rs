@@ -133,6 +133,51 @@ fn damaged_preferences_are_protected_until_recovery_is_confirmed() {
 }
 
 #[test]
+/// 恢复写入排队期间继续修改设置时，最新偏好落盘且只保留一份原始备份。
+fn preferences_changed_during_recovery_save_the_latest_snapshot_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let original = b"{damaged settings";
+    std::fs::write(&path, original).unwrap();
+    let mut runtime = document_runtime();
+    runtime.state.preferences_path = Some(path.clone());
+    runtime.state.load_preferences();
+    let release = runtime.state.preference_writer.hold_next_write_for_test();
+
+    runtime.update(AppState::retry_preferences);
+    runtime.update(|state, _| state.change_preference(PreferenceChange::UiScale(UiScale::Large)));
+    release.send(()).unwrap();
+    settle_preferences(&mut runtime.state);
+
+    assert_eq!(
+        crate::preferences::settings::read(&path)
+            .unwrap()
+            .values
+            .workspace
+            .ui_scale,
+        UiScale::Large
+    );
+    assert!(!runtime.state.preferences_error);
+    assert!(matches!(
+        runtime.state.preferences_recovery,
+        crate::app::preferences::Recovery::Healthy
+    ));
+    let backups: Vec<_> = std::fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("settings-recovery-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
+}
+
+#[test]
 /// 所有类型化设置都可通过同一入口应用、保存和重新加载，保持扁平文件兼容。
 fn preference_changes_share_loading_saving_and_defaults() {
     let directory = tempfile::tempdir().unwrap();

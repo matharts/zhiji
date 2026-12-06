@@ -359,8 +359,8 @@ pub(crate) fn read(path: &Path) -> Result<Preferences, ReadError> {
     Ok(preferences)
 }
 
-/// 恢复前在同目录保留唯一命名的原始副本；备份失败时不替换原文件。
-pub(crate) fn write_recovered(path: &Path, preferences: &Preferences) -> std::io::Result<()> {
+/// 在同目录保留唯一命名的原始副本；原文件缺失时无需备份。
+pub(crate) fn backup_original(path: &Path) -> std::io::Result<()> {
     match std::fs::File::open(path) {
         Ok(mut original) => {
             let parent = path
@@ -378,7 +378,7 @@ pub(crate) fn write_recovered(path: &Path, preferences: &Preferences) -> std::io
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    write(path, preferences)
+    Ok(())
 }
 
 /// 在目标目录写临时 JSON 后替换偏好文件，失败时保留 I/O 原因。

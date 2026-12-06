@@ -53,6 +53,7 @@ impl AppState {
         match settings::read(path) {
             Ok(preferences) => {
                 self.apply_preferences(preferences);
+                self.preference_writer.complete_recovery();
                 self.preferences_recovery = Recovery::Healthy;
                 self.preferences_dialog = false;
                 self.resume_preferences_close(false);

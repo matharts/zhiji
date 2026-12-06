@@ -9,12 +9,26 @@ use crate::task::Task;
 struct SaveRequest {
     path: PathBuf,
     preferences: Preferences,
-    preserve_original: bool,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+enum RecoveryState {
+    #[default]
+    None,
+    BackupPending,
+    BackupComplete,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WriteFailure {
+    kind: io::ErrorKind,
+    backup_completed: bool,
 }
 
 struct PendingWrite {
     revision: u64,
-    task: Task<io::Result<()>>,
+    backup_required: bool,
+    task: Task<Result<(), WriteFailure>>,
 }
 
 #[derive(Default)]
@@ -25,6 +39,9 @@ pub(crate) struct PreferenceWriter {
     queued: Option<SaveRequest>,
     failure: Option<io::ErrorKind>,
     wake: Option<rune::Waker>,
+    recovery: RecoveryState,
+    #[cfg(test)]
+    hold_next: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 impl PreferenceWriter {
@@ -38,14 +55,23 @@ impl PreferenceWriter {
         self.enqueue(path, preferences, wake, false);
     }
 
-    /// 明确恢复时先保留原始文件，后续失败重试仍沿用保护策略。
+    /// 批准恢复后只安排一次原始文件备份；替换失败的重试直接走普通保存。
     pub(crate) fn recover(
         &mut self,
         path: PathBuf,
         preferences: Preferences,
         wake: Option<rune::Waker>,
     ) {
-        self.enqueue(path, preferences, wake, true);
+        let starts_recovery = self.recovery == RecoveryState::None;
+        if starts_recovery {
+            self.recovery = RecoveryState::BackupPending;
+        }
+        self.enqueue(path, preferences, wake, starts_recovery);
+    }
+
+    /// 当前恢复请求已成功收尾或外部修复后，结束一次性备份阶段。
+    pub(crate) fn complete_recovery(&mut self) {
+        self.recovery = RecoveryState::None;
     }
 
     /// 普通保存与恢复共用串行版本队列，不另起可能竞争的写入通道。
@@ -54,14 +80,10 @@ impl PreferenceWriter {
         path: PathBuf,
         preferences: Preferences,
         wake: Option<rune::Waker>,
-        preserve_original: bool,
+        force: bool,
     ) {
-        let request = SaveRequest {
-            path,
-            preferences,
-            preserve_original,
-        };
-        if self.requested.as_ref() == Some(&request) && self.failure.is_none() {
+        let request = SaveRequest { path, preferences };
+        if !force && self.requested.as_ref() == Some(&request) && self.failure.is_none() {
             return;
         }
         self.revision = self.revision.wrapping_add(1);
@@ -80,16 +102,40 @@ impl PreferenceWriter {
         let Some(request) = self.queued.take() else {
             return;
         };
+        let backup_required = self.recovery == RecoveryState::BackupPending;
+        #[cfg(test)]
+        let hold = self.hold_next.take();
         match Task::spawn("preferences-save", self.wake.clone(), move |_| {
-            if request.preserve_original {
-                super::settings::write_recovered(&request.path, &request.preferences)
-            } else {
-                super::settings::write(&request.path, &request.preferences)
+            #[cfg(test)]
+            if let Some(hold) = hold {
+                hold.recv_timeout(std::time::Duration::from_secs(5))
+                    .map_err(|_| WriteFailure {
+                        kind: io::ErrorKind::TimedOut,
+                        backup_completed: false,
+                    })?;
             }
+            let backup_completed = if backup_required {
+                if let Err(error) = super::settings::backup_original(&request.path) {
+                    return Err(WriteFailure {
+                        kind: error.kind(),
+                        backup_completed: false,
+                    });
+                }
+                true
+            } else {
+                false
+            };
+            super::settings::write(&request.path, &request.preferences).map_err(|error| {
+                WriteFailure {
+                    kind: error.kind(),
+                    backup_completed,
+                }
+            })
         }) {
             Ok(task) => {
                 self.pending = Some(PendingWrite {
                     revision: self.revision,
+                    backup_required,
                     task,
                 });
             }
@@ -105,10 +151,20 @@ impl PreferenceWriter {
         let Some(result) = pending.task.poll() else {
             return false;
         };
+        if pending.backup_required {
+            let backup_completed = match &result {
+                Ok(Ok(())) => true,
+                Ok(Err(failure)) => failure.backup_completed,
+                Err(_) => false,
+            };
+            if backup_completed && self.recovery == RecoveryState::BackupPending {
+                self.recovery = RecoveryState::BackupComplete;
+            }
+        }
         if pending.revision == self.revision {
             self.failure = match result {
                 Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error.kind()),
+                Ok(Err(error)) => Some(error.kind),
                 Err(_) => Some(io::ErrorKind::Other),
             };
         }
@@ -133,12 +189,24 @@ impl PreferenceWriter {
         let (release, wait) = std::sync::mpsc::channel();
         self.pending = Some(PendingWrite {
             revision: self.revision,
+            backup_required: false,
             task: Task::spawn("held-preferences", None, move |_| {
                 wait.recv_timeout(std::time::Duration::from_secs(5))
-                    .map_err(io::Error::other)
+                    .map_err(|_| WriteFailure {
+                        kind: io::ErrorKind::TimedOut,
+                        backup_completed: false,
+                    })
             })
             .unwrap(),
         });
+        release
+    }
+
+    #[cfg(test)]
+    /// 在真正开始下一次写入前设闸，供恢复批准和追加修改按序发生。
+    pub(crate) fn hold_next_write_for_test(&mut self) -> std::sync::mpsc::Sender<()> {
+        let (release, hold) = std::sync::mpsc::channel();
+        self.hold_next = Some(hold);
         release
     }
 }
