@@ -42,6 +42,8 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
+      - name: Check the website deployment manifest
+        run: mise exec -- node tools/release/verify-website.ts website/dist --manifest
 
   deploy:
     if: github.ref == 'refs/heads/main'
@@ -76,11 +78,12 @@ jobs:
           name: website-dist
           path: dist
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        if: steps.revision.outputs.current == 'true'
         with:
           path: source
+          persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        if: steps.revision.outputs.current == 'true'
         with:
           working_directory: source
           install_args: node
@@ -191,15 +194,5 @@ jobs:
           fi
       - name: Verify public website
         if: steps.revision.outputs.current == 'true'
-        shell: bash
-        run: |
-          # 从公开域名校验首页和子目录路由，确保返回本次构建的页面。
-          for route in / /download/ /experience/; do
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              --retry 3 --max-time 30 --header 'Cache-Control: no-cache' \
-              --output "$RUNNER_TEMP/zhiji-page.html" "$WEBSITE_URL$route"
-            if ! cmp -s "$RUNNER_TEMP/zhiji-page.html" "dist${route}index.html"; then
-              echo "::error::官网 $route 返回的内容与本次构建不一致。"
-              exit 1
-            fi
-          done
+        working-directory: source
+        run: mise exec -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"

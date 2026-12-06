@@ -48,7 +48,7 @@ GitHub 正式 Release 资产齐全后，在 `main` 手动运行 [Website 工作�
 
 ## 官网部署
 
-部署流程由 [Website 工作流](../.github/workflows/website.yml) 执行。设置腾讯云 COS 静态索引、官网 HTTPS 和对象公开读取权限。GitHub 的 `website-production` 环境只开放 `main`，用专用的 `TENCENT_SECRET_ID` 和 `TENCENT_SECRET_KEY` 授予工作流所需的对象上传权限。部署后打开线上首页、下载页与参考盘，核对结果。
+部署流程由 [Website 工作流](../.github/workflows/website.yml) 执行。设置腾讯云 COS 静态索引、官网 HTTPS 和对象公开读取权限。GitHub 的 `website-production` 环境只开放 `main`，用专用的 `TENCENT_SECRET_ID` 和 `TENCENT_SECRET_KEY` 授予工作流所需的对象上传权限。部署后，工作流将公开路由、别名和构建产物中的脚本、样式和字体逐一与本次构建核对，并在失败时报告具体路径。
 
 [静态网站配置](https://cloud.tencent.com/document/product/436/32670) · [自定义源站域名](https://cloud.tencent.com/document/product/436/36638) · [CAM 用户策略](https://cloud.tencent.com/document/product/436/68280)
 
