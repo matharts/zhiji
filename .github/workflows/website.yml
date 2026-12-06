@@ -207,13 +207,21 @@ jobs:
             upload_package() {
               local filename="$1" size="$2" headers
               local source="$RUNNER_TEMP/update-assets/$filename" target="${destination}updates/$tag/$filename"
+              local url="$WEBSITE_URL/updates/$tag/$filename"
+              local existing="$RUNNER_TEMP/update-assets/mirror-$filename"
               local options=(--acl public-read --meta 'Cache-Control:public, max-age=3600#Content-Type:application/octet-stream')
-              # 分块并发适合跨境慢链路；仅获单次写入权限的账号仍可上传。
-              if ! "${coscli[@]}" cp "$source" "$target" --part-size 4 --thread-num 8 --err-retry-num 0 "${options[@]}"; then
+              # 重跑时将现有镜像与已验签的源文件逐字节比较。
+              if curl --fail --silent --show-error --max-time 120 --max-filesize "$size" \
+                --output "$existing" --proto '=https' "$url" && cmp -s "$source" "$existing"; then
+                echo "已核对现有镜像 $filename"
+                return 0
+              fi
+              # 缩小单块重传的代价。仅获单次写入权限的账号仍可回退。
+              if ! "${coscli[@]}" cp "$source" "$target" --part-size 1 --thread-num 8 --err-retry-num 1 "${options[@]}"; then
                 "${coscli[@]}" cp "$source" "$target" --part-size 512 "${options[@]}"
               fi
               headers="$(curl --fail --silent --show-error --range 0-0 --retry 2 --max-time 30 \
-                --dump-header - --output /dev/null --proto '=https' "$WEBSITE_URL/updates/$tag/$filename")"
+                --dump-header - --output /dev/null --proto '=https' "$url")"
               if ! tr -d '\r' <<< "$headers" | grep -Eiq "^content-range: bytes 0-0/${size}$"; then
                 echo "::error::镜像 $filename 的公开字节数与签名清单不一致。"
                 return 1
