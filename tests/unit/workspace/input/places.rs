@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn overseas_place_row_decodes_all_seven_columns() {
+    let place: OverseasPlace = serde_json::from_str(
+        r#"["example:woodstock","伍德斯托克","Woodstock","佛蒙特州","US",-72.5,3030]"#,
+    )
+    .unwrap();
+    assert_eq!(place.id(), "example:woodstock");
+    assert_eq!(place.name(), "伍德斯托克");
+    assert_eq!(place.english_name(), "Woodstock");
+    assert_eq!(place.region(), "佛蒙特州");
+    assert_eq!(place.country(), "US");
+    assert_eq!(place.longitude(), -72.5);
+    assert_eq!(place.population, 3030);
+    assert_eq!(place.display_name(), "伍德斯托克 · Woodstock");
+}
+
 /// 借用成功加载且共享的内嵌地点目录。
 fn catalog() -> &'static PlaceCatalog {
     ensure_catalog().as_ref().unwrap()
