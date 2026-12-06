@@ -623,9 +623,7 @@ pub(crate) struct PlaceSearchResult {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PlaceDraft {
-    pub(crate) is_open: bool,
     pub(crate) mode: PlaceMode,
-    pub(crate) query: String,
     continent: Option<String>,
     country: Option<String>,
     region: Option<String>,
@@ -665,11 +663,9 @@ impl PlaceDraft {
         self.county.as_deref()
     }
 
-    /// 打开指定地点入口，仅在模式一致时从已提交路径恢复暂存选择。
+    /// 准备指定模式的暂存选择，仅在模式一致时恢复已提交路径。
     pub(crate) fn open(&mut self, mode: PlaceMode, catalog: &PlaceCatalog) {
-        self.is_open = true;
         self.mode = mode;
-        self.query.clear();
         self.continent = None;
         self.country = None;
         self.region = None;
@@ -700,11 +696,6 @@ impl PlaceDraft {
                 }
             }
         }
-    }
-    /// 关闭选择器并清空搜索，不改变最后确认的地点。
-    pub(crate) fn cancel(&mut self) {
-        self.is_open = false;
-        self.query.clear();
     }
     /// 校验海外洲选择并清空全部下级暂存值。
     pub(crate) fn choose_continent(&mut self, catalog: &PlaceCatalog, continent: &str) -> bool {
@@ -825,7 +816,7 @@ impl PlaceDraft {
             .and_then(|selection| catalog.resolve(&selection))
             .is_some()
     }
-    /// 成功解析后替换已提交地点并关闭选择器，否则保留编辑。
+    /// 成功解析后替换已提交地点。
     pub(crate) fn confirm(&mut self, catalog: &PlaceCatalog) -> bool {
         let Some(committed) = self
             .selection()
@@ -834,7 +825,6 @@ impl PlaceDraft {
             return false;
         };
         self.committed = Some(committed);
-        self.cancel();
         true
     }
     /// 将合法搜索结果安装到暂存级联，仍需用户确认后才成为生效地点。
@@ -881,7 +871,6 @@ impl PlaceDraft {
                 }
             }
         }
-        self.query.clear();
         true
     }
 }

@@ -1055,7 +1055,7 @@ fn input_editor_view_search_returns_paths_and_keyboard_selects_city() {
 }
 
 #[test]
-/// 验证海外搜索仅确认后提交，Escape 先关闭子层。
+/// 验证海外搜索的确认、取消、重开、模式切换和焦点。
 fn input_editor_view_overseas_search_commits_only_on_confirm_and_escape_is_nested() {
     let mut runtime = runtime();
     tap(&mut runtime, "birthplace-overseas");
@@ -1063,19 +1063,45 @@ fn input_editor_view_overseas_search_commits_only_on_confirm_and_escape_is_neste
     tap(&mut runtime, "birthplace-result-0");
     assert!(runtime.state.source.draft.places.committed().is_none());
     assert!(runtime.state.source.draft.places.country().is_some());
+    assert!(runtime.state.source.search.text.is_empty());
     tap(&mut runtime, "birthplace-confirm");
-    assert!(
-        runtime
-            .state
-            .source
-            .draft
-            .places
-            .committed()
-            .unwrap()
-            .longitude_label()
-            .starts_with("西经")
-    );
+    let committed = runtime
+        .state
+        .source
+        .draft
+        .places
+        .committed()
+        .unwrap()
+        .clone();
+    assert!(committed.longitude_label().starts_with("西经"));
     tap(&mut runtime, "birthplace-overseas");
+    key(&mut runtime, Key::Text("London".into()));
+    assert!(runtime.find("birthplace-result-0").is_some());
+    tap(&mut runtime, "birthplace-cancel");
+    assert_eq!(runtime.state.source.draft.popup, DatePopup::None);
+    assert!(info(&runtime, "birthplace-overseas").focused);
+    assert_eq!(
+        runtime.state.source.draft.places.committed(),
+        Some(&committed)
+    );
+
+    tap(&mut runtime, "birthplace-overseas");
+    assert!(runtime.state.source.search.text.is_empty());
+    assert!(info(&runtime, "birthplace-search").focused);
+    key(&mut runtime, Key::Text("London".into()));
+    tap(&mut runtime, "birthplace-trigger");
+    assert_eq!(runtime.state.source.draft.popup, DatePopup::Birthplace);
+    assert_eq!(
+        runtime.state.source.draft.places.mode,
+        crate::workspace::input::places::PlaceMode::Domestic
+    );
+    assert!(runtime.state.source.search.text.is_empty());
+    assert!(info(&runtime, "birthplace-search").focused);
+    assert_eq!(
+        runtime.state.source.draft.places.committed(),
+        Some(&committed)
+    );
+
     key(&mut runtime, Key::Escape);
     assert!(runtime.state.source.is_open());
     assert_eq!(runtime.state.source.draft.popup, DatePopup::None);
