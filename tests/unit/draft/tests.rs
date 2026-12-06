@@ -3,12 +3,11 @@ use super::format::{DraftComment, DraftMarkKind};
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Marking, Tool, ValidationError, Weight};
 use crate::color::Rgb;
-use crate::session::{Action, Session, Visibility};
+use crate::session::{Action, DateChartInput, Session, Visibility};
 use crate::workspace::{ValidatedWorkspaceContent, Workspace};
 use rune::Phase;
 use std::sync::{Arc, Mutex};
-use zhiji_core::Stem;
-use zhiji_core::Transformation;
+use zhiji_core::{Branch, Gender, Month, Stem, Transformation};
 
 /// 有界等待草稿后台操作结束。
 fn wait(store: &mut DraftState) {
@@ -116,6 +115,81 @@ fn draft_round_trip_preserves_chart_display_flying_and_editable_marks() {
     assert!(editable.nudge_selected([5.0, 0.0]));
     editable.undo();
     assert_eq!(editable.marks(), marking.marks());
+}
+
+#[test]
+/// 不合法的取数回填保留原盘，下一次保存仍可重新打开。
+fn invalid_date_birth_pair_leaves_the_original_draft_reopenable() {
+    let (session, marking) = example();
+    let mut workspace = install(Draft::capture(&session, &marking).decode_content().unwrap());
+    let original = workspace.draft_snapshot();
+    workspace.edit_colors().open_color(Transformation::A);
+    workspace.apply_date_input(DateChartInput {
+        gender: Gender::Female,
+        stem: "甲".parse().unwrap(),
+        branch: "丑".parse().unwrap(),
+        ziwei: "亥".parse().unwrap(),
+        month: Month::new(8).unwrap(),
+        hour: "午".parse().unwrap(),
+    });
+
+    assert!(workspace.matches_draft(&original));
+    assert_eq!(workspace.session().chart(), session.chart());
+    assert!(workspace.color_editor().active_target().is_some());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("same-chart.ziwei");
+    let saved = Draft::from_snapshot(workspace.capture_draft());
+    assert!(matches!(
+        save_checked(saved, path.clone(), None),
+        Ok(SaveResult::Saved { .. })
+    ));
+    let reopened = install(open_file(path).unwrap().into_parts().0);
+    assert!(reopened.matches_draft(&original));
+    assert_eq!(reopened.session().chart(), session.chart());
+}
+
+#[test]
+/// 按六十甲子枚举的合法集合，核对手动选择、取数和草稿读写的配对规则。
+fn date_input_manual_choices_and_drafts_accept_the_same_sixty_pairs() {
+    let mut cycle_pairs = [[false; 12]; 10];
+    for cycle_index in 0..60 {
+        let pair = zhiji_calendar::Ganzhi::new(cycle_index).unwrap();
+        cycle_pairs[usize::from(pair.stem())][usize::from(pair.branch())] = true;
+    }
+    for stem_index in 0..10 {
+        let stem = Stem::from_index(stem_index).unwrap();
+        let mut partial = Session::default();
+        assert!(partial.apply(Action::Stem(stem)));
+        assert!(partial.input().branch.is_none());
+        let partial_draft = Draft::capture(&partial, &Marking::default());
+        assert!(partial_draft.validate_for_save().is_ok());
+        assert!(partial_draft.decode_content().is_ok());
+
+        for branch_index in 0..12 {
+            let branch = Branch::from_index(branch_index).unwrap();
+            let expected = cycle_pairs[usize::from(stem_index)][usize::from(branch_index)];
+
+            let mut manual = Session::default();
+            assert!(manual.apply(Action::Stem(stem)));
+            assert_eq!(manual.apply(Action::Branch(branch)), expected);
+
+            let mut date = Session::default();
+            date.apply_date_input(DateChartInput {
+                gender: Gender::Female,
+                stem,
+                branch,
+                ziwei: branch,
+                month: Month::new(1).unwrap(),
+                hour: branch,
+            });
+            assert_eq!(date.input().branch, expected.then_some(branch));
+
+            let mut draft = Draft::capture(&manual, &Marking::default());
+            draft.input.branch = Some(branch_index);
+            assert_eq!(draft.validate_for_save().is_ok(), expected);
+            assert_eq!(draft.decode_content().is_ok(), expected);
+        }
+    }
 }
 
 #[test]

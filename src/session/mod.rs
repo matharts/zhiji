@@ -40,6 +40,13 @@ pub(crate) struct DateChartInput {
     pub(crate) hour: Branch,
 }
 
+impl DateChartInput {
+    /// 以手动选择和草稿共用的规则校验完整的生年干支。
+    pub(crate) fn has_valid_birth_pair(self) -> bool {
+        branch_matches_stem(Some(self.stem), self.branch)
+    }
+}
+
 pub(crate) struct Session {
     input: Input,
     chart: Chart,
@@ -78,8 +85,11 @@ impl Default for Session {
 }
 
 impl Session {
-    /// 一次性应用已校验的日期取数结果，保留显示偏好和标注所属的外层状态。
+    /// 配对有效时一次性应用日期取数结果，非法配对保留当前会话。
     pub(crate) fn apply_date_input(&mut self, value: DateChartInput) {
+        if !value.has_valid_birth_pair() {
+            return;
+        }
         let previous_main = self.chart.main;
         self.input.gender = value.gender;
         self.input.stem = Some(value.stem);
