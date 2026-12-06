@@ -259,6 +259,47 @@ fn previously_saved_v4_draft_remains_readable_and_round_trips() {
 }
 
 #[test]
+/// 历史命宫数值原样优先，重选月时后改用 v4 已支持的空值推算。
+fn v4_main_round_trips_until_month_or_hour_is_reselected() {
+    let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
+    for stored_main in [None, Some(2), Some(6)] {
+        let mut archived: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+        archived["input"]["month"] = 1.into();
+        archived["input"]["hour"] = 0.into();
+        archived["input"]["main"] = serde_json::json!(stored_main);
+        archived["input"]["decade"] = 8.into();
+        let mut workspace = install(
+            serde_json::from_value::<Draft>(archived.clone())
+                .unwrap()
+                .decode_content()
+                .unwrap(),
+        );
+        assert_eq!(
+            workspace.session().input().main,
+            stored_main.and_then(Branch::from_index)
+        );
+        assert_eq!(
+            workspace.session().chart().main,
+            Branch::from_index(stored_main.unwrap_or(2))
+        );
+        assert_eq!(workspace.session().chart().decade, Branch::from_index(8));
+        let snapshot = Draft::from_snapshot(workspace.capture_draft());
+        let saved: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        assert_eq!(saved, archived);
+
+        workspace.apply(Action::Month(Month::new(2).unwrap()));
+        let saved = Draft::from_snapshot(workspace.capture_draft());
+        assert!(saved.input.main.is_none());
+        assert_eq!(saved.version, VERSION);
+        assert!(saved.validate_for_save().is_ok());
+        let reopened = install(saved.decode_content().unwrap());
+        assert_eq!(reopened.session().chart().main, Branch::from_index(3));
+        assert_eq!(reopened.session().chart().decade, Branch::from_index(3));
+    }
+}
+
+#[test]
 /// 拒绝无法定位、空白主题、过长正文、无效组内标注和未知批注字段。
 fn draft_rejects_invalid_comment_data_on_read_and_save() {
     let (session, marking) = example();

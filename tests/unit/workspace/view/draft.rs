@@ -355,7 +355,8 @@ fn saving_and_opening_a_draft_restores_every_right_panel_value_and_the_chart() {
     assert_eq!(saved_input.ziwei, Branch::from_index(8));
     assert_eq!(saved_input.month, Month::new(6));
     assert_eq!(saved_input.hour, Branch::from_index(7));
-    assert_eq!(saved_input.main, Branch::from_index(0));
+    assert!(saved_input.main.is_none());
+    assert_eq!(saved_chart.main, Branch::from_index(0));
     assert_eq!(saved_input.decade, Branch::from_index(3));
     assert_eq!(saved_input.yearly, Branch::from_index(4));
     assert!(!saved_input.show_location_stars);
@@ -372,6 +373,11 @@ fn saving_and_opening_a_draft_restores_every_right_panel_value_and_the_chart() {
             .iter()
             .any(|(key, selected, _)| key == "stem-3" && *selected)
     );
+    assert!(
+        saved_controls
+            .iter()
+            .any(|(key, selected, _)| key == "main-0" && *selected)
+    );
 
     tap(&mut runtime, "mark-more");
     tap(&mut runtime, "draft-save");
@@ -384,6 +390,7 @@ fn saving_and_opening_a_draft_restores_every_right_panel_value_and_the_chart() {
     assert_eq!(file["input"]["stem"], 3);
     assert_eq!(file["input"]["branch"], 5);
     assert_eq!(file["input"]["month"], 6);
+    assert_eq!(file["input"].get("main"), Some(&serde_json::Value::Null));
     assert_eq!(file["input"]["show_location_stars"], false);
     assert_eq!(file["display"]["palace"], false);
     assert_eq!(file["palette"]["opacity"][1], 128);
