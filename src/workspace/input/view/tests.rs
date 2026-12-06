@@ -674,8 +674,12 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
         tap(&mut runtime, "date-source-submit");
         wait_for_reverse(&mut runtime);
         let values = runtime.state.source.candidates().unwrap();
+        let empty = values.is_empty();
         if group_start == 1744 && target_year == 2024 {
             assert!(values.is_empty());
+            assert_eq!(runtime.state.source.draft.status, InputStatus::NoCandidates);
+            assert!(!info(&runtime, "date-source-submit").focusable);
+            tap(&mut runtime, "date-source-submit");
             assert_eq!(runtime.state.source.draft.status, InputStatus::NoCandidates);
         } else {
             assert!(
@@ -691,7 +695,7 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
                     .unwrap()
                     .contains(expected)
             );
-            if !values.is_empty() {
+            if !empty {
                 tap(&mut runtime, "date-candidate-0");
                 assert!(
                     info(&runtime, "date-candidate-range")
