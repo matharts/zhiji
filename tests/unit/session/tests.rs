@@ -245,13 +245,19 @@ fn flying_selection_tracks_the_current_palace_stem() {
     state.apply(Action::Stem(stem("甲")));
     state.toggle_flying(branch("寅"));
     let selected = state.flying.unwrap();
-    assert_eq!(selected.stars, stem("丙").transformed_stars());
+    assert_eq!(selected.stars, stem("丙").transformed_star_ids());
     state.apply(Action::Stem(stem("乙")));
     assert_ne!(state.flying, Some(selected));
-    assert_eq!(state.flying.unwrap().stars, stem("戊").transformed_stars());
+    assert_eq!(
+        state.flying.unwrap().stars,
+        stem("戊").transformed_star_ids()
+    );
     state.toggle_flying(branch("寅"));
     state.toggle_flying(branch("寅"));
-    assert_eq!(state.flying.unwrap().stars, stem("戊").transformed_stars());
+    assert_eq!(
+        state.flying.unwrap().stars,
+        stem("戊").transformed_star_ids()
+    );
 }
 
 #[test]

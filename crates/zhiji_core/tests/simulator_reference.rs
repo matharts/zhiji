@@ -45,7 +45,9 @@ fn code(value: Option<Transformation>) -> Value {
 #[test]
 /// 按固定独立样例逐宫逐星比较结果。
 fn reference_cases_match_every_palace_and_star() {
-    let (source, contents) = match std::env::var_os(ORACLE_OVERRIDE) {
+    let override_path = std::env::var_os(ORACLE_OVERRIDE);
+    let using_fixed_oracle = override_path.is_none();
+    let (source, contents) = match override_path {
         Some(path) => {
             let path = std::path::PathBuf::from(path);
             let source = path.display().to_string();
@@ -66,6 +68,7 @@ fn reference_cases_match_every_palace_and_star() {
     assert!(!cases.is_empty(), "{source}: no reference cases");
 
     let mut ids = HashSet::new();
+    let mut tested_stems = HashSet::new();
     for (index, case) in cases.iter().enumerate() {
         let at = format!("{source}: cases[{index}]");
         let input = required(case, "input", &at);
@@ -153,17 +156,19 @@ fn reference_cases_match_every_palace_and_star() {
         for (i, (palace, want)) in chart.palaces.iter().zip(palaces).enumerate() {
             let branch = palace.branch.name();
             let palace_at = format!("{expected_at}.palaces[{i}] ({branch})");
+            let palace_stem = palace.stem;
+            tested_stems.extend(palace_stem.map(Stem::index));
             compare_fields(
                 flying,
                 &flying_at,
-                &[(branch, json!(palace.stem.map(Stem::transformed_stars)))],
+                &[(branch, json!(palace_stem.map(Stem::transformed_stars)))],
             );
             let stars: Vec<_> = palace
                 .stars
                 .iter()
                 .map(|star| {
                     json!({
-                        "name": star.name,
+                        "name": star.name(),
                         "birthTransformation": code(star.birth),
                         "outwardTransformation": code(star.outward),
                         "inwardTransformation": code(star.inward),
@@ -192,6 +197,9 @@ fn reference_cases_match_every_palace_and_star() {
                 ],
             );
         }
+    }
+    if using_fixed_oracle {
+        assert_eq!(tested_stems.len(), 10, "固定样例应覆盖十天干的四化");
     }
     println!("{source}: compared {} reference cases", cases.len());
 }
@@ -300,8 +308,8 @@ fn partial_inputs_match_the_simulator_states() {
         ..Input::default()
     });
     assert_eq!(chart.main, None);
-    assert_eq!(chart.palaces[2].stars[0].name, "左辅");
-    assert_eq!(chart.palaces[8].stars[0].name, "右弼");
+    assert_eq!(chart.palaces[2].stars[0].name(), "左辅");
+    assert_eq!(chart.palaces[8].stars[0].name(), "右弼");
     assert!(chart.palaces.iter().all(|p| p.decade_range.is_none()));
 }
 

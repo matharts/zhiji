@@ -1,6 +1,6 @@
 //! 单宫背景、文字、星曜及四化标记的绘制。
 
-use zhiji_core::{Branch, Palace};
+use zhiji_core::{Branch, Palace, StarId};
 use zhiji_ui::ColorToken;
 
 use super::motion::LabelMotion;
@@ -10,6 +10,30 @@ use super::{
 };
 use crate::color::Palette;
 use crate::session::{Display, Flying};
+
+/// 按盘面用字标准解析星曜文字。参考样例拼写和草稿字段各自保留。
+fn star_text(star: StarId) -> String {
+    crate::i18n::t(match star {
+        StarId::Ziwei => "紫微",
+        StarId::Tianji => "天机",
+        StarId::Taiyang => "太阳",
+        StarId::Wuqu => "武曲",
+        StarId::Tiantong => "天同",
+        StarId::Lianzhen => "廉贞",
+        StarId::Tianfu => "天府",
+        StarId::Taiyin => "太阴",
+        StarId::Tanlang => "贪狼",
+        StarId::Jumen => "巨门",
+        StarId::Tianxiang => "天相",
+        StarId::Tianliang => "天梁",
+        StarId::Qisha => "七杀",
+        StarId::Pojun => "破军",
+        StarId::Zuofu => "左辅",
+        StarId::Youbi => "右弼",
+        StarId::Wenchang => "文昌",
+        StarId::Wenqu => "文曲",
+    })
+}
 
 pub(super) struct Painter<'a> {
     out: &'a mut Drawing,
@@ -181,25 +205,31 @@ impl<'a> Painter<'a> {
         for (star_index, star) in palace.stars.iter().enumerate() {
             let local_x = 127.0 - 19.0 * star_index as f32;
             let star_origin = [x + local_x, y + 4.0];
+            // Rune 元素沿用参考星名作为稳定键，盘面文本单独按用字标准解析。
+            let key = star.id.reference_name();
             let fly_transformation =
-                flying.and_then(|selection| selection.transformation_for(star.name));
+                flying.and_then(|selection| selection.transformation_for(star.id));
             let highlight = [star_origin[0] - 1.6, star_origin[1] - 0.4, 19.2, 35.2];
             if let Some(value) = fly_transformation {
                 let fill = palette.color(value);
                 let fill = rune::Color::from(fill).alpha(f32::from(palette.opacity(value)) / 255.0);
-                out.color_rect(star.name, highlight, fill);
+                out.color_rect(star.id, highlight, fill);
             }
             let ink = if fly_transformation.is_some() {
                 WHITE
             } else {
-                match star.name {
-                    "紫微" => ColorToken::ChartZiwei,
-                    "天府" | "天相" | "七殺" => ColorToken::ChartNeutralStar,
-                    "左辅" | "右弼" | "文昌" | "文曲" => ColorToken::ChartLiteraryStar,
+                match star.id {
+                    StarId::Ziwei => ColorToken::ChartZiwei,
+                    StarId::Tianfu | StarId::Tianxiang | StarId::Qisha => {
+                        ColorToken::ChartNeutralStar
+                    }
+                    StarId::Zuofu | StarId::Youbi | StarId::Wenchang | StarId::Wenqu => {
+                        ColorToken::ChartLiteraryStar
+                    }
                     _ => BLACK,
                 }
             };
-            let localized = crate::i18n::chart_t(star.name);
+            let localized = star_text(star.id);
             // 选中飞化前后使用同一个星名中心，避免色块出现时文字跳动。
             let [left, top, width, height] = highlight;
             let labels = out.vertical_labels(
@@ -209,10 +239,7 @@ impl<'a> Painter<'a> {
                 ink,
             );
             for (i, label) in labels.iter_mut().enumerate() {
-                label.identify(
-                    format!("star-{}-{i}", star.name),
-                    LabelMotion::Star(star.name),
-                );
+                label.identify(format!("star-{key}-{i}"), LabelMotion::Star(star.id));
             }
             if let Some(birth) = star
                 .birth
@@ -226,10 +253,7 @@ impl<'a> Painter<'a> {
                     TRANSFORM_INK,
                     true,
                 )
-                .identify(
-                    format!("birth-{}-{}", star.name, birth.code()),
-                    LabelMotion::Mark,
-                );
+                .identify(format!("birth-{key}-{}", birth.code()), LabelMotion::Mark);
             }
             if let Some(outward_transform) = star.outward {
                 // 星曜从右往左绘制，侧边箭头的占位从左侧星曜开始计数。
@@ -244,7 +268,7 @@ impl<'a> Painter<'a> {
                     };
                     let (points, label) = outward(index, star_origin, local_x, spacing);
                     out.arrow(
-                        format!("outward-{}-{}", star.name, outward_transform.code()),
+                        format!("outward-{key}-{}", outward_transform.code()),
                         &points,
                         ArrowKind::Outward,
                         None,
@@ -258,7 +282,7 @@ impl<'a> Painter<'a> {
                         TRANSFORM_INK,
                     )
                     .identify(
-                        format!("outward-code-{}-{}", star.name, outward_transform.code()),
+                        format!("outward-code-{key}-{}", outward_transform.code()),
                         LabelMotion::Mark,
                     );
                 }

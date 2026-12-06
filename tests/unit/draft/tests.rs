@@ -7,7 +7,7 @@ use crate::session::{Action, DateChartInput, Session, Visibility};
 use crate::workspace::{ValidatedWorkspaceContent, Workspace};
 use rune::Phase;
 use std::sync::{Arc, Mutex};
-use zhiji_core::{Branch, Gender, Month, Stem, Transformation};
+use zhiji_core::{Branch, Gender, Month, StarId, Stem, Transformation};
 
 /// 有界等待草稿后台操作结束。
 fn wait(store: &mut DraftState) {
@@ -338,9 +338,8 @@ fn saved_flying_is_preserved_until_input_changes() {
         .unwrap()
         .stem
         .unwrap();
-    let saved_stars = Stem::from_index((palace_stem.index() + 1) % 10)
-        .unwrap()
-        .transformed_stars();
+    let saved_stem = Stem::from_index((palace_stem.index() + 1) % 10).unwrap();
+    let saved_stars = saved_stem.transformed_star_ids();
     assert_ne!(saved_stars, selected.stars);
     let dir = tempfile::tempdir().unwrap();
 
@@ -348,7 +347,7 @@ fn saved_flying_is_preserved_until_input_changes() {
         let version = VERSION;
         let mut draft = Draft::capture(&session, &marking);
         draft.version = version;
-        draft.flying.as_mut().unwrap().stars = saved_stars.map(str::to_owned);
+        draft.flying.as_mut().unwrap().stars = saved_stem.transformed_stars().map(str::to_owned);
         let path = dir.path().join(format!("flying-v{version}.ziwei"));
         std::fs::write(&path, serde_json::to_vec(&draft).unwrap()).unwrap();
 
@@ -361,6 +360,59 @@ fn saved_flying_is_preserved_until_input_changes() {
 
         restored.apply(Action::Toggle(Visibility::LocationStars));
         assert_eq!(restored.session().view().flying, Some(selected));
+    }
+}
+
+#[test]
+/// v4 四化星名按旧拼写往返，即使界面用字不同也保留顺序与重复项。
+fn v4_flying_names_round_trip_with_stable_star_ids() {
+    use StarId::*;
+
+    let (session, marking) = example();
+    let mut json = serde_json::to_value(Draft::capture(&session, &marking)).unwrap();
+    let cases = [
+        (
+            [Ziwei, Tianji, Taiyang, Wuqu],
+            ["紫微", "天機", "太陽", "武曲"],
+        ),
+        (
+            [Tiantong, Lianzhen, Taiyin, Tanlang],
+            ["天同", "廉貞", "太陰", "貪狼"],
+        ),
+        (
+            [Jumen, Tianliang, Pojun, Zuofu],
+            ["巨門", "天梁", "破軍", "左辅"],
+        ),
+        (
+            [Youbi, Wenchang, Wenqu, Youbi],
+            ["右弼", "文昌", "文曲", "右弼"],
+        ),
+    ];
+    for (ids, names) in cases {
+        json["flying"]["stars"] = serde_json::json!(names);
+        let draft = serde_json::from_value::<Draft>(json.clone()).unwrap();
+        let mut workspace = install(draft.decode_content().unwrap());
+        assert_eq!(workspace.session().view().flying.unwrap().stars, ids);
+        let _variant = crate::i18n::scope(crate::i18n::ChineseVariant::Traditional);
+        let saved = Draft::from_snapshot(workspace.capture_draft());
+        assert!(saved.validate_for_save().is_ok());
+        assert_eq!(
+            serde_json::to_value(saved).unwrap()["flying"],
+            json["flying"]
+        );
+    }
+
+    for invalid in ["廉贞", "左輔", "天府", "未知星曜"] {
+        json["flying"]["stars"][0] = invalid.into();
+        let draft = serde_json::from_value::<Draft>(json.clone()).unwrap();
+        assert!(matches!(
+            draft.validate_for_save(),
+            Err(DraftError::InvalidFlyingStars)
+        ));
+        assert!(matches!(
+            draft.decode_content(),
+            Err(DraftError::InvalidFlyingStars)
+        ));
     }
 }
 

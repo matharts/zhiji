@@ -1151,7 +1151,12 @@ fn controls_update_the_chart_and_disable_invalid_choices() {
             .palaces
             .iter()
             .flat_map(|p| &p.stars)
-            .all(|star| !["天府", "天相", "七殺"].contains(&star.name))
+            .all(|star| !matches!(
+                star.id,
+                zhiji_core::StarId::Tianfu
+                    | zhiji_core::StarId::Tianxiang
+                    | zhiji_core::StarId::Qisha
+            ))
     );
     tap(&mut runtime, "birth-3");
     assert!(!runtime.state.session().display().birth[3]);
