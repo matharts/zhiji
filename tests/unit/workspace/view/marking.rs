@@ -538,6 +538,18 @@ fn tool_button_retains_its_full_click_area() {
 }
 
 #[test]
+fn thin_ellipse_is_selectable_on_its_visible_stroke() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-ellipse");
+    draw(&mut ui, (150.0, 200.0), (450.0, 202.0));
+    tap(&mut ui, "mark-tool-select");
+    click_chart(&mut ui, (500.0, 400.0));
+    assert_eq!(ui.state.workspace.marking.selected_index(), None);
+    click_chart(&mut ui, (305.0, 201.0));
+    assert_eq!(ui.state.workspace.marking.selected_index(), Some(0));
+}
+
+#[test]
 /// 验证线、箭头、椭圆和画笔的缩放柄可用。
 fn line_arrow_ellipse_and_pen_expose_working_resize_handles() {
     for (key, handle) in [
