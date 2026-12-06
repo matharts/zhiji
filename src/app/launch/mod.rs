@@ -6,10 +6,11 @@ mod paint;
 use std::cell::Cell;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use super::AppState;
+use crate::task::spawn_detached;
 use rune::{Cx, El, Tx, Waker};
 
 pub(crate) const DURATION: f32 = 7.8;
@@ -66,21 +67,30 @@ impl Launch {
 
     /// 为活动开场后台准备一次性图形资源，线程启动失败时结束开场。
     pub(crate) fn prepare(&mut self, wake: Waker) {
-        if !self.active || self.art.is_some() {
+        self.prepare_with(wake, artwork::Artwork::load);
+    }
+
+    /// 在实际开场任务入口传入资源加载操作。
+    fn prepare_with(
+        &mut self,
+        wake: Waker,
+        load: impl FnOnce(Waker) -> Result<artwork::Artwork, String> + Send + 'static,
+    ) {
+        if !self.active || self.art.is_some() || self.loading.is_some() {
             return;
         }
-        let (sender, receiver) = mpsc::channel();
-        self.loading = Some(receiver);
-        if let Err(error) = std::thread::Builder::new()
-            .name("launch-artwork".into())
-            .spawn(move || {
-                let result = artwork::Artwork::load(wake.clone());
-                let _ = sender.send(result);
-                wake();
-            })
-        {
-            eprintln!("无法准备开场图形，直接进入工作区：{error}");
-            self.finish();
+        let cache_wake = wake.clone();
+        match spawn_detached(
+            "launch-artwork",
+            Some(wake),
+            move || load(cache_wake),
+            |_| "开场资源加载任务异常".into(),
+        ) {
+            Ok(receiver) => self.loading = Some(receiver),
+            Err(error) => {
+                eprintln!("无法准备开场图形，直接进入工作区：{error}");
+                self.finish();
+            }
         }
     }
 

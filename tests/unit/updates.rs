@@ -3,6 +3,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::Cursor;
+use std::sync::mpsc;
 
 /// 独立测试密钥签署任意载荷，不使用或保存正式发布私钥。
 fn signed(payload: &[u8]) -> (String, String) {
@@ -223,12 +224,12 @@ fn signed_metadata_still_obeys_the_release_boundary() {
 #[test]
 /// 下载上限以实际读取字节计算；取消时不继续分配缓冲区。
 fn bounded_reader_stops_oversize_and_cancelled_downloads() {
-    let cancelled = AtomicBool::new(false);
+    let cancelled = Cancellation::default();
     assert_eq!(
         transport::read_bounded(Cursor::new(b"123456"), 5, &cancelled, |_, _| {}),
         Err(UpdateError::Download)
     );
-    cancelled.store(true, Ordering::Relaxed);
+    cancelled.cancel();
     assert_eq!(
         transport::read_bounded(Cursor::new(b"123"), 5, &cancelled, |_, _| {}),
         Err(UpdateError::Cancelled)
@@ -558,14 +559,144 @@ fn cancelling_discards_late_results() {
     };
     updates.spawn(Some(DOWNLOAD_TIMEOUT), move |cancel, _, _| {
         wait.recv().unwrap();
-        observed.send(cancel.load(Ordering::Relaxed)).unwrap();
+        observed.send(cancel.is_cancelled()).unwrap();
         Ok(Outcome::Checked(None))
     });
     updates.cancel();
     release.send(()).unwrap();
     assert!(done.recv_timeout(Duration::from_secs(2)).unwrap());
-    updates.poll();
+    settle(&mut updates);
     assert_eq!(updates.status(), &UpdateStatus::Idle);
+    assert_eq!(updates.next_wake(), None);
+}
+
+#[test]
+/// 取消后的同步请求仍占用唯一执行槽，立即重试只能等待旧请求返回。
+fn retry_waits_for_cancelled_blocking_request() {
+    let (release, wait) = mpsc::channel();
+    let (started, old_started) = mpsc::channel();
+    let (retry, retry_started) = mpsc::channel();
+    let mut updates = Updates {
+        wake: Some(Arc::new(|| {})),
+        status: UpdateStatus::Checking,
+        ..Updates::default()
+    };
+    updates.spawn(Some(CHECK_TIMEOUT), move |_, _, _| {
+        started.send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        Ok(Outcome::Unpublished)
+    });
+    old_started.recv_timeout(Duration::from_secs(2)).unwrap();
+    updates.cancel();
+    updates.status = UpdateStatus::Checking;
+    updates.spawn(Some(CHECK_TIMEOUT), move |_, _, _| {
+        retry.send(()).unwrap();
+        Ok(Outcome::Checked(None))
+    });
+    let early = retry_started.recv_timeout(Duration::from_millis(250));
+    release.send(()).unwrap();
+    assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+    settle(&mut updates);
+    retry_started.try_recv().unwrap();
+    assert_eq!(updates.status(), &UpdateStatus::Current);
+}
+
+#[test]
+/// 下载读取阻塞时先报告超时，下一次检查在旧线程退出后才启动。
+fn timed_out_read_cannot_overlap_or_overwrite_the_retry() {
+    use std::io::{self, Read};
+
+    struct BlockedRead(mpsc::Sender<()>, mpsc::Receiver<()>);
+
+    impl Read for BlockedRead {
+        /// 让同步读取停在取消检查之后，测试可以控制它何时返回。
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0.send(()).unwrap();
+            self.1.recv_timeout(Duration::from_secs(3)).unwrap();
+            buffer[0] = 0;
+            Ok(1)
+        }
+    }
+
+    let (release, wait) = mpsc::channel();
+    let (started, reading) = mpsc::channel();
+    let (release_retry, wait_retry) = mpsc::channel();
+    let (retry_started, retrying) = mpsc::channel();
+    let mut updates = Updates {
+        wake: Some(Arc::new(|| {})),
+        status: UpdateStatus::Downloading {
+            release: ReleaseDetails {
+                version: "2.0.0".into(),
+                notes: None,
+            },
+            percent: 0,
+        },
+        ..Updates::default()
+    };
+    updates.spawn(Some(Duration::ZERO), move |cancel, _, _| {
+        let read = transport::read_bounded(BlockedRead(started, wait), 1, &cancel, |_, _| {});
+        assert_eq!(read, Err(UpdateError::Cancelled));
+        Ok(Outcome::Unpublished)
+    });
+    reading.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(updates.poll());
+    assert_eq!(
+        updates.status(),
+        &UpdateStatus::Failed(UpdateError::Download)
+    );
+    assert!(updates.next_wake().is_some());
+
+    updates.status = UpdateStatus::Checking;
+    updates.spawn(Some(CHECK_TIMEOUT), move |_, _, _| {
+        retry_started.send(()).unwrap();
+        wait_retry.recv_timeout(Duration::from_secs(3)).unwrap();
+        Ok(Outcome::Checked(None))
+    });
+    assert!(!updates.poll());
+    assert_eq!(retrying.try_recv(), Err(mpsc::TryRecvError::Empty));
+    release.send(()).unwrap();
+
+    // 宿主按 next_wake 继续轮询，旧线程的迟到结果不会改变重试的 Checking。
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while retrying.try_recv() == Err(mpsc::TryRecvError::Empty) {
+        assert!(updates.next_wake().is_some());
+        updates.poll();
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(updates.status(), &UpdateStatus::Checking);
+    release_retry.send(()).unwrap();
+    settle(&mut updates);
+    assert_eq!(updates.status(), &UpdateStatus::Current);
+    assert_eq!(updates.next_wake(), None);
+}
+
+#[test]
+/// 再次取消时清除已排队的重试，旧任务退出后窗口保持空闲。
+fn cancelling_a_queued_retry_does_not_start_a_worker() {
+    let (release, wait) = mpsc::channel();
+    let (started, retrying) = mpsc::channel();
+    let mut updates = Updates {
+        wake: Some(Arc::new(|| {})),
+        status: UpdateStatus::Checking,
+        ..Updates::default()
+    };
+    updates.spawn(Some(CHECK_TIMEOUT), move |_, _, _| {
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        Ok(Outcome::Unpublished)
+    });
+    updates.cancel();
+    updates.status = UpdateStatus::Checking;
+    updates.spawn(Some(CHECK_TIMEOUT), move |_, _, _| {
+        started.send(()).unwrap();
+        Ok(Outcome::Checked(None))
+    });
+    updates.cancel();
+    release.send(()).unwrap();
+    settle(&mut updates);
+    assert_eq!(retrying.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert_eq!(updates.status(), &UpdateStatus::Idle);
+    assert_eq!(updates.next_wake(), None);
 }
 
 #[test]

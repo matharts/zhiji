@@ -1,6 +1,6 @@
 //! 反推执行槽：取消后保留线程所有权，只排队最新请求。
 
-use crate::task::Task;
+use crate::task::JoinTask;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ReverseRequest {
@@ -22,7 +22,7 @@ pub(super) enum ReverseOutcome {
 struct ActiveSearch {
     epoch: u64,
     request: ReverseRequest,
-    task: Task<SearchResult>,
+    task: JoinTask<SearchResult>,
 }
 
 #[derive(Default)]
@@ -60,7 +60,7 @@ impl ReverseSearch {
             return;
         };
         let input = request.clone();
-        match Task::spawn("four-pillar-reverse", self.wake.clone(), move |cancel| {
+        match JoinTask::spawn("four-pillar-reverse", self.wake.clone(), move |cancel| {
             zhiji_calendar::reverse_birth_pillars_cancellable(
                 input.target,
                 input.start_year,
@@ -98,7 +98,7 @@ impl ReverseSearch {
             return Some((request, ReverseOutcome::SpawnFailed));
         }
         let active = self.active.as_mut()?;
-        let result = active.task.poll()?;
+        let result = active.task.try_join()?;
         let active = self.active.take()?;
         let outcome = result.map_or(ReverseOutcome::Panicked, ReverseOutcome::Finished);
         let current = (active.epoch == self.epoch).then_some((active.request, outcome));

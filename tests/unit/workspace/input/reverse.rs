@@ -32,7 +32,7 @@ fn replacement_waits_for_cancelled_worker_and_keeps_only_latest_request() {
         active: Some(ActiveSearch {
             epoch: 0,
             request: first.clone(),
-            task: Task::spawn("blocked-reverse", None, move |cancel| {
+            task: JoinTask::spawn("blocked-reverse", None, move |cancel| {
                 token_sender.send(cancel.clone()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok(Vec::new())
@@ -74,7 +74,7 @@ fn dropping_search_cancels_the_owned_worker() {
         active: Some(ActiveSearch {
             epoch: 0,
             request: request(2024),
-            task: Task::spawn("drop-reverse", None, move |cancel| {
+            task: JoinTask::spawn("drop-reverse", None, move |cancel| {
                 token_sender.send(cancel.clone()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok(Vec::new())

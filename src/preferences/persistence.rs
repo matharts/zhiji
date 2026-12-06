@@ -1,9 +1,9 @@
 //! 设置保存队列：串行写入，合并为最新快照，失败仅由新操作显式重试。
 
-use std::{io, path::PathBuf};
+use std::{io, path::PathBuf, sync::mpsc};
 
 use super::settings::Preferences;
-use crate::task::Task;
+use crate::task::{poll_detached, spawn_detached};
 
 #[derive(Clone, PartialEq)]
 struct SaveRequest {
@@ -25,10 +25,17 @@ struct WriteFailure {
     backup_completed: bool,
 }
 
+impl WriteFailure {
+    const WORKER: Self = Self {
+        kind: io::ErrorKind::Other,
+        backup_completed: false,
+    };
+}
+
 struct PendingWrite {
     revision: u64,
     backup_required: bool,
-    task: Task<Result<(), WriteFailure>>,
+    receiver: mpsc::Receiver<Result<(), WriteFailure>>,
 }
 
 #[derive(Default)]
@@ -105,7 +112,7 @@ impl PreferenceWriter {
         let backup_required = self.recovery == RecoveryState::BackupPending;
         #[cfg(test)]
         let hold = self.hold_next.take();
-        match Task::spawn("preferences-save", self.wake.clone(), move |_| {
+        let work = move || {
             #[cfg(test)]
             if let Some(hold) = hold {
                 hold.recv_timeout(std::time::Duration::from_secs(5))
@@ -131,12 +138,15 @@ impl PreferenceWriter {
                     backup_completed,
                 }
             })
+        };
+        match spawn_detached("preferences-save", self.wake.clone(), work, |_| {
+            WriteFailure::WORKER
         }) {
-            Ok(task) => {
+            Ok(receiver) => {
                 self.pending = Some(PendingWrite {
                     revision: self.revision,
                     backup_required,
-                    task,
+                    receiver,
                 });
             }
             Err(error) => self.failure = Some(error.kind()),
@@ -145,28 +155,23 @@ impl PreferenceWriter {
 
     /// 消费已完成写入；旧版本成功或失败均不覆盖最新请求的状态。
     pub(crate) fn poll(&mut self) -> bool {
-        let Some(pending) = &mut self.pending else {
+        let Some(pending) = &self.pending else {
             return false;
         };
-        let Some(result) = pending.task.poll() else {
+        let Some(result) = poll_detached(&pending.receiver, || WriteFailure::WORKER) else {
             return false;
         };
         if pending.backup_required {
             let backup_completed = match &result {
-                Ok(Ok(())) => true,
-                Ok(Err(failure)) => failure.backup_completed,
-                Err(_) => false,
+                Ok(()) => true,
+                Err(failure) => failure.backup_completed,
             };
             if backup_completed && self.recovery == RecoveryState::BackupPending {
                 self.recovery = RecoveryState::BackupComplete;
             }
         }
         if pending.revision == self.revision {
-            self.failure = match result {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error.kind),
-                Err(_) => Some(io::ErrorKind::Other),
-            };
+            self.failure = result.err().map(|error| error.kind);
         }
         self.pending = None;
         self.start_queued();
@@ -190,13 +195,18 @@ impl PreferenceWriter {
         self.pending = Some(PendingWrite {
             revision: self.revision,
             backup_required: false,
-            task: Task::spawn("held-preferences", None, move |_| {
-                wait.recv_timeout(std::time::Duration::from_secs(5))
-                    .map_err(|_| WriteFailure {
-                        kind: io::ErrorKind::TimedOut,
-                        backup_completed: false,
-                    })
-            })
+            receiver: spawn_detached(
+                "held-preferences",
+                None,
+                move || {
+                    wait.recv_timeout(std::time::Duration::from_secs(5))
+                        .map_err(|_| WriteFailure {
+                            kind: io::ErrorKind::TimedOut,
+                            backup_completed: false,
+                        })
+                },
+                |_| WriteFailure::WORKER,
+            )
             .unwrap(),
         });
         release

@@ -725,7 +725,8 @@ impl AppState {
             self.persist_preferences();
             changed = true;
         }
-        if self.preference_writer.is_busy() || self.workspace.input_working() {
+        // 反推必须等工作线程退出才能启动下一项，完成唤醒可能早于线程退出。
+        if self.workspace.input_working() {
             tx.wake_after(Duration::from_millis(20));
         }
         if self.is_closing() {
