@@ -1,5 +1,7 @@
 use super::*;
 use crate::app::AppState;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 #[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
@@ -160,32 +162,215 @@ fn export_restores_the_interface_font_language() {
 
 #[test]
 #[ignore = "manual GPU performance measurement"]
-/// 手动测量重复离屏绘制的耗时。
+/// 对同一份命盘分别计时离屏绘制各阶段和内存 PNG 编码。
 fn measure_repeated_rasterization() {
-    use std::time::Instant;
-
     let state = AppState::with_input(crate::scenes::sample_input(false));
     let snapshot = crate::workspace::ImageSnapshot::from(state.workspace.session().snapshot());
-    let mut samples = Vec::with_capacity(12);
-    for index in 0..15 {
+    measure_export_workload(
+        [
+            "text_setup",
+            "layout",
+            "gpu_device",
+            "gpu_submit",
+            "gpu_readback",
+            "png_memory",
+            "raster_and_png",
+        ],
+        |_| {
+            let snapshot = snapshot.clone();
+            let start = Instant::now();
+            let mut previous = start;
+            let mut raster_stages = [Duration::ZERO; 5];
+            let raster = rasterize_with_checkpoints(snapshot, 2, |stage| {
+                let now = Instant::now();
+                raster_stages[stage as usize] = now.duration_since(previous);
+                previous = now;
+            })
+            .unwrap();
+            let start_encode = Instant::now();
+            let mut png = Vec::new();
+            super::super::file::encode_png(&mut png, raster.width, raster.height, &raster.rgba)
+                .unwrap();
+            let encoded = Instant::now();
+            assert_eq!((raster.width, raster.height), (1320, 1320));
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            let [text, layout, device, submit, readback] = raster_stages;
+            [
+                text,
+                layout,
+                device,
+                submit,
+                readback,
+                encoded.duration_since(start_encode),
+                encoded.duration_since(start),
+            ]
+        },
+    );
+}
+
+#[test]
+#[ignore = "manual GPU performance measurement"]
+/// 从复制命令送达计到内存剪贴板回报后的应用反馈帧。
+fn measure_repeated_copy_feedback() {
+    let (mut runtime, wake) = export_profile_runtime();
+    let clipboard = rune::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+
+    measure_export_workload(["copy_to_feedback"], |_| {
+        wake.try_iter().for_each(drop);
         let start = Instant::now();
-        let raster = rasterize(snapshot.clone(), 2).unwrap();
+        runtime.update(|state, tx| state.request_copy_image(tx));
+        wait_for_profile_feedback(&mut runtime, &wake, |state| {
+            !state.tasks.copy_image.is_busy()
+        });
         let elapsed = start.elapsed();
-        assert_eq!((raster.width, raster.height), (1320, 1320));
-        std::hint::black_box(raster);
-        if index >= 3 {
-            samples.push(elapsed);
+        assert_eq!(
+            runtime.state.tasks.copy_image.feedback(),
+            Some((true, "已复制"))
+        );
+        assert_eq!(
+            clipboard.content().unwrap().image().unwrap().size(),
+            (1320, 1320)
+        );
+        [elapsed]
+    });
+}
+
+#[test]
+#[ignore = "manual GPU performance measurement"]
+/// 分开计时打开模拟面板和提交路径后写入真实文件的应用反馈。
+fn measure_repeated_export_feedback() {
+    use crate::export::Status;
+
+    let (mut runtime, wake) = export_profile_runtime();
+    let directory = tempfile::tempdir().unwrap();
+
+    measure_export_workload(["export_to_picker", "path_to_export_feedback"], |run| {
+        let output = directory.path().join(format!("chart-{run}.png"));
+        let requested = Instant::now();
+        runtime.update(|state, tx| state.request_export(tx));
+        runtime.frame(0.0);
+        let picker = requested.elapsed();
+        assert!(runtime.file_dialog().is_some());
+
+        wake.try_iter().for_each(drop);
+        let selected = Instant::now();
+        runtime.resolve_file_dialog(Some(output.clone())).unwrap();
+        wait_for_profile_feedback(&mut runtime, &wake, |state| !state.tasks.export.is_busy());
+        let saved = selected.elapsed();
+        assert!(matches!(runtime.state.tasks.export.status(), Status::Done));
+        let input = std::io::BufReader::new(std::fs::File::open(&output).unwrap());
+        let png = png::Decoder::new(input).read_info().unwrap();
+        assert_eq!((png.info().width, png.info().height), (1320, 1320));
+        drop(png);
+        std::fs::remove_file(output).unwrap();
+        [picker, saved]
+    });
+}
+
+/// 同一无窗口运行时反复发起请求，并使用应用的后台唤醒推进反馈。
+fn export_profile_runtime() -> (Runtime<AppState>, Receiver<()>) {
+    let (wake, receiver) = mpsc::channel();
+    let mut state = AppState::with_input(crate::scenes::sample_input(false));
+    state.set_test_waker(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    let mut runtime = Runtime::new(
+        state,
+        crate::app::view::render,
+        (1300.0, 800.0),
+        Env::new(false, 1.0),
+    );
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+    (runtime, receiver)
+}
+
+/// 处理后端唤醒并等待可读取反馈的 CPU 帧，不通过忙轮询等待 GPU。
+fn wait_for_profile_feedback(
+    runtime: &mut Runtime<AppState>,
+    wake: &Receiver<()>,
+    finished: impl Fn(&AppState) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut wait = Duration::from_secs(30);
+    loop {
+        runtime.frame(0.0);
+        if finished(&runtime.state) {
+            return;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "export profile did not reach application feedback"
+        );
+        match wake.recv_timeout(wait.min(remaining)) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("export profile wake channel closed")
+            }
+        }
+        // 内存剪贴板的回报在接下来的帧里处理，没有额外的原生窗口唤醒。
+        wait = Duration::from_millis(1);
+    }
+}
+
+/// 报告首轮，另外预热三轮后采样三十轮。内存采样在动作计时之外。
+fn measure_export_workload<const N: usize>(
+    names: [&str; N],
+    mut sample: impl FnMut(usize) -> [Duration; N],
+) {
+    let first_only = std::env::var_os("ZHIJI_EXPORT_FIRST_ONLY").is_some();
+    let runs = if first_only { 1 } else { 34 };
+    let mut warm: [Vec<Duration>; N] = std::array::from_fn(|_| Vec::with_capacity(30));
+    if !first_only {
+        report_export_rss(0);
+    }
+    for run in 1..=runs {
+        for (index, elapsed) in sample(run).into_iter().enumerate() {
+            if run == 1 {
+                println!(
+                    "first stage={} ms={:.3}",
+                    names[index],
+                    elapsed.as_secs_f64() * 1_000.0
+                );
+            } else if run > 4 {
+                warm[index].push(elapsed);
+            }
+        }
+        if !first_only && [1, 4, 14, 24, 34].contains(&run) {
+            report_export_rss(run);
         }
     }
-    samples.sort_unstable();
-    let at = |percent: usize| samples[(samples.len() - 1) * percent / 100];
-    println!(
-        "offscreen rasterization: n={} p50={:.3}ms p95={:.3}ms max={:.3}ms",
-        samples.len(),
-        at(50).as_secs_f64() * 1_000.0,
-        at(95).as_secs_f64() * 1_000.0,
-        samples.last().unwrap().as_secs_f64() * 1_000.0,
-    );
+    if !first_only {
+        for (name, mut values) in names.into_iter().zip(warm) {
+            values.sort_unstable();
+            let at = |percent: usize| values[(values.len() * percent).div_ceil(100) - 1];
+            println!(
+                "warm stage={name} n={} p50_ms={:.3} p95_ms={:.3}",
+                values.len(),
+                at(50).as_secs_f64() * 1_000.0,
+                at(95).as_secs_f64() * 1_000.0,
+            );
+        }
+    }
+}
+
+/// 记录类 Unix 测试进程的驻留内存，包含可见的共享页。
+fn report_export_rss(run: usize) {
+    #[cfg(unix)]
+    if let Ok(output) = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        && output.status.success()
+        && let Ok(kib) = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse::<u64>()
+    {
+        println!("memory after_run={run} rss_kib={kib}");
+    }
+    #[cfg(not(unix))]
+    let _ = run;
 }
 
 #[test]

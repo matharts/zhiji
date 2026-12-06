@@ -33,8 +33,25 @@ pub(super) struct Raster {
     pub(crate) rgba: Vec<u8>,
 }
 
+enum RasterStage {
+    TextSetup,
+    Layout,
+    Device,
+    Submit,
+    Readback,
+}
+
 /// 使用独立离屏运行时渲染 RGBA，倍率限制为 1 至 3 倍。
 pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String> {
+    rasterize_with_checkpoints(snapshot, scale, |_| {})
+}
+
+/// 测量沿用同一条渲染路径，普通调用传入空回调。
+fn rasterize_with_checkpoints(
+    snapshot: Snapshot,
+    scale: u32,
+    mut checkpoint: impl FnMut(RasterStage),
+) -> Result<Raster, String> {
     let scale = RasterScale::new(scale);
     let language = snapshot.chinese_variant().tag();
     let state = ExportView {
@@ -42,6 +59,7 @@ pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String
         seal_images: crate::chart::seal_images(Arc::new(|| {})),
     };
     let text = crate::fonts::text_system(language);
+    checkpoint(RasterStage::TextSetup);
     let mut runtime = {
         // 只固定视图构建和文字排版阶段，GPU 准备、绘制与读回不占用界面语言锁。
         let _language = crate::fonts::language_scope(language);
@@ -58,8 +76,10 @@ pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String
         runtime.frame(0.0);
         runtime
     };
+    checkpoint(RasterStage::Layout);
 
     let gpu = Gpu::try_new(Gpu::instance(), None)?;
+    checkpoint(RasterStage::Device);
     let format = OFFSCREEN_FORMAT.remove_srgb_suffix();
     let pixels = scale.pixel_side();
     let target = Offscreen::with_format(&gpu.device, pixels, pixels, format);
@@ -77,10 +97,13 @@ pub(super) fn rasterize(snapshot: Snapshot, scale: u32) -> Result<Raster, String
     renderer.draw(&mut encoder, &target.view, runtime.clear_color());
     target.copy(&mut encoder);
     renderer.submit(&gpu.queue, encoder);
+    checkpoint(RasterStage::Submit);
+    let rgba = target.read(&gpu.device);
+    checkpoint(RasterStage::Readback);
     Ok(Raster {
         width: pixels,
         height: pixels,
-        rgba: target.read(&gpu.device),
+        rgba,
     })
 }
 
