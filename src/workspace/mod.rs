@@ -530,8 +530,11 @@ impl Workspace {
         self.session.apply(action);
     }
 
-    /// 结束临时编辑并一次性安装日期计算得到的排盘输入。
+    /// 校验生年干支后结束临时编辑，并一次性安装日期取数结果。
     pub(crate) fn apply_date_input(&mut self, value: DateChartInput) {
+        if !value.has_valid_birth_pair() {
+            return;
+        }
         self.commit_edits_for_chart_change();
         self.session.apply_date_input(value);
     }
