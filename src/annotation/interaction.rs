@@ -124,7 +124,7 @@ impl Marking {
         }
         self.cancel_interaction();
         self.palette_open = false;
-        let hit = self.marks.iter().rposition(|mark| geometry::hit(mark, at));
+        let hit = self.topmost_hit(at);
         if clicks >= 2
             && let Some(index) = hit
             && matches!(self.marks[index].kind, MarkKind::Text { .. })
@@ -132,25 +132,23 @@ impl Marking {
             self.begin_edit_text(index);
             return;
         }
-        if let Some(index) = self.selected
-            && let Some(mark) = self.marks.get(index)
-            && let Some(handle) = geometry::handle_at(mark, at)
+        let selected = self.selection_geometry();
+        if let Some((index, mark, bounds)) = selected
+            && let Some(handle) = geometry::handle_at(mark, bounds, at)
         {
             self.interaction = Some(Interaction::Resize {
                 index,
                 before: mark.clone(),
-                bounds: geometry::bounds(mark),
+                bounds,
                 handle,
                 start: at,
             });
             return;
         }
         let hit = hit.or_else(|| {
-            self.selected.filter(|index| {
-                self.marks
-                    .get(*index)
-                    .is_some_and(|mark| geometry::bounds(mark).contains(at, 2.0))
-            })
+            selected
+                .filter(|(_, _, bounds)| bounds.contains(at, 2.0))
+                .map(|(index, _, _)| index)
         });
         if let Some(index) = hit {
             self.selected = Some(index);
@@ -160,7 +158,7 @@ impl Marking {
             self.interaction = Some(Interaction::Move {
                 index,
                 before: mark.clone(),
-                bounds: geometry::bounds(mark),
+                bounds: self.interaction_bounds(index),
                 start: at,
             });
             return;

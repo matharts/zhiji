@@ -176,11 +176,6 @@ pub(crate) fn bounds(mark: &Mark) -> Rect {
     }
 }
 
-/// 线和箭头提供两个端点，其余对象提供八个边角缩放柄。
-pub(crate) fn handles(mark: &Mark) -> Vec<(Handle, Point)> {
-    handles_with_bounds(mark, bounds(mark))
-}
-
 /// 使用已计算的边界返回缩放柄，避免重复扫描长路径。
 pub(crate) fn handles_with_bounds(mark: &Mark, bounds: Rect) -> Vec<(Handle, Point)> {
     match &mark.kind {
@@ -207,8 +202,7 @@ pub(crate) fn handles_with_bounds(mark: &Mark, bounds: Rect) -> Vec<(Handle, Poi
 }
 
 /// 找到容差内最近的缩放柄，为小对象中心保留可拖动区域。
-pub(super) fn handle_at(mark: &Mark, p: Point) -> Option<Handle> {
-    let rect = bounds(mark);
+pub(super) fn handle_at(mark: &Mark, rect: Rect, p: Point) -> Option<Handle> {
     let center = [
         (rect.min[0] + rect.max[0]) / 2.0,
         (rect.min[1] + rect.max[1]) / 2.0,
@@ -220,7 +214,7 @@ pub(super) fn handle_at(mark: &Mark, p: Point) -> Option<Handle> {
     {
         return None;
     }
-    handles(mark)
+    handles_with_bounds(mark, rect)
         .into_iter()
         .map(|(handle, point)| (handle, distance(point, p)))
         .filter(|(_, distance)| *distance <= HANDLE_RADIUS)
@@ -244,9 +238,19 @@ fn distance_to_segment(p: Point, a: Point, b: Point) -> f32 {
     distance(p, [a[0] + t * dx, a[1] + t * dy])
 }
 
+/// 描边半径和点击留量共同决定命中距离。
+fn hit_tolerance(mark: &Mark) -> f32 {
+    5.0 + mark.stroke_width / 2.0
+}
+
+/// 远离路径边界时跳过逐段检测，边界留量覆盖有界坐标的浮点投影舍入。
+pub(super) fn path_may_hit(mark: &Mark, bounds: Rect, position: Point) -> bool {
+    bounds.contains(position, hit_tolerance(mark) + SIZE * f32::EPSILON * 4.0)
+}
+
 /// 按实际描边与容差命中对象，矩形和椭圆空心内部不视为描边命中。
 pub(super) fn hit(mark: &Mark, p: Point) -> bool {
-    let tolerance = 5.0 + mark.stroke_width / 2.0;
+    let tolerance = hit_tolerance(mark);
     match &mark.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
             distance(p, points[0]) <= tolerance
@@ -376,8 +380,12 @@ pub(super) fn resize(original: &Mark, handle: Handle, delta: Point) -> Mark {
         }
         return result;
     }
-    let old = bounds(original).with_minimum_size();
-    let Some((_, point)) = handles(original).into_iter().find(|(h, _)| *h == handle) else {
+    let original_bounds = bounds(original);
+    let old = original_bounds.with_minimum_size();
+    let Some((_, point)) = handles_with_bounds(original, original_bounds)
+        .into_iter()
+        .find(|(kind, _)| *kind == handle)
+    else {
         return result;
     };
     let new = resized_rect(old, handle, [point[0] + delta[0], point[1] + delta[1]]);

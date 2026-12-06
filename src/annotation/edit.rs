@@ -258,17 +258,11 @@ impl Marking {
         if !self.visible {
             return false;
         }
-        let index = self
-            .marks
-            .iter()
-            .rposition(|mark| geometry::hit(mark, position))
-            .or_else(|| {
-                self.selected.filter(|&index| {
-                    self.marks
-                        .get(index)
-                        .is_some_and(|mark| geometry::bounds(mark).contains(position, 2.0))
-                })
-            });
+        let index = self.topmost_hit(position).or_else(|| {
+            self.selection_geometry()
+                .filter(|(_, _, bounds)| bounds.contains(position, 2.0))
+                .map(|(index, _, _)| index)
+        });
         index.is_some_and(|index| self.select_index(index))
     }
 
