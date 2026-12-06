@@ -452,8 +452,9 @@ pub(crate) struct YearCycle {
     pub(crate) to: u16,
 }
 impl YearCycle {
-    /// 将年份组与出生反推支持区间求交，无交集时为空。
-    pub(crate) const COUNT: usize = 166;
+    /// 保留以公元 4 年为原点的组号，仅开放与历法支持范围有交集的组。
+    pub(crate) const FIRST: usize = (zhiji_calendar::BIRTH_REVERSE_MIN_YEAR as usize - 4) / 60;
+    pub(crate) const LAST: usize = (zhiji_calendar::BIRTH_REVERSE_MAX_YEAR as usize - 4) / 60;
     /// 将当前六十年组裁切到出生反推支持范围，无交集时返回空值。
     pub(crate) fn birth_reverse_range(self) -> Option<(i32, i32)> {
         let start = i32::from(self.from).max(zhiji_calendar::BIRTH_REVERSE_MIN_YEAR);
@@ -462,7 +463,7 @@ impl YearCycle {
     }
     /// 按从公元 4 年起的六十年组序号构造区间。
     pub(crate) fn at(index: usize) -> Option<Self> {
-        (index < Self::COUNT).then(|| Self {
+        (Self::FIRST..=Self::LAST).contains(&index).then(|| Self {
             from: 4 + index as u16 * 60,
             to: 63 + index as u16 * 60,
         })
@@ -483,15 +484,12 @@ pub(crate) struct PillarDraft {
 impl PillarDraft {
     /// 初始化未选择的四柱，并尽量定位到今天所属的六十年组。
     fn new(today: CivilDate) -> Self {
-        let cycle_index = if (4..=9963).contains(&today.year()) {
-            usize::from((today.year() - 4) / 60)
-        } else {
-            YearCycle::COUNT - 1
-        };
+        let cycle_index = usize::from(today.year().saturating_sub(4) / 60)
+            .clamp(YearCycle::FIRST, YearCycle::LAST);
         Self {
             pillars: [Pillar::default(); 4],
             cycle_index,
-            cycle_page_start: 0,
+            cycle_page_start: YearCycle::FIRST,
         }
     }
     /// 读取指定柱当前已选的天干地支。
@@ -504,7 +502,7 @@ impl PillarDraft {
     }
     /// 返回由内部有效下标保证存在的年份组。
     pub(crate) fn cycle(&self) -> YearCycle {
-        YearCycle::at(self.cycle_index).expect("cycle index stays within COUNT")
+        YearCycle::at(self.cycle_index).expect("validated birth reverse cycle")
     }
     /// 返回当前年份组分页起点。
     pub(crate) fn cycle_page_start(&self) -> usize {
@@ -512,7 +510,7 @@ impl PillarDraft {
     }
     /// 选择有效六十年组，越界不修改状态。
     pub(crate) fn select_cycle(&mut self, index: usize) -> bool {
-        if index >= YearCycle::COUNT {
+        if !(YearCycle::FIRST..=YearCycle::LAST).contains(&index) {
             return false;
         }
         self.cycle_index = index;
@@ -521,16 +519,21 @@ impl PillarDraft {
     /// 在年份组范围内移动选择。
     pub(crate) fn move_cycle(&mut self, delta: i16) {
         self.cycle_index = (self.cycle_index as i32 + i32::from(delta))
-            .clamp(0, YearCycle::COUNT as i32 - 1) as usize;
+            .clamp(YearCycle::FIRST as i32, YearCycle::LAST as i32)
+            as usize;
     }
     /// 打开年份组菜单时使当前选择处于可见六项窗口内。
     pub(crate) fn open_cycles(&mut self) {
-        self.cycle_page_start = self.cycle_index.saturating_sub(1).min(YearCycle::COUNT - 6);
+        self.cycle_page_start = self
+            .cycle_index
+            .saturating_sub(1)
+            .clamp(YearCycle::FIRST, YearCycle::LAST - 5);
     }
     /// 每次移动六个年份组，保持完整菜单页不越界。
     pub(crate) fn move_cycle_page(&mut self, delta: i16) {
         self.cycle_page_start = (self.cycle_page_start as i32 + i32::from(delta) * 6)
-            .clamp(0, YearCycle::COUNT as i32 - 6) as usize;
+            .clamp(YearCycle::FIRST as i32, YearCycle::LAST as i32 - 5)
+            as usize;
     }
     /// 按参考界面的五虎遁、五鼠遁规则从上级天干和本柱地支推导天干。
     fn derived_stem(&self, key: PillarKey, branch: Branch) -> Option<Stem> {
