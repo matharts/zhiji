@@ -415,6 +415,28 @@ fn date_input_applies_solar_result_and_preserves_original_clock() {
 }
 
 #[test]
+/// 阿皮亚跨日期线跳过整天，提示只说明当地钟表时间不存在。
+fn skipped_apia_date_reports_zone_gap() {
+    use crate::workspace::input::places::PlaceMode;
+    let mut ui = runtime();
+    let catalog = ui.state.source.ensure_catalog().unwrap();
+    let places = &mut ui.state.source.draft.places;
+    places.open(PlaceMode::Overseas, catalog);
+    assert!(places.choose_continent(catalog, "OC"));
+    assert!(places.choose_country(catalog, "WS"));
+    assert!(places.choose_city(catalog, "osm:node:388977545"));
+    assert!(places.confirm(catalog));
+    set_solar(&mut ui.state.source, 2011, 12, 30, 12, 0);
+    ui.frame(0.0);
+    tap(&mut ui, "date-source-submit");
+    assert_eq!(
+        ui.state.source.draft.status,
+        InputStatus::LocalTimeNonexistent
+    );
+    assert!(!ui.state.source.draft.status.message().contains("夏令时"));
+}
+
+#[test]
 /// 验证夏令时跳空不可应用，重复时刻必须明确选择。
 fn date_input_dst_gap_cannot_apply_and_repeated_time_requires_choice() {
     let mut runtime = runtime();

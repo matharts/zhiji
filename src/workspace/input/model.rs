@@ -668,7 +668,7 @@ impl InputStatus {
             Self::ReverseTaskFailed => "查询未能完成，请重试。".into(),
             Self::SolarModelRange => "所选时间超出真太阳时支持范围。".into(),
             Self::CalendarCalculationFailed => "无法完成历法或排盘换算，请检查日期。".into(),
-            Self::LocalTimeNonexistent => "该时间因夏令时调整不存在，请重新选择。".into(),
+            Self::LocalTimeNonexistent => "当地时区调整跳过了这个时间，请重新选择。".into(),
             Self::LocalTimeAmbiguous => "该时间出现两次，请选择对应时刻。".into(),
             Self::LocalTimeInvalid => "无法解析出生地时间。".into(),
             Self::CalendarOutOfRange => "所选日期超出历法支持范围或无法换算。".into(),
