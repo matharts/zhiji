@@ -265,6 +265,37 @@ fn solar_lower_bound(target: i64, longitude: Option<crate::Longitude>) -> Result
     Ok(hi)
 }
 
+/// 先按 UTC 与经度筛日，再按瞬间实际偏移复核；同一地点的日期线历史上可能改变。
+fn possible_solar_day_shifts(
+    zone: tz::TimeZoneRef<'_>,
+    longitude: Option<crate::Longitude>,
+) -> Vec<i64> {
+    use tz::timezone::TransitionRule;
+    let Some(longitude) = longitude else {
+        return vec![0];
+    };
+    let mut shifts = Vec::new();
+    let mut record = |kind: &tz::LocalTimeType| {
+        let shift = i64::from(crate::solar_time::solar_day_shift(
+            longitude,
+            kind.ut_offset(),
+        ));
+        if !shifts.contains(&shift) {
+            shifts.push(shift);
+        }
+    };
+    zone.local_time_types().iter().for_each(&mut record);
+    match zone.extra_rule() {
+        Some(TransitionRule::Fixed(kind)) => record(kind),
+        Some(TransitionRule::Alternate(rule)) => {
+            record(rule.std());
+            record(rule.dst());
+        }
+        None => {}
+    }
+    shifts
+}
+
 /// 按 IANA 时区和经度搜索完整当地公历年份，范围包含起止年，限 1801 至 2199 年。
 /// 结果保留 UTC 和偏移，以区分重复的当地时刻。
 /// 不传经度时关闭真太阳时修正，且必须使用固定北京时间区 `Etc/GMT-8`。
@@ -305,7 +336,8 @@ pub fn reverse_birth_pillars_cancellable(
     if start_year < BIRTH_REVERSE_MIN_YEAR || end_year > BIRTH_REVERSE_MAX_YEAR {
         return Err(Error::UnsupportedDate(UnsupportedReason::SolarModelRange));
     }
-    let timezone: chrono_tz::Tz = zone.parse().map_err(|_| Error::InvalidTimeZone)?;
+    let timezone = crate::timezone::lookup(zone)?;
+    let day_shifts = possible_solar_day_shifts(timezone, longitude);
     let first = SolarDate::new(start_year, 1, 1, CivilCalendar::ProlepticGregorian)?
         .julian_day_number()
         - 2;
@@ -318,11 +350,13 @@ pub fn reverse_birth_pillars_cancellable(
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        let raw = (i64::from(jdn) - JIA_ZI_JDN).rem_euclid(60);
+        let raw = i64::from(jdn) - JIA_ZI_JDN;
         let late = target.hour.branch() == 0 && rules.day_boundary == DayBoundary::StartOfZi;
-        if raw != i64::from(target.day.index())
-            && !(late && (raw + 1) % 60 == i64::from(target.day.index()))
-        {
+        if !day_shifts.iter().any(|shift| {
+            let day = (raw + shift).rem_euclid(60);
+            day == i64::from(target.day.index())
+                || (late && (day + 1) % 60 == i64::from(target.day.index()))
+        }) {
             continue;
         }
         let date = datetime(i64::from(jdn) * DAY)?.date;
@@ -365,11 +399,14 @@ pub fn reverse_birth_pillars_cancellable(
                 if cancelled() {
                     return Err(Error::Cancelled);
                 }
-                let solar = solar_timestamp(utc, longitude)?;
+                let resolved = crate::timezone::local_at_utc(timezone, datetime(utc)?)?;
+                let shift = longitude.map_or(0, |lon| {
+                    crate::solar_time::solar_day_shift(lon, resolved.offset.seconds())
+                });
+                let solar = solar_timestamp(utc, longitude)? + i64::from(shift) * DAY;
                 if evaluate(utc + 8 * 3600, solar, rules, jie)? != target {
                     continue;
                 }
-                let resolved = crate::timezone::local_at_utc(timezone, datetime(utc)?)?;
                 if !(start_year..=end_year).contains(&resolved.local.date.year()) {
                     continue;
                 }

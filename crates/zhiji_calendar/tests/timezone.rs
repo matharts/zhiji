@@ -136,3 +136,88 @@ fn reverse_without_longitude_matches_standard_beijing_pillars() {
         && v.local.start.time.hour() == 11
         && v.local.end.time.hour() == 13));
 }
+
+#[test]
+/// 温哥华和哈瓦那在 2026 年冬季采用更新后的全年偏移。
+fn winter_2026_offsets_preserve_the_birth_hour() {
+    for (zone, longitude, offset, minute, second) in [
+        ("America/Vancouver", -123.113889, -7, 28, 28),
+        ("America/Havana", -82.38304, -4, 11, 26),
+    ] {
+        let birth = unique(zone, clock(2026, 12, 1, 9, 30));
+        assert_eq!(birth.offset.seconds(), offset * 3600);
+        let solar = zhiji_calendar::apparent_solar_time(
+            birth.local,
+            Longitude::new(longitude).unwrap(),
+            birth.offset,
+        )
+        .unwrap();
+        assert_eq!(
+            solar.apparent.time,
+            TimeOfDay::new(8, minute, second).unwrap()
+        );
+    }
+}
+
+#[test]
+/// 远期出生时间继续使用纽约现行的逐年循环规则。
+fn new_york_uses_recurring_dst_after_2100() {
+    let summer = unique("America/New_York", clock(2101, 7, 1, 9, 30));
+    let winter = unique("America/New_York", clock(2101, 1, 1, 9, 30));
+    assert_eq!(winter.offset.seconds(), -5 * 3600);
+    assert_eq!(summer.offset.seconds(), -4 * 3600);
+    let solar = zhiji_calendar::apparent_solar_time(
+        summer.local,
+        Longitude::new(-74.006111).unwrap(),
+        summer.offset,
+    )
+    .unwrap();
+    assert_eq!(solar.apparent.time, TimeOfDay::new(8, 29, 54).unwrap());
+}
+
+#[test]
+/// 阿皮亚跨日期线后保留当地春节日期，正反推使用同一太阳日。
+fn apia_lunar_new_year_preserves_solar_date_and_reverse_interval() {
+    let birth = unique("Pacific/Apia", clock(2024, 2, 10, 12, 0));
+    let longitude = Longitude::new(-171.7630955).unwrap();
+    let solar = zhiji_calendar::apparent_solar_time(birth.local, longitude, birth.offset).unwrap();
+    assert_eq!(solar.apparent.date, birth.local.date);
+    assert_eq!(solar.apparent.time, TimeOfDay::new(11, 18, 46).unwrap());
+    let lunar = zhiji_calendar::Calendar
+        .to_lunar(solar.apparent.date)
+        .unwrap();
+    assert_eq!(
+        (lunar.year(), lunar.month().number(), lunar.day()),
+        (2024, 1, 1)
+    );
+    let rules = PillarRules {
+        day_boundary: DayBoundary::Midnight,
+        hour_stem_day: HourStemDay::NextDayAt23,
+    };
+    let target = four_pillars_for_birth(birth, longitude, rules).unwrap();
+    let intervals =
+        zhiji_calendar::reverse_birth_pillars(target, 2024, 2024, "Pacific/Apia", longitude, rules)
+            .unwrap();
+    assert!(
+        intervals
+            .iter()
+            .any(|r| r.local.start.date == birth.local.date
+                && r.local.end.date == birth.local.date
+                && r.local.start.time.hour() < 12
+                && r.local.end.time.hour() > 12)
+    );
+}
+
+#[test]
+/// 荷兰战前冬季采用阿姆斯特丹本地的二十分偏移。
+fn amsterdam_preserves_prewar_twenty_minute_offset() {
+    let birth = unique("Europe/Amsterdam", clock(1939, 1, 15, 8, 55));
+    assert_eq!(birth.offset.seconds(), 20 * 60);
+    let solar = zhiji_calendar::apparent_solar_time(
+        birth.local,
+        Longitude::new(4.88969).unwrap(),
+        birth.offset,
+    )
+    .unwrap();
+    assert_eq!(solar.apparent.time, TimeOfDay::new(8, 45, 19).unwrap());
+}

@@ -13,6 +13,18 @@ pub struct ApparentSolarTime {
     pub correction_seconds: f64,
 }
 
+/// 经度可相差一整圈。取离当地时区中央经线最近的表示，保留日期线所在侧。
+pub(crate) fn solar_day_shift(longitude: Longitude, offset: i32) -> i32 {
+    let delta = longitude.degrees_east() * 240.0 - f64::from(offset);
+    if delta < -43_200.0 {
+        1
+    } else if delta > 43_200.0 {
+        -1
+    } else {
+        0
+    }
+}
+
 /// 按东正西负的经度计算近似真太阳时。
 ///
 /// `offset` 必须是输入瞬间的实际 UTC 偏移，包含夏令时；重复时刻和历史
@@ -51,7 +63,8 @@ pub fn apparent_solar_time(
         .atan2(apparent_longitude.cos())
         .to_degrees();
     let equation = ((mean - right_ascension + 180.0).rem_euclid(360.0) - 180.0) * 240.0;
-    let correction = equation + longitude.degrees_east() * 240.0 - f64::from(offset.seconds());
+    let correction = equation + longitude.degrees_east() * 240.0 - f64::from(offset.seconds())
+        + f64::from(solar_day_shift(longitude, offset.seconds())) * 86_400.0;
     let shifted = i64::from(seconds) + correction.round() as i64;
     let day_shift = shifted.div_euclid(86_400) as i32;
     let day_seconds = shifted.rem_euclid(86_400) as u32;
