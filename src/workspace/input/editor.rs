@@ -522,7 +522,11 @@ impl InputEditor {
     fn submit_pillars(&mut self) -> SubmitOutcome {
         if let InputStep::Candidates { values, selected } = &self.step {
             let Some(candidate) = selected.and_then(|index| values.get(index)).copied() else {
-                self.draft.status = InputStatus::CandidateRequired;
+                self.draft.status = if values.is_empty() {
+                    InputStatus::NoCandidates
+                } else {
+                    InputStatus::CandidateRequired
+                };
                 return SubmitOutcome::Failed;
             };
             let resolved = zhiji_calendar::ResolvedLocalTime {
