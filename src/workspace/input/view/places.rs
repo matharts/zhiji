@@ -201,14 +201,16 @@ pub(super) fn popup<S: InputEditorHost>(
         tx.instant();
     })
     .build();
-    let choices = if source.search.text.trim().is_empty() {
+    let selecting_from_columns = source.search.text.trim().is_empty();
+    let choices = if selecting_from_columns {
         columns::<S>(state, width - 32.0, list_height)
     } else {
         results::<S>(state, list_height + 24.0)
     };
-    let confirmable = source
-        .catalog()
-        .is_some_and(|catalog| source.draft.places.can_confirm(catalog));
+    let confirmable = selecting_from_columns
+        && source
+            .catalog()
+            .is_some_and(|catalog| source.draft.places.can_confirm(catalog));
     let actions = row()
         .w_full()
         .h(32.0)

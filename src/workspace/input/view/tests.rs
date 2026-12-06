@@ -447,6 +447,22 @@ fn date_input_dst_gap_cannot_apply_and_repeated_time_requires_choice() {
             .seconds(),
         -5 * 3600
     );
+    tap(&mut runtime, "date-source-toggle");
+    tap(&mut runtime, "date-source-submit");
+    tap(&mut runtime, "date-fold-0");
+    tap(&mut runtime, "date-source-submit");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .last_result()
+            .unwrap()
+            .original
+            .unwrap()
+            .offset
+            .seconds(),
+        -4 * 3600
+    );
 }
 
 #[test]
@@ -674,8 +690,12 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
         tap(&mut runtime, "date-source-submit");
         wait_for_reverse(&mut runtime);
         let values = runtime.state.source.candidates().unwrap();
+        let empty = values.is_empty();
         if group_start == 1744 && target_year == 2024 {
             assert!(values.is_empty());
+            assert_eq!(runtime.state.source.draft.status, InputStatus::NoCandidates);
+            assert!(!info(&runtime, "date-source-submit").focusable);
+            tap(&mut runtime, "date-source-submit");
             assert_eq!(runtime.state.source.draft.status, InputStatus::NoCandidates);
         } else {
             assert!(
@@ -691,7 +711,7 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
                     .unwrap()
                     .contains(expected)
             );
-            if !values.is_empty() {
+            if !empty {
                 tap(&mut runtime, "date-candidate-0");
                 assert!(
                     info(&runtime, "date-candidate-range")
@@ -707,29 +727,77 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
 }
 
 #[test]
-/// 验证与支持区间无交集的年份组被拒绝。
-fn reverse_year_group_outside_supported_range_is_rejected() {
-    use crate::workspace::input::model::PillarKey;
+/// 年份组导航只进入与出生反推范围有交集的区间。
+fn reverse_year_group_navigation_excludes_unsearchable_years() {
     let mut runtime = runtime();
     tap(&mut runtime, "date-mode-pillars");
-    let draft = &mut runtime.state.source.draft.pillars;
-    assert!(draft.select_cycle((1684 - 4) / 60));
-    for key in [PillarKey::Year, PillarKey::Day] {
-        assert!(draft.choose_stem(key, zhiji_core::Stem::from_index(0).unwrap()));
-        assert!(draft.choose_branch(key, zhiji_core::Branch::from_index(0).unwrap()));
+    for _ in 0..5 {
+        tap(&mut runtime, "pillar-cycle-prev");
     }
-    for key in [PillarKey::Month, PillarKey::Hour] {
-        assert!(draft.choose_branch(key, zhiji_core::Branch::from_index(0).unwrap()));
-    }
+    assert_eq!(runtime.state.source.draft.pillars.cycle().from, 1744);
+    assert!(!info(&runtime, "pillar-cycle-prev").focusable);
+    tap(&mut runtime, "pillar-cycle-trigger");
+    assert!(runtime.find("pillar-cycle-28").is_none());
+    tap(&mut runtime, "pillar-page-next");
+    tap(&mut runtime, "pillar-cycle-36");
+    assert_eq!(runtime.state.source.draft.pillars.cycle().from, 2164);
+    assert!(!info(&runtime, "pillar-cycle-next").focusable);
+}
+
+#[test]
+/// 选择月底后往返短月，确认时仍然提交原先选中的生日。
+fn solar_month_round_trip_submits_the_explicit_day() {
+    let mut runtime = runtime();
+    set_solar(&mut runtime.state.source, 2024, 1, 31, 12, 0);
+    runtime.frame(0.0);
+    tap(&mut runtime, "solar-next-month");
+    tap(&mut runtime, "solar-prev-month");
+    tap(&mut runtime, "date-source-submit");
+    let result = runtime.state.source.last_result().unwrap();
+    assert_eq!(
+        result.original.unwrap().local,
+        super::super::calculation::solar_clock(2024, 1, 31, 12, 0).unwrap()
+    );
+}
+
+#[test]
+/// 2024 年正月只有二十九天；从大月切回来同步修正已选日。
+fn lunar_short_month_prevents_selecting_day_thirty() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "date-mode-lunar");
+    tap(&mut runtime, "lunar-day-30");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 1);
+    tap(&mut runtime, "lunar-month-trigger");
+    tap(&mut runtime, "lunar-month-2");
+    tap(&mut runtime, "lunar-day-30");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 30);
+    tap(&mut runtime, "lunar-month-trigger");
+    tap(&mut runtime, "lunar-month-1");
+    assert_eq!(runtime.state.source.draft.lunar.day(), 29);
+    tap(&mut runtime, "date-source-submit");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .last_result()
+            .unwrap()
+            .actual_lunar
+            .day(),
+        29
+    );
+}
+
+#[test]
+/// 历史断裂区间的普通农历日反馈历法范围错误。
+fn lunar_historical_gap_reports_unsupported_calendar_date() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "date-mode-lunar");
+    runtime.state.source.draft.lunar.set_year(10);
     runtime.frame(0.0);
     tap(&mut runtime, "date-source-submit");
-    assert!(runtime.state.source.candidates().is_none());
     assert_eq!(
         runtime.state.source.draft.status,
-        InputStatus::ReverseRangeUnsupported {
-            start: 1801,
-            end: 2199
-        }
+        InputStatus::CalendarOutOfRange
     );
 }
 
@@ -924,7 +992,7 @@ fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
     assert_eq!(runtime.state.source.draft.lunar.year(), year);
     tap(&mut runtime, "lunar-month-trigger");
     tap(&mut runtime, "lunar-month-12");
-    tap(&mut runtime, "lunar-day-30");
+    assert!(!info(&runtime, "lunar-day-30").focusable);
     tap(&mut runtime, "lunar-shichen-11");
     assert_eq!(
         (
@@ -932,7 +1000,7 @@ fn input_editor_view_lunar_all_pages_and_invalid_leap_feedback() {
             runtime.state.source.draft.lunar.day(),
             runtime.state.source.draft.lunar.shichen().index()
         ),
-        (12, 30, 11)
+        (12, 1, 11)
     );
     tap(&mut runtime, "date-source-submit");
     assert_eq!(
@@ -1084,6 +1152,33 @@ fn input_editor_view_search_returns_paths_and_keyboard_selects_city() {
             .unwrap()
             .label
             .contains("安庆")
+    );
+}
+
+#[test]
+/// 改搜另一座城市时必须先选择新结果，才能确认暂存的地点。
+fn birthplace_confirm_requires_a_choice_after_search_changes() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "birthplace-overseas");
+    key(&mut runtime, Key::Text("Amsterdam".into()));
+    tap(&mut runtime, "birthplace-result-0");
+    tap(&mut runtime, "birthplace-search");
+    key(&mut runtime, Key::Text("Havana".into()));
+    tap(&mut runtime, "birthplace-confirm");
+    assert_eq!(runtime.state.source.draft.popup, DatePopup::Birthplace);
+    assert!(runtime.state.source.draft.places.committed().is_none());
+    tap(&mut runtime, "birthplace-result-0");
+    tap(&mut runtime, "birthplace-confirm");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .draft
+            .places
+            .committed()
+            .unwrap()
+            .timezones,
+        ["America/Havana"]
     );
 }
 
@@ -1476,4 +1571,58 @@ fn birthplace_clear_is_inside_trigger_and_does_not_open_picker() {
     assert_eq!(runtime.state.source.draft.popup, DatePopup::None);
     tap(&mut runtime, "birthplace-trigger");
     assert_eq!(runtime.state.source.draft.popup, DatePopup::Birthplace);
+}
+
+#[test]
+/// 新的出生记录须重新确认乌鲁木齐所用的计时标准。
+fn new_birth_date_can_use_another_urumqi_clock() {
+    use crate::workspace::input::places::PlaceMode;
+    let mut ui = runtime();
+    let catalog = ui.state.source.ensure_catalog().unwrap();
+    let places = &mut ui.state.source.draft.places;
+    places.open(PlaceMode::Domestic, catalog);
+    assert!(places.choose_region(catalog, "cn:650000"));
+    assert!(places.choose_city(catalog, "cn:650100"));
+    assert!(places.confirm(catalog));
+    for (month, zone, offset) in [(1, "date-zone-0", 8), (2, "date-zone-1", 6)] {
+        set_solar(&mut ui.state.source, 2024, month, month, 12, 0);
+        ui.frame(0.0);
+        tap(&mut ui, "date-source-submit");
+        tap(&mut ui, zone);
+        tap(&mut ui, "date-source-submit");
+        assert_eq!(
+            ui.state
+                .source
+                .last_result()
+                .unwrap()
+                .original
+                .unwrap()
+                .offset
+                .seconds(),
+            offset * 3600
+        );
+        tap(&mut ui, "date-source-toggle");
+    }
+}
+
+#[test]
+/// 阿皮亚跨日期线跳过整天，提示只说明当地钟表时间不存在。
+fn skipped_apia_date_reports_zone_gap() {
+    use crate::workspace::input::places::PlaceMode;
+    let mut ui = runtime();
+    let catalog = ui.state.source.ensure_catalog().unwrap();
+    let places = &mut ui.state.source.draft.places;
+    places.open(PlaceMode::Overseas, catalog);
+    assert!(places.choose_continent(catalog, "OC"));
+    assert!(places.choose_country(catalog, "WS"));
+    assert!(places.choose_city(catalog, "osm:node:388977545"));
+    assert!(places.confirm(catalog));
+    set_solar(&mut ui.state.source, 2011, 12, 30, 12, 0);
+    ui.frame(0.0);
+    tap(&mut ui, "date-source-submit");
+    assert_eq!(
+        ui.state.source.draft.status,
+        InputStatus::LocalTimeNonexistent
+    );
+    assert!(!ui.state.source.draft.status.message().contains("夏令时"));
 }

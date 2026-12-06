@@ -169,7 +169,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                     .map_or_else(|| "—".into(), YearCycle::label),
             )
             .size(column_width, 32.0)
-            .disabled(current == 0)
+            .disabled(current == YearCycle::FIRST)
             .on_press_tx(|state: &mut S, tx| {
                 let source = state.input_editor_mut();
                 source.dismiss_popup();
@@ -209,7 +209,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                 YearCycle::at(current + 1).map_or_else(|| "—".into(), YearCycle::label),
             )
             .size(column_width, 32.0)
-            .disabled(current + 1 == YearCycle::COUNT)
+            .disabled(current == YearCycle::LAST)
             .on_press_tx(|state: &mut S, tx| {
                 let source = state.input_editor_mut();
                 source.dismiss_popup();
@@ -246,7 +246,7 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
                 .child(
                     IconButton::new("pillar-page-prev", t("前六组"), super::arrow(false))
                         .size(28.0)
-                        .disabled(start == 0)
+                        .disabled(start == YearCycle::FIRST)
                         .on_press_tx(|state: &mut S, tx| {
                             state.input_editor_mut().draft.pillars.move_cycle_page(-1);
                             tx.instant();
@@ -256,7 +256,7 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
                 .child(
                     IconButton::new("pillar-page-next", t("后六组"), super::arrow(true))
                         .size(28.0)
-                        .disabled(start + 6 >= YearCycle::COUNT)
+                        .disabled(start + 5 >= YearCycle::LAST)
                         .on_press_tx(|state: &mut S, tx| {
                             state.input_editor_mut().draft.pillars.move_cycle_page(1);
                             tx.instant();
@@ -267,7 +267,7 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
     let mut grid = CalendarGrid::new("pillar-cycle-grid", t("甲子年份组"))
         .columns(3)
         .gap(8.0);
-    for index in start..(start + 6).min(YearCycle::COUNT) {
+    for index in start..=(start + 5).min(YearCycle::LAST) {
         let cycle = YearCycle::at(index).expect("bounded cycle page");
         grid = grid.cell(
             ChoiceOption::new(

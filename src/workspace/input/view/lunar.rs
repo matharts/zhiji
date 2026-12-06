@@ -190,8 +190,9 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                     ChoiceOption::new(
                         format!("lunar-day-{day}"),
                         t(LUNAR_DAYS[usize::from(day - 1)]),
-                        lunar.day() == day,
+                        lunar.day() == day && day <= lunar.month_days(),
                     )
+                    .disabled(day > lunar.month_days())
                     .size((width - 20.0) / 6.0, 29.0)
                     .borderless()
                     .on_select_tx(move |state: &mut S, tx| {

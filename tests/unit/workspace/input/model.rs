@@ -158,31 +158,33 @@ fn input_editor_solar_grid_weekdays_match_gregorian_dates() {
 }
 
 #[test]
-/// 验证农历编辑只保存三十日选择和闰月标记。
-fn input_editor_lunar_grid_is_selection_only_with_thirty_days_and_leap_toggle() {
+/// 农历月长随年份、月号和闰月变化，越界编辑保留原选择。
+fn input_editor_lunar_dates_follow_month_length() {
     let mut lunar = source().lunar;
     assert_eq!(
         (
             lunar.year(),
             lunar.month(),
             lunar.day(),
-            lunar.shichen().index(),
-            lunar.leap()
+            lunar.shichen().index()
         ),
-        (2024, 1, 1, 6, false)
+        (2024, 1, 1, 6)
     );
-    assert!(lunar.set_year(9999));
-    assert!(lunar.set_month(12));
+    assert!(!lunar.set_day(30));
+    assert!(lunar.set_month(2));
     assert!(lunar.set_day(30));
-    lunar.toggle_leap();
-    assert_eq!(lunar.month_label(), "闰腊月");
     assert_eq!(lunar.day_label(), "三十");
     assert!(!lunar.set_year(0));
     assert!(!lunar.set_month(13));
     assert!(!lunar.set_day(31));
-    assert_eq!((lunar.year(), lunar.month(), lunar.day()), (9999, 12, 30));
+    assert!(lunar.set_year(2023));
     lunar.toggle_leap();
-    assert_eq!(lunar.month_label(), "腊月");
+    assert_eq!(lunar.month_label(), "闰二月");
+    assert_eq!(lunar.day(), 29);
+    assert!(!lunar.set_day(30));
+    lunar.toggle_leap();
+    assert_eq!(lunar.month_label(), "二月");
+    assert!(lunar.set_day(30));
 }
 
 #[test]
@@ -280,31 +282,27 @@ fn input_editor_pillar_relations_cover_every_parent_and_branch() {
 }
 
 #[test]
-/// 验证六十年组边界及安全分页。
-fn input_editor_sexagenary_cycles_exclude_partial_groups_and_page_safely() {
-    assert_eq!(YearCycle::at(0), Some(YearCycle { from: 4, to: 63 }));
-    assert_eq!(
-        YearCycle::at(165),
-        Some(YearCycle {
-            from: 9904,
-            to: 9963
-        })
-    );
-    assert!(YearCycle::at(166).is_none());
+/// 反推仅开放与支持范围相交的八组，保留两端的部分年份。
+fn input_editor_sexagenary_cycles_limit_selection_and_pagination() {
     let mut pillars = source().pillars;
     assert_eq!(pillars.cycle().label(), "1984–2043");
+    let selectable: Vec<_> = (0..166)
+        .filter(|&index| pillars.select_cycle(index))
+        .collect();
+    assert_eq!(selectable, (29..=36).collect::<Vec<_>>());
     assert!(!pillars.select_cycle(usize::MAX));
     pillars.move_cycle(-1000);
-    assert_eq!(pillars.cycle_index(), 0);
+    assert_eq!(pillars.cycle().label(), "1744–1803");
     pillars.open_cycles();
-    assert_eq!(pillars.cycle_page_start(), 0);
+    assert_eq!(pillars.cycle_page_start(), 29);
     pillars.move_cycle(1000);
+    assert_eq!(pillars.cycle().label(), "2164–2223");
     pillars.open_cycles();
-    assert_eq!(pillars.cycle_page_start(), 160);
+    assert_eq!(pillars.cycle_page_start(), 31);
     pillars.move_cycle_page(-1000);
-    assert_eq!(pillars.cycle_page_start(), 0);
+    assert_eq!(pillars.cycle_page_start(), 29);
     pillars.move_cycle_page(1000);
-    assert_eq!(pillars.cycle_page_start(), 160);
+    assert_eq!(pillars.cycle_page_start(), 31);
 }
 
 #[test]

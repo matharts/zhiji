@@ -744,3 +744,20 @@ fn official_domestic_divisions_keep_current_names_and_direct_jurisdiction() {
     assert!(catalog.city("cn:500000", "cn:500112").is_none());
     assert!(catalog.province("cn:710000").unwrap().cities.is_empty());
 }
+
+#[test]
+/// 海外城市可按简体显示名查找，同一州的同名地点按经度区分。
+fn overseas_display_names_are_searchable_and_distinct() {
+    let catalog = catalog();
+    let results = catalog.search(PlaceMode::Overseas, "东比夫里");
+    assert!(results.iter().any(|r| matches!(&r.target,
+        PlaceSearchTarget::Selection(PlaceSelection::Overseas { city, .. }) if city == "1272423"
+    )));
+    let results = catalog.search(PlaceMode::Overseas, "列克星敦");
+    for (id, longitude) in [("4297983", "-84.47772°"), ("4297999", "-84.45855°")] {
+        let result = results.iter().find(|r| matches!(&r.target,
+            PlaceSearchTarget::Selection(PlaceSelection::Overseas { city, .. }) if city == id
+        )).unwrap();
+        assert!(format!("{} {}", result.name, result.context).contains(longitude));
+    }
+}

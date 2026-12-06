@@ -111,6 +111,8 @@ impl InputEditor {
     pub(crate) fn open(&mut self, gender: Gender) {
         self.invalidate_reverse();
         self.today = clock::today();
+        self.zone_choice = None;
+        self.fold_choice = None;
         self.draft.open(gender);
         self.step = InputStep::Editing;
         self.step_back = false;
@@ -500,7 +502,7 @@ impl InputEditor {
 
     /// 按明确的农历生日和时辰取数，不引入公历地点或晚子时推日。
     fn submit_lunar(&mut self) -> SubmitOutcome {
-        use zhiji_calendar::{LunarDate, LunarMonth};
+        use zhiji_calendar::{Error, LunarDate, LunarMonth};
         let lunar = &self.draft.lunar;
         let result = LunarMonth::new(lunar.month(), lunar.leap())
             .and_then(|month| LunarDate::new(i32::from(lunar.year()), month, lunar.day()));
@@ -510,10 +512,11 @@ impl InputEditor {
                 lunar.shichen().index(),
                 self.draft.gender,
             )),
-            Err(_) => {
+            Err(Error::NonexistentLeapMonth | Error::InvalidLunarDate) => {
                 self.draft.status = InputStatus::NonexistentLunarDate;
                 SubmitOutcome::Failed
             }
+            Err(error) => self.finish(Err(calculation::DateInputError::Calendar(error))),
         }
     }
 
@@ -521,7 +524,11 @@ impl InputEditor {
     fn submit_pillars(&mut self) -> SubmitOutcome {
         if let InputStep::Candidates { values, selected } = &self.step {
             let Some(candidate) = selected.and_then(|index| values.get(index)).copied() else {
-                self.draft.status = InputStatus::CandidateRequired;
+                self.draft.status = if values.is_empty() {
+                    InputStatus::NoCandidates
+                } else {
+                    InputStatus::CandidateRequired
+                };
                 return SubmitOutcome::Failed;
             };
             let resolved = zhiji_calendar::ResolvedLocalTime {

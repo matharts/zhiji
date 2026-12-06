@@ -138,7 +138,8 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
             32.0,
         )
         .primary(true)
-        .disabled(source.draft.popup != DatePopup::None)
+        .disabled(source.draft.popup != DatePopup::None
+            || matches!(source.step(), InputStep::Candidates { values, .. } if values.is_empty()))
         .on_press_tx(
             |state: &mut S, tx| match state.input_editor_mut().submit() {
                 SubmitOutcome::Applied(input) => state.apply_date_input(input),

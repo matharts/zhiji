@@ -102,7 +102,7 @@ pub(crate) enum SolarField {
 pub(crate) struct SolarDraft {
     year: u16,
     month: u8,
-    day: Option<u8>,
+    preferred_day: Option<u8>,
     hour: Option<u8>,
     minute: Option<u8>,
 }
@@ -113,7 +113,7 @@ impl SolarDraft {
         Self {
             year: today.year(),
             month: today.month(),
-            day: None,
+            preferred_day: None,
             hour: None,
             minute: None,
         }
@@ -127,9 +127,10 @@ impl SolarDraft {
     pub(crate) fn month(&self) -> u8 {
         self.month
     }
-    /// 返回已选日期，未选择时为空。
+    /// 保留用户明确选择的日号，短月内仅显示和提交该月最后一天。
     pub(crate) fn day(&self) -> Option<u8> {
-        self.day
+        self.preferred_day
+            .map(|day| day.min(self.month_info().days))
     }
     /// 返回已选 24 小时制小时。
     pub(crate) fn hour(&self) -> Option<u8> {
@@ -155,12 +156,11 @@ impl SolarDraft {
 
     /// 校验并一次性切换年月，保留或截断已有日期选择。
     pub(crate) fn set_month_view(&mut self, year: u16, month: u8) -> bool {
-        let Ok(info) = GregorianMonth::new(i32::from(year), month) else {
+        if GregorianMonth::new(i32::from(year), month).is_err() {
             return false;
-        };
+        }
         self.year = year;
         self.month = month;
-        self.day = self.day.map(|day| day.min(info.days));
         true
     }
 
@@ -169,7 +169,7 @@ impl SolarDraft {
         if !(1..=self.month_info().days).contains(&day) {
             return false;
         }
-        self.day = Some(day);
+        self.preferred_day = Some(day);
         true
     }
 
@@ -177,7 +177,7 @@ impl SolarDraft {
     pub(crate) fn choose_today(&mut self, today: CivilDate) {
         self.year = today.year();
         self.month = today.month();
-        self.day = Some(today.day());
+        self.preferred_day = Some(today.day());
     }
 
     /// 设置或清空小时，拒绝 24 及以上数值。
@@ -220,7 +220,7 @@ impl SolarDraft {
 
     /// 按日期、小时、分钟的顺序检查必填项，完整时返回民用时刻。
     fn clock(&self) -> Result<CivilDateTime, SolarField> {
-        let day = self.day.ok_or(SolarField::Day)?;
+        let day = self.day().ok_or(SolarField::Day)?;
         let hour = self.hour.ok_or(SolarField::Hour)?;
         let minute = self.minute.ok_or(SolarField::Minute)?;
         let date = CivilDate::new(self.year, self.month, day).expect("validated solar date");
@@ -244,6 +244,7 @@ pub(crate) struct LunarDraft {
     day: u8,
     shichen: Branch,
     leap: bool,
+    month_days: u8,
     pub(crate) page: LunarPage,
     year_start: u16,
 }
@@ -251,15 +252,18 @@ pub(crate) struct LunarDraft {
 impl LunarDraft {
     /// 创建当前年份正月初一午时的编辑值，不代表已完成历法有效性校验。
     fn new(today: CivilDate) -> Self {
-        Self {
+        let mut draft = Self {
             year: today.year(),
             month: 1,
             day: 1,
             shichen: Branch::from_index(6).expect("午 is a valid branch"),
             leap: false,
+            month_days: 0,
             page: LunarPage::Day,
             year_start: (((today.year() - 1) / 12) * 12 + 1).clamp(1, 9988),
-        }
+        };
+        draft.refresh_month_days();
+        draft
     }
 
     /// 返回编辑中的农历年份。
@@ -286,9 +290,25 @@ impl LunarDraft {
     pub(crate) fn year_start(&self) -> u16 {
         self.year_start
     }
-    /// 切换闰月标记，具体年份是否存在该月留待历法校验。
+    /// 月份不存在或历法不支持时没有可选日期，提交时按具体错误反馈。
+    pub(crate) fn month_days(&self) -> u8 {
+        self.month_days
+    }
+    /// 仅在年月或闰月切换时查询月长，避免每一帧重复换算。
+    fn refresh_month_days(&mut self) {
+        self.month_days = zhiji_calendar::LunarMonth::new(self.month, self.leap)
+            .and_then(|month| {
+                zhiji_calendar::Calendar.lunar_month_days(i32::from(self.year), month)
+            })
+            .unwrap_or(0);
+        if self.month_days > 0 {
+            self.day = self.day.min(self.month_days);
+        }
+    }
+    /// 切换闰月标记并重新核对日期。
     pub(crate) fn toggle_leap(&mut self) {
         self.leap = !self.leap;
+        self.refresh_month_days();
     }
     /// 打开年月选择页，再次点击同页时回到日期页。
     pub(crate) fn toggle_page(&mut self, page: LunarPage) {
@@ -309,6 +329,7 @@ impl LunarDraft {
             return false;
         }
         self.year = year;
+        self.refresh_month_days();
         self.page = LunarPage::Day;
         true
     }
@@ -318,12 +339,13 @@ impl LunarDraft {
             return false;
         }
         self.month = month;
+        self.refresh_month_days();
         self.page = LunarPage::Day;
         true
     }
-    /// 接受 1 至 30 的编辑日期，具体月长留待提交时校验。
+    /// 只接受当前农历月内的有效日期。
     pub(crate) fn set_day(&mut self, day: u8) -> bool {
-        if !(1..=30).contains(&day) {
+        if !(1..=self.month_days).contains(&day) {
             return false;
         }
         self.day = day;
@@ -430,8 +452,9 @@ pub(crate) struct YearCycle {
     pub(crate) to: u16,
 }
 impl YearCycle {
-    /// 将年份组与出生反推支持区间求交，无交集时为空。
-    pub(crate) const COUNT: usize = 166;
+    /// 保留以公元 4 年为原点的组号，仅开放与历法支持范围有交集的组。
+    pub(crate) const FIRST: usize = (zhiji_calendar::BIRTH_REVERSE_MIN_YEAR as usize - 4) / 60;
+    pub(crate) const LAST: usize = (zhiji_calendar::BIRTH_REVERSE_MAX_YEAR as usize - 4) / 60;
     /// 将当前六十年组裁切到出生反推支持范围，无交集时返回空值。
     pub(crate) fn birth_reverse_range(self) -> Option<(i32, i32)> {
         let start = i32::from(self.from).max(zhiji_calendar::BIRTH_REVERSE_MIN_YEAR);
@@ -440,7 +463,7 @@ impl YearCycle {
     }
     /// 按从公元 4 年起的六十年组序号构造区间。
     pub(crate) fn at(index: usize) -> Option<Self> {
-        (index < Self::COUNT).then(|| Self {
+        (Self::FIRST..=Self::LAST).contains(&index).then(|| Self {
             from: 4 + index as u16 * 60,
             to: 63 + index as u16 * 60,
         })
@@ -461,15 +484,12 @@ pub(crate) struct PillarDraft {
 impl PillarDraft {
     /// 初始化未选择的四柱，并尽量定位到今天所属的六十年组。
     fn new(today: CivilDate) -> Self {
-        let cycle_index = if (4..=9963).contains(&today.year()) {
-            usize::from((today.year() - 4) / 60)
-        } else {
-            YearCycle::COUNT - 1
-        };
+        let cycle_index = usize::from(today.year().saturating_sub(4) / 60)
+            .clamp(YearCycle::FIRST, YearCycle::LAST);
         Self {
             pillars: [Pillar::default(); 4],
             cycle_index,
-            cycle_page_start: 0,
+            cycle_page_start: YearCycle::FIRST,
         }
     }
     /// 读取指定柱当前已选的天干地支。
@@ -482,7 +502,7 @@ impl PillarDraft {
     }
     /// 返回由内部有效下标保证存在的年份组。
     pub(crate) fn cycle(&self) -> YearCycle {
-        YearCycle::at(self.cycle_index).expect("cycle index stays within COUNT")
+        YearCycle::at(self.cycle_index).expect("validated birth reverse cycle")
     }
     /// 返回当前年份组分页起点。
     pub(crate) fn cycle_page_start(&self) -> usize {
@@ -490,7 +510,7 @@ impl PillarDraft {
     }
     /// 选择有效六十年组，越界不修改状态。
     pub(crate) fn select_cycle(&mut self, index: usize) -> bool {
-        if index >= YearCycle::COUNT {
+        if !(YearCycle::FIRST..=YearCycle::LAST).contains(&index) {
             return false;
         }
         self.cycle_index = index;
@@ -499,16 +519,21 @@ impl PillarDraft {
     /// 在年份组范围内移动选择。
     pub(crate) fn move_cycle(&mut self, delta: i16) {
         self.cycle_index = (self.cycle_index as i32 + i32::from(delta))
-            .clamp(0, YearCycle::COUNT as i32 - 1) as usize;
+            .clamp(YearCycle::FIRST as i32, YearCycle::LAST as i32)
+            as usize;
     }
     /// 打开年份组菜单时使当前选择处于可见六项窗口内。
     pub(crate) fn open_cycles(&mut self) {
-        self.cycle_page_start = self.cycle_index.saturating_sub(1).min(YearCycle::COUNT - 6);
+        self.cycle_page_start = self
+            .cycle_index
+            .saturating_sub(1)
+            .clamp(YearCycle::FIRST, YearCycle::LAST - 5);
     }
     /// 每次移动六个年份组，保持完整菜单页不越界。
     pub(crate) fn move_cycle_page(&mut self, delta: i16) {
         self.cycle_page_start = (self.cycle_page_start as i32 + i32::from(delta) * 6)
-            .clamp(0, YearCycle::COUNT as i32 - 6) as usize;
+            .clamp(YearCycle::FIRST as i32, YearCycle::LAST as i32 - 5)
+            as usize;
     }
     /// 按参考界面的五虎遁、五鼠遁规则从上级天干和本柱地支推导天干。
     fn derived_stem(&self, key: PillarKey, branch: Branch) -> Option<Stem> {
@@ -668,7 +693,7 @@ impl InputStatus {
             Self::ReverseTaskFailed => "查询未能完成，请重试。".into(),
             Self::SolarModelRange => "所选时间超出真太阳时支持范围。".into(),
             Self::CalendarCalculationFailed => "无法完成历法或排盘换算，请检查日期。".into(),
-            Self::LocalTimeNonexistent => "该时间因夏令时调整不存在，请重新选择。".into(),
+            Self::LocalTimeNonexistent => "当地时区调整跳过了这个时间，请重新选择。".into(),
             Self::LocalTimeAmbiguous => "该时间出现两次，请选择对应时刻。".into(),
             Self::LocalTimeInvalid => "无法解析出生地时间。".into(),
             Self::CalendarOutOfRange => "所选日期超出历法支持范围或无法换算。".into(),
