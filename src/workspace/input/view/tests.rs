@@ -386,6 +386,20 @@ fn set_solar(source: &mut InputEditor, year: u16, month: u8, day: u8, hour: u8, 
 }
 
 #[test]
+/// 历史断裂区间的普通农历日反馈历法范围错误。
+fn lunar_historical_gap_reports_unsupported_calendar_date() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "date-mode-lunar");
+    runtime.state.source.draft.lunar.set_year(10);
+    runtime.frame(0.0);
+    tap(&mut runtime, "date-source-submit");
+    assert_eq!(
+        runtime.state.source.draft.status,
+        InputStatus::CalendarOutOfRange
+    );
+}
+
+#[test]
 /// 验证公历结果应用后仍保留原始民用时钟。
 fn date_input_applies_solar_result_and_preserves_original_clock() {
     let mut runtime = runtime();
