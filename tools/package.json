@@ -7,6 +7,9 @@
   },
   "devDependencies": {
     "@types/node": "26.6.6",
+    "github-slugger": "2.0.0",
+    "marked": "18.4.0",
+    "parse5": "8.1.1",
     "smol-toml": "1.9.1",
     "typescript": "6.0.3"
   }

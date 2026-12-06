@@ -23,8 +23,12 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: node
+          install_args: node pnpm
       - run: mise exec -- node --test tests/merge_scope.test.ts
+      - name: Check documentation links
+        run: |
+          mise exec -- pnpm --dir tools install --frozen-lockfile
+          mise exec -- node --test tests/docs_links.test.ts
       - id: paths
         run: mise exec -- node tools/checks/merge-scope.ts
 
@@ -54,7 +58,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$SCOPE_RESULT" != success ]]; then
-            echo "::error::Could not determine which checks to run ($SCOPE_RESULT)."
+            echo "::error::Path or documentation checks failed ($SCOPE_RESULT)."
             exit 1
           fi
           verify_result() {
