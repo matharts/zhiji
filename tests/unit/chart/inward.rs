@@ -87,20 +87,20 @@ fn shared_shaft_keeps_three_visible_segments() {
 /// 筛选收短线身的缺口，同时保留字框中心和另一端的标记位置。
 fn filtering_does_not_move_labels_and_narrows_the_inline_gap() {
     use crate::color::Palette;
-    use zhiji_core::{Star, Transformation};
+    use zhiji_core::{Star, StarId, Transformation};
 
     let mut chart = zhiji_core::calculate(&zhiji_core::Input::default());
-    let star = |name, kind| Star {
-        name,
+    let star = |id, kind| Star {
+        id,
         birth: None,
         outward: None,
         inward: Some(kind),
     };
     chart.palaces[1].stars = vec![
-        star("天同", Transformation::B),
-        star("巨門", Transformation::D),
+        star(StarId::Tiantong, Transformation::B),
+        star(StarId::Jumen, Transformation::D),
     ];
-    chart.palaces[7].stars = vec![star("太陽", Transformation::C)];
+    chart.palaces[7].stars = vec![star(StarId::Taiyang, Transformation::C)];
     let palette = Palette::default();
     let all = Display::default();
     let mut filtered = all.clone();

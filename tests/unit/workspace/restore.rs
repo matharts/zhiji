@@ -2,7 +2,7 @@ use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, ValidatedMarks, ValidationError, Weight};
 use crate::color::Palette;
 use crate::session::{Display, Flying};
-use zhiji_core::{Branch, Stem};
+use zhiji_core::{Branch, StarId, Stem};
 
 /// 构造恢复边界测试所用文字标注。
 fn text(value: String) -> Mark {
@@ -107,12 +107,12 @@ fn annotation_restoration_checks_limits_and_geometry() {
 }
 
 #[test]
-/// 验证未知飞宫星曜被拒绝，合法保存值保持原样。
-fn restoration_rejects_unknown_flying_stars_and_preserves_valid_saved_values() {
+/// 验证未参与四化的星曜被拒绝，合法保存值保持原样。
+fn restoration_rejects_non_transforming_stars_and_preserves_valid_saved_values() {
     let branch = Branch::from_index(0).unwrap();
     let invalid = Flying {
         branch,
-        stars: ["未知星曜"; 4],
+        stars: [StarId::Tianfu; 4],
     };
     assert!(matches!(
         ValidatedWorkspaceContent::try_from_content(content(Vec::new(), Some(invalid))),
@@ -121,7 +121,7 @@ fn restoration_rejects_unknown_flying_stars_and_preserves_valid_saved_values() {
 
     let saved = Flying {
         branch,
-        stars: Stem::from_index(1).unwrap().transformed_stars(),
+        stars: Stem::from_index(1).unwrap().transformed_star_ids(),
     };
     let mark = text("保留标注".into());
     let restored =
