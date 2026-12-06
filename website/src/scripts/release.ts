@@ -84,7 +84,7 @@ export function releaseLabel(release: ReleaseVersion): string {
 }
 
 // 仅列入已确认使用临时签名的发布，后续版本按各自的签名情况更新。
-const adHocMacTags = new Set(["0.1.0-beta.1", "v0.1.1"]);
+const adHocMacTags = new Set(["0.1.0-beta.1", "v0.2.0"]);
 
 export function macNeedsFirstOpenGuide(version: ReleaseVersion): boolean {
     return adHocMacTags.has(version.tag);
