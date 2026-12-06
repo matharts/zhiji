@@ -1082,6 +1082,25 @@ fn text_commits_on_enter_and_clicking_outside_then_shortcut_undoes_it() {
 }
 
 #[test]
+fn text_editor_grows_to_show_lines_wrapped_at_chart_edge() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-text");
+    click_chart(&mut ui, (570.0, 250.0));
+    let initial = ui.presented("annotation-text").unwrap().0[3];
+    ui.ime(rune::Ime::Commit("这是需要换行的备注内容".repeat(5)));
+    ui.frame(0.0);
+    let editing = ui.presented("annotation-text").unwrap().0[3];
+    ui.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    ui.frame(0.0);
+    let committed = ui.presented("annotation-object-0").unwrap().0[3];
+    assert!(committed > initial * 2.0);
+    assert!(editing >= committed, "{editing} < {committed}");
+}
+
+#[test]
 /// 验证 Shift 加回车输入多行文字。
 fn text_supports_multiple_lines_with_shift_enter() {
     let mut runtime = runtime();

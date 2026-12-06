@@ -259,10 +259,11 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
             .fold(0.0, f32::max);
         let available = (SIZE - origin[0] + inset).max(1.0);
         let width = (longest + 18.0 + 2.0 * inset).clamp(80.0_f32.min(available), available);
-        let lines = edit.text.split('\n').count().max(1) as f32;
+        let inner_width = (width - 2.0 * inset).max(1.0);
+        let (_, text_height) = rune::text::measure(&edit.text, &[], style, Some(inner_width));
         let top_inset = 3.0_f32.min(origin[1]);
         let editor_y = origin[1] - top_inset;
-        let height = (lines * (marking.text_size() + 4.0) + 6.0).min(SIZE - editor_y);
+        let height = (text_height.max(marking.text_size() + 4.0) + 6.0).min(SIZE - editor_y);
         let ink = rune::Color::from(marking.ink().rgb());
         let mut editor = input(edit, style)
             .key("annotation-text")
