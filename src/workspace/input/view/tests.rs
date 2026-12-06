@@ -11,6 +11,9 @@ use rune::el;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "perf-probe")]
+mod places_performance;
+
 struct State {
     source: InputEditor,
     applied: Option<DateChartInput>,
@@ -193,6 +196,90 @@ fn overseas_picker_selects_continent_country_and_city() {
         runtime.state.source.draft.places.country(),
         Some(country.as_str())
     );
+}
+
+#[test]
+/// 验证重绘和简繁切换保留海外级联顺序、焦点、滚动和无障碍标签。
+fn overseas_cascade_rebuild_preserves_order_focus_scroll_and_accessibility() {
+    use crate::i18n::{ChineseVariant, scope};
+    use rune::accesskit::{Action, Role};
+
+    let _simplified = scope(ChineseVariant::Simplified);
+    let mut runtime = runtime();
+    runtime.set_system_reduced_motion(true);
+    tap(&mut runtime, "birthplace-overseas");
+    tap(&mut runtime, "birthplace-option-0-AS");
+    let catalog = runtime.state.source.catalog().unwrap();
+    let option_ids = |runtime: &Runtime<State>, prefix: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .filter(|element| !element.exiting)
+            .filter_map(|element| element.key?.strip_prefix(prefix).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let activate = |runtime: &mut Runtime<State>, option: &str| {
+        assert!(runtime.accessibility_action(option, Action::Click, None));
+        runtime.frame(0.0);
+    };
+    assert!(option_ids(&runtime, "birthplace-option-2-").is_empty());
+    assert_eq!(
+        option_ids(&runtime, "birthplace-option-1-"),
+        catalog
+            .countries()
+            .iter()
+            .filter(|country| country.continent == "AS")
+            .map(|country| country.code.as_str())
+            .collect::<Vec<_>>()
+    );
+    activate(&mut runtime, "birthplace-option-1-IN");
+    let cities = catalog.overseas_country_cities("IN");
+    let ids: Vec<_> = cities.iter().map(|city| city.id()).collect();
+    assert_eq!(option_ids(&runtime, "birthplace-option-2-"), ids);
+
+    let first = format!("birthplace-option-2-{}", ids[0]);
+    let second = format!("birthplace-option-2-{}", ids[1]);
+    assert!(runtime.accessibility_action(&first, Action::Focus, None));
+    runtime.frame(0.0);
+    key(&mut runtime, Key::Down);
+    assert!(info(&runtime, &second).focused);
+    runtime.invalidate();
+    runtime.frame(0.0);
+    assert!(info(&runtime, &second).focused);
+
+    let original_top = info(&runtime, &first).rect[1];
+    runtime.update(|_, tx| tx.scroll_to_instant("birthplace-list-2", 0.0, 300.0));
+    runtime.frame(0.0);
+    let scrolled_top = info(&runtime, &first).rect[1];
+    assert!(scrolled_top < original_top - 1.0);
+    let duplicate = "birthplace-option-2-1258662";
+    assert_eq!(
+        info(&runtime, duplicate).label.as_deref(),
+        Some("拉马古恩达姆 · Rāmgundam · 特伦甘纳邦 · 79.45206°")
+    );
+    {
+        let _traditional = scope(ChineseVariant::Traditional);
+        runtime.invalidate();
+        runtime.frame(0.0);
+        assert_eq!(info(&runtime, &first).rect[1], scrolled_top);
+        let tree = runtime.accessibility_tree();
+        let (_, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some(duplicate))
+            .unwrap();
+        assert_eq!(node.role(), Role::ListBoxOption);
+        assert_eq!(
+            node.label(),
+            Some("拉馬古恩達姆 · Rāmgundam · 特倫甘納邦 · 79.45206°")
+        );
+    }
+
+    activate(&mut runtime, "birthplace-option-1-MV");
+    assert_eq!(option_ids(&runtime, "birthplace-option-2-").len(), 1);
+    activate(&mut runtime, "birthplace-option-1-IN");
+    assert_eq!(option_ids(&runtime, "birthplace-option-2-"), ids);
+    assert!((info(&runtime, &first).rect[1] - original_top).abs() < 0.1);
 }
 
 #[test]
