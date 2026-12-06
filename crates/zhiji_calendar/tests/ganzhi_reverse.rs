@@ -1,7 +1,10 @@
-use tyme4rs::tyme::solar::{SolarTerm, SolarTime};
+use tyme4rs::tyme::{
+    Tyme,
+    solar::{SolarTerm, SolarTime},
+};
 use zhiji_calendar::{
     CivilCalendar, CivilDateTime, DayBoundary, Error, Ganzhi, HourStemDay, PillarRules, SolarDate,
-    TimeOfDay, UnsupportedReason, four_pillars, reverse_four_pillars,
+    TimeOfDay, UnsupportedReason, four_pillars, reverse_birth_pillars, reverse_four_pillars,
 };
 
 /// 构造四柱测试使用的秒级公历时钟。
@@ -161,19 +164,29 @@ fn jie_inside_a_two_hour_period_splits_candidates_at_the_exact_second() {
     let term = SolarTerm::from_index(2024, 3)
         .get_julian_day()
         .get_solar_time();
-    let t = clock(
-        term.get_year() as i32,
-        term.get_month() as u8,
-        term.get_day() as u8,
-        term.get_hour() as u8,
-        term.get_minute() as u8,
-        term.get_second() as u8,
-    );
+    let as_clock = |value: &SolarTime| {
+        clock(
+            value.get_year() as i32,
+            value.get_month() as u8,
+            value.get_day() as u8,
+            value.get_hour() as u8,
+            value.get_minute() as u8,
+            value.get_second() as u8,
+        )
+    };
+    let t = as_clock(&term);
     let r = rules(DayBoundary::Midnight, HourStemDay::NextDayAt23);
     let target = four_pillars(t, r).unwrap();
     let found = reverse_four_pillars(target, 2024, 2024, r).unwrap();
     assert!(found.iter().any(|x| x.start == t));
     assert_ne!(term.get_minute(), 0);
+
+    let before = as_clock(&term.next(-1));
+    let previous = four_pillars(before, r).unwrap();
+    let before_ranges = reverse_birth_pillars(previous, 2024, 2024, "Etc/GMT-8", None, r).unwrap();
+    let after_ranges = reverse_birth_pillars(target, 2024, 2024, "Etc/GMT-8", None, r).unwrap();
+    assert!(before_ranges.iter().any(|x| x.local.end == t));
+    assert!(after_ranges.iter().any(|x| x.local.start == t));
 }
 
 #[test]
