@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::mpsc;
 
 /// 创建打开设置的重播测试运行时，可指定减少动效。
 fn replay_settings_runtime(reduced: bool) -> rune::Runtime<AppState> {
@@ -144,6 +145,34 @@ fn reduce_motion_finishes_without_waiting_for_artwork() {
     assert!(launch.poll(0.0, &mut tx));
     assert!(!launch.active());
     assert!(!Launch::first_run(Some(directory.path().to_path_buf())).active());
+}
+
+#[test]
+/// 开场进入空闲后资源线程 panic，必须由工作线程唤醒并进入工作区。
+fn resource_worker_panic_wakes_an_idle_launch() {
+    let (release, wait) = mpsc::channel();
+    let (woke, wakeups) = mpsc::channel();
+    let mut launch = Launch {
+        active: true,
+        ..Default::default()
+    };
+    launch.prepare_with(
+        std::sync::Arc::new(move || {
+            let _ = woke.send(());
+        }),
+        move |_| {
+            wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            panic!("controlled artwork failure");
+        },
+    );
+    let mut tx = Tx::default();
+    assert!(!launch.poll(0.0, &mut tx));
+    release.send(()).unwrap();
+    wakeups
+        .recv_timeout(Duration::from_secs(2))
+        .expect("terminal artwork failure wakes the window");
+    assert!(launch.poll(0.0, &mut tx));
+    assert!(!launch.active());
 }
 
 #[test]

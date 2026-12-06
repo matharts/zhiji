@@ -53,14 +53,21 @@ fn coalesces_changes_and_serializes_file_replacement() {
         pending: Some(PendingWrite {
             revision: 1,
             backup_required: false,
-            task: Task::spawn("blocked-preferences", None, move |_| {
-                started.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(5)).unwrap();
-                super::super::settings::write(&old_path, &initial).map_err(|error| WriteFailure {
-                    kind: error.kind(),
-                    backup_completed: false,
-                })
-            })
+            receiver: spawn_detached(
+                "blocked-preferences",
+                None,
+                move || {
+                    started.send(()).unwrap();
+                    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                    super::super::settings::write(&old_path, &initial).map_err(|error| {
+                        WriteFailure {
+                            kind: error.kind(),
+                            backup_completed: false,
+                        }
+                    })
+                },
+                |_| WriteFailure::WORKER,
+            )
             .unwrap(),
         }),
         ..PreferenceWriter::default()
@@ -125,7 +132,7 @@ fn failure_is_stable_until_an_explicit_retry() {
 }
 
 #[test]
-/// 旧任务异常不丢弃排队的新快照；异常也能唤醒并回收线程。
+/// 旧任务异常不丢弃排队的新快照。
 fn queued_snapshot_survives_a_worker_panic() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
@@ -134,10 +141,15 @@ fn queued_snapshot_survives_a_worker_panic() {
         pending: Some(PendingWrite {
             revision: 0,
             backup_required: false,
-            task: Task::spawn("panic-preferences", None, move |_| {
-                wait.recv_timeout(Duration::from_secs(5)).unwrap();
-                panic!("synthetic worker failure");
-            })
+            receiver: spawn_detached(
+                "panic-preferences",
+                None,
+                move || {
+                    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                    panic!("synthetic worker failure");
+                },
+                |_| WriteFailure::WORKER,
+            )
             .unwrap(),
         }),
         ..PreferenceWriter::default()
@@ -147,6 +159,30 @@ fn queued_snapshot_survives_a_worker_panic() {
     settle(&mut writer);
     assert_eq!(writer.failure(), None);
     assert!(super::super::settings::read(&path).is_ok());
+}
+
+#[test]
+/// 空闲窗口仅在收到完成唤醒时轮询，串行保存仍完成已接受的最新设置。
+fn queued_save_finishes_with_one_wake_per_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let (woke, wakeups) = mpsc::channel();
+    let wake: rune::Waker = std::sync::Arc::new(move || {
+        let _ = woke.send(());
+    });
+    let mut writer = PreferenceWriter::default();
+    let release = writer.hold_next_write_for_test();
+    writer.request(path.clone(), Preferences::default(), Some(wake.clone()));
+    let latest = preferences_with_scale(super::super::settings::UiScale::Large);
+    writer.request(path.clone(), latest.clone(), Some(wake));
+    assert!(!writer.poll());
+    release.send(()).unwrap();
+    for _ in 0..2 {
+        wakeups.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(writer.poll());
+    }
+    assert!(!writer.is_busy());
+    assert_eq!(super::super::settings::read(&path), Ok(latest));
 }
 
 #[test]
@@ -198,12 +234,17 @@ fn retry_after_backup_failure_repeats_the_protected_recovery() {
         pending: Some(PendingWrite {
             revision: 0,
             backup_required: true,
-            task: Task::spawn("backup-failure", None, |_| {
-                Err(WriteFailure {
-                    kind: std::io::ErrorKind::PermissionDenied,
-                    backup_completed: false,
-                })
-            })
+            receiver: spawn_detached(
+                "backup-failure",
+                None,
+                || {
+                    Err(WriteFailure {
+                        kind: std::io::ErrorKind::PermissionDenied,
+                        backup_completed: false,
+                    })
+                },
+                |_| WriteFailure::WORKER,
+            )
             .unwrap(),
         }),
         ..PreferenceWriter::default()
@@ -248,12 +289,17 @@ fn retry_after_replacement_failure_reuses_the_existing_backup() {
         pending: Some(PendingWrite {
             revision: 0,
             backup_required: true,
-            task: Task::spawn("replacement-failure", None, |_| {
-                Err(WriteFailure {
-                    kind: std::io::ErrorKind::Other,
-                    backup_completed: true,
-                })
-            })
+            receiver: spawn_detached(
+                "replacement-failure",
+                None,
+                || {
+                    Err(WriteFailure {
+                        kind: std::io::ErrorKind::Other,
+                        backup_completed: true,
+                    })
+                },
+                |_| WriteFailure::WORKER,
+            )
             .unwrap(),
         }),
         ..PreferenceWriter::default()

@@ -8,17 +8,48 @@ function hash(x: number, y: number): number {
     return ((value ^ (value >>> 16)) >>> 0) / 4294967295;
 }
 
-/** 对网格随机值平滑插值，生成连续星云纹理。 */
-function noise(x: number, y: number): number {
-    const ix = Math.floor(x);
-    const iy = Math.floor(y);
-    const fx = x - ix;
-    const fy = y - iy;
-    const sx = fx * fx * (3 - 2 * fx);
-    const sy = fy * fy * (3 - 2 * fy);
-    const top = hash(ix, iy) * (1 - sx) + hash(ix + 1, iy) * sx;
-    const bottom = hash(ix, iy + 1) * (1 - sx) + hash(ix + 1, iy + 1) * sx;
-    return top * (1 - sy) + bottom * sy;
+/** 将网格横向插值一次，供落在同一对网格行的像素共用。 */
+function noiseLayer(width: number, height: number, frequency: number) {
+    const rowCount = Math.floor((height - 1) * frequency) + 2;
+    const lattice = new Float64Array(Math.floor((width - 1) * frequency) + 2);
+    const columns = new Uint32Array(width);
+    const blends = new Float64Array(width);
+    const rows = new Float64Array(width * rowCount);
+    for (let x = 0; x < width; x += 1) {
+        const coordinate = x * frequency;
+        const column = Math.floor(coordinate);
+        const fraction = coordinate - column;
+        columns[x] = column;
+        blends[x] = fraction * fraction * (3 - 2 * fraction);
+    }
+    for (let row = 0; row < rowCount; row += 1) {
+        for (let column = 0; column < lattice.length; column += 1) {
+            lattice[column] = hash(column, row);
+        }
+        const offset = row * width;
+        for (let x = 0; x < width; x += 1) {
+            const column = columns[x];
+            const blend = blends[x];
+            rows[offset + x] = lattice[column] * (1 - blend) + lattice[column + 1] * blend;
+        }
+    }
+    const offsets = new Uint32Array(height);
+    const weights = new Float64Array(height);
+    for (let y = 0; y < height; y += 1) {
+        const coordinate = y * frequency;
+        const row = Math.floor(coordinate);
+        const fraction = coordinate - row;
+        offsets[y] = row * width;
+        weights[y] = fraction * fraction * (3 - 2 * fraction);
+    }
+    return { width, rows, offsets, weights };
+}
+
+/** 用同一平滑权重对预先生成的两行做纵向插值。 */
+function noiseAt(layer: ReturnType<typeof noiseLayer>, x: number, y: number) {
+    const offset = layer.offsets[y] + x;
+    const weight = layer.weights[y];
+    return layer.rows[offset] * (1 - weight) + layer.rows[offset + layer.width] * weight;
 }
 
 /** 按视口尺寸绘制静态星空，限制像素倍率以控制背景开销。 */
@@ -38,16 +69,21 @@ function drawSky() {
     const hazeContext = haze.getContext("2d");
     if (hazeContext) {
         const image = hazeContext.createImageData(haze.width, haze.height);
+        const broad = noiseLayer(haze.width, haze.height, 0.025);
+        const medium = noiseLayer(haze.width, haze.height, 0.05);
+        const fine = noiseLayer(haze.width, haze.height, 0.1);
+        const ridges = Float64Array.from({ length: haze.width }, (_, x) => {
+            const u = x / haze.width;
+            return 0.63 - u * 0.28 + Math.sin(u * 6) * 0.06;
+        });
         for (let y = 0; y < haze.height; y += 1) {
+            const v = y / haze.height;
             for (let x = 0; x < haze.width; x += 1) {
-                const u = x / haze.width;
-                const v = y / haze.height;
-                const ridge = 0.63 - u * 0.28 + Math.sin(u * 6) * 0.06;
-                const band = Math.exp(-((v - ridge) ** 2) / 0.055);
+                const band = Math.exp(-((v - ridges[x]) ** 2) / 0.055);
                 const cloud =
-                    noise(x * 0.025, y * 0.025) * 0.55 +
-                    noise(x * 0.05, y * 0.05) * 0.27 +
-                    noise(x * 0.1, y * 0.1) * 0.18;
+                    noiseAt(broad, x, y) * 0.55 +
+                    noiseAt(medium, x, y) * 0.27 +
+                    noiseAt(fine, x, y) * 0.18;
                 const alpha =
                     Math.pow(Math.max(0, (cloud - 0.28) * 1.6), 1.6) * band;
                 const index = (y * haze.width + x) * 4;

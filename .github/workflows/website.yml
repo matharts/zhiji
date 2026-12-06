@@ -1,7 +1,6 @@
 name: Website
 
 on:
-  push:
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -13,11 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: website-${{ github.ref }}
-  # 主分支可能正在写入 COS，等本次部署完成再开始下一次。
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -28,6 +22,8 @@ jobs:
           install_args: "node pnpm"
       - name: Check website unit tests, types and build
         run: mise exec -- node tools/verify.ts website
+      - name: Check the website deployment manifest
+        run: mise exec -- node tools/release/verify-website.ts website/dist --manifest
       - name: Install Linux libraries for Chromium
         working-directory: website
         run: mise exec -- pnpm exec playwright install-deps chromium
@@ -42,14 +38,15 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
-      - name: Check the website deployment manifest
-        run: mise exec -- node tools/release/verify-website.ts website/dist --manifest
 
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.mirror_latest_updates && 30 || 10 }}
+    concurrency:
+      group: website-${{ github.ref }}
+      queue: max
     environment:
       name: website-production
       url: ${{ env.WEBSITE_URL }}
@@ -58,18 +55,25 @@ jobs:
       COS_REGION: ap-guangzhou
       WEBSITE_URL: https://zhiji.0x219.com
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          working_directory: source
+          install_args: node
       - name: Check deployment revision
         id: revision
-        env:
-          GH_TOKEN: ${{ github.token }}
+        working-directory: source
         shell: bash
         run: |
-          # GitHub 可以重跑历史任务；只发布仍是主分支最新提交的构建。
-          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          if [[ "$current_sha" == "$GITHUB_SHA" ]]; then
+          git fetch --quiet --no-tags --depth=1 origin refs/heads/main
+          scope="$(mise exec -- node tools/checks/merge-scope.ts HEAD FETCH_HEAD)"
+          if grep -Fxq 'website=false' <<< "$scope"; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::main 已有更新的提交，本次构建跳过发布。"
+            echo "::notice::main 已有影响官网的更新，本次跳过发布。"
           fi
       - name: Download verified website
         if: steps.revision.outputs.current == 'true'
@@ -77,16 +81,6 @@ jobs:
         with:
           name: website-dist
           path: dist
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.revision.outputs.current == 'true'
-        with:
-          path: source
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        if: steps.revision.outputs.current == 'true'
-        with:
-          working_directory: source
-          install_args: node
       - name: Verify latest signed update assets
         if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
         working-directory: source
@@ -103,6 +97,10 @@ jobs:
             --pattern 'zhiji-*-setup.exe' --pattern 'zhiji-*.AppImage'
           mise exec -- node tools/release/updates.ts mirror-plan "$tag" "$RUNNER_TEMP/update-assets" \
             > "$RUNNER_TEMP/update-plan.json"
+      - name: Plan website alias uploads
+        if: steps.revision.outputs.current == 'true'
+        working-directory: source
+        run: mise exec node -- node website/scripts/deployment-aliases.ts ../dist > "$RUNNER_TEMP/website-aliases"
       - name: Install COSCLI
         if: steps.revision.outputs.current == 'true'
         shell: bash
@@ -162,6 +160,10 @@ jobs:
           "${coscli[@]}" cp ./dist/ "$destination" --recursive --skip-dir --include '\.html$' \
             --exclude '(^|/)experience/index\.html$' --meta "$html_meta"
 
+          while IFS= read -r -d '' key && IFS= read -r -d '' file; do
+            "${coscli[@]}" cp "$file" "${destination}$key" --acl public-read --meta "$html_meta"
+          done < "$RUNNER_TEMP/website-aliases"
+
           if [[ -s "$RUNNER_TEMP/update-plan.json" ]]; then
             tag="$(jq -r '.tag' "$RUNNER_TEMP/update-plan.json")"
             # 先上架并回读所有版本化安装包，最后更新各平台的最新清单。
@@ -195,4 +197,4 @@ jobs:
       - name: Verify public website
         if: steps.revision.outputs.current == 'true'
         working-directory: source
-        run: mise exec -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"
+        run: mise exec node -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"

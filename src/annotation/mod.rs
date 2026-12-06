@@ -22,7 +22,9 @@ use change::Undo;
 use geometry::Handle;
 use interaction::Interaction;
 pub(crate) use model::{Ink, Mark, MarkKind, Point, Tool, Weight};
-pub(crate) use render::{annotate, text_style as annotation_text_style};
+pub(crate) use render::{
+    annotate, annotate_cached, cached_bounds, text_style as annotation_text_style,
+};
 pub(crate) use validation::{
     MarkValidation, StoredMark, StoredMarkKind, ValidatedMarks, ValidationError,
 };
@@ -73,6 +75,7 @@ pub(crate) struct Marking {
     text_size: f32,
     editing_index: Option<usize>,
     text_edit: TextEdit,
+    annotation_cache: std::cell::RefCell<render::Cache>,
 }
 
 #[derive(Clone, Copy)]
@@ -108,11 +111,22 @@ impl Default for Marking {
             text_size: Weight::Medium.text_size(),
             editing_index: None,
             text_edit: TextEdit::new(""),
+            annotation_cache: std::cell::RefCell::new(render::Cache::default()),
         }
     }
 }
 
 impl Marking {
+    /// 丢弃一个标注已缓存的绘制子树与边界。
+    fn invalidate_annotation(&mut self, index: usize) {
+        self.annotation_cache.get_mut().invalidate(index);
+    }
+
+    /// 丢弃全部标注派生的绘制子树与边界。
+    fn clear_annotation_cache(&mut self) {
+        self.annotation_cache.get_mut().clear();
+    }
+
     /// 返回当前标注工具。
     pub(crate) fn tool(&self) -> Tool {
         self.tool

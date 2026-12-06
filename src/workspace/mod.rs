@@ -530,8 +530,11 @@ impl Workspace {
         self.session.apply(action);
     }
 
-    /// 结束临时编辑并一次性安装日期计算得到的排盘输入。
+    /// 校验生年干支后结束临时编辑，并一次性安装日期取数结果。
     pub(crate) fn apply_date_input(&mut self, value: DateChartInput) {
+        if !value.has_valid_birth_pair() {
+            return;
+        }
         self.commit_edits_for_chart_change();
         self.session.apply_date_input(value);
     }
@@ -680,7 +683,7 @@ impl Workspace {
 
     /// 文档快捷键与外部文件操作应等待批注对话框结束。
     pub(crate) fn comment_dialog_open(&self) -> bool {
-        self.comments.editor.is_some() || self.comments.deleting.is_some()
+        self.comments.dialog_open()
     }
 }
 

@@ -178,12 +178,17 @@ pub(crate) fn bounds(mark: &Mark) -> Rect {
 
 /// 线和箭头提供两个端点，其余对象提供八个边角缩放柄。
 pub(crate) fn handles(mark: &Mark) -> Vec<(Handle, Point)> {
+    handles_with_bounds(mark, bounds(mark))
+}
+
+/// 使用已计算的边界返回缩放柄，避免重复扫描长路径。
+pub(crate) fn handles_with_bounds(mark: &Mark, bounds: Rect) -> Vec<(Handle, Point)> {
     match &mark.kind {
         MarkKind::Line(a, b) | MarkKind::Arrow(a, b) => {
             vec![(Handle::Start, *a), (Handle::End, *b)]
         }
         _ => {
-            let rect = bounds(mark).with_minimum_size();
+            let rect = bounds.with_minimum_size();
             let [l, t] = rect.min;
             let [r, b] = rect.max;
             let [x, y] = [(l + r) / 2.0, (t + b) / 2.0];

@@ -172,25 +172,23 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
         }
         board = board.child(area);
     }
-    let marks = marking
-        .visible_marks()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, mark)| (marking.editing_index() != Some(index)).then_some(mark));
-    board = crate::annotation::annotate(board, marks.chain(marking.preview()), appearance.night);
+    board = crate::annotation::annotate_cached(board, marking, appearance.night);
     for (index, mark) in marking.visible_marks().iter().enumerate() {
+        let bounds = crate::annotation::cached_bounds(marking, index, mark);
         board = board.child(crate::annotation::selection::accessible_object::<S>(
             index,
             mark,
+            bounds,
             marking.selected_index() == Some(index),
             selection_action::<S>,
         ));
     }
     if marking.text().is_none()
         && marking.visible()
-        && let Some(mark) = marking.selected()
+        && let Some((index, mark)) = marking.selected_index().zip(marking.selected())
     {
-        board = board.child(crate::annotation::selection::render(mark));
+        let bounds = crate::annotation::cached_bounds(marking, index, mark);
+        board = board.child(crate::annotation::selection::render(mark, bounds));
     }
     if marking.tool() != Tool::Select || !marking.visible_marks().is_empty() {
         board = board.child(

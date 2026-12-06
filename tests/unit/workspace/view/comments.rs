@@ -3,6 +3,7 @@ use super::{
     marking::{chart_point, click_chart, drag_handle, draw},
     *,
 };
+use crate::workspace::comments::{Comment, Comments, Dialog, MenuAction, Preview};
 
 /// 用正常的右键和文本输入流程打开并填写一条批注。
 fn enter_comment(runtime: &mut Runtime<AppState>, [x, y]: [f32; 2], title: &str, body: &str) {
@@ -201,6 +202,14 @@ fn draft_comments_follow_distinct_chart_positions_and_survive_reopening() {
         "先看财帛宫\n再核对四化",
     );
     tap(&mut runtime, "comment-apply");
+    assert_topic(&runtime, Some(0));
+    assert_eq!(
+        runtime.state.workspace.marking().marks(),
+        std::slice::from_ref(&rectangle)
+    );
+    tap(&mut runtime, "mark-undo");
+    assert!(runtime.state.workspace.marking().marks().is_empty());
+    tap(&mut runtime, "mark-redo");
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("comments.ziwei");
@@ -314,6 +323,12 @@ fn comment_hover_card_remains_reachable_and_dismisses() {
     });
     runtime.frame(0.0);
     assert!(!runtime.state.workspace.comment_dialog_open());
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.key.as_deref() == Some("comment-row-0") && element.focused })
+    );
     hover(&mut runtime, "comment-row-0");
     hover(&mut runtime, "comment-preview-0");
     runtime.pointer_move(475.0, 550.0);
@@ -355,6 +370,12 @@ fn comment_hover_card_remains_reachable_and_dismisses() {
     tap(&mut runtime, "comment-delete-cancel");
     runtime.frame(1.0);
     assert!(!runtime.state.workspace.comment_dialog_open());
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.key.as_deref() == Some("comment-row-0") && element.focused })
+    );
     assert_topic(&runtime, Some(0));
     hover(&mut runtime, "comment-row-0");
     tap(&mut runtime, "comment-more");
@@ -362,6 +383,106 @@ fn comment_hover_card_remains_reachable_and_dismisses() {
     tap(&mut runtime, "comment-delete-confirm");
     assert!(!runtime.state.workspace.has_comments());
     assert_topic(&runtime, None);
+}
+
+#[test]
+/// 同一帧先取消再点旧输入框时，迟到的文字事件不会落入已关闭的表单。
+fn queued_pointer_events_after_comment_cancel_leave_the_form_closed() {
+    let mut runtime =
+        runtime_with_app_fonts(AppState::with_input(sample_input(false)), (1300.0, 800.0));
+    runtime.on_key = Some(on_key);
+    runtime.frame(0.0);
+    enter_comment(&mut runtime, [205.0, 88.0], "待取消的主题", "临时文字");
+
+    let (cancel_x, cancel_y) = runtime.find("comment-cancel").unwrap();
+    let (title_x, title_y) = runtime.find("comment-title").unwrap();
+    runtime.pointer_down(cancel_x, cancel_y);
+    runtime.pointer_up(cancel_x, cancel_y);
+    runtime.pointer_down(title_x, title_y);
+    runtime.pointer_up(title_x, title_y);
+    runtime.frame(0.0);
+    assert!(!runtime.state.workspace.comment_dialog_open());
+    assert!(!runtime.state.workspace.has_comments());
+
+    enter_comment(&mut runtime, [205.0, 88.0], "新主题", "新文字");
+    tap(&mut runtime, "comment-apply");
+    let entries = runtime.state.workspace.comments.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].title, "新主题");
+    assert_eq!(entries[0].body, "新文字");
+}
+
+#[test]
+/// 删除移动索引或重新载入文档后，旧菜单和旧对话框不会改到新的条目。
+fn stale_comment_actions_leave_replacement_entries_untouched() {
+    let note = |title: &str| Comment {
+        position: [12.0, 20.0],
+        title: title.to_owned(),
+        body: String::new(),
+        marks: Vec::new(),
+        visible: true,
+    };
+    let edit = || MenuAction::Edit {
+        return_focus: "comment-row-0".to_owned(),
+    };
+    let mut comments = Comments::default();
+    comments.restore(vec![note("甲"), note("乙")]);
+    comments.preview = Some(Preview::Menu(0));
+    let removed = comments.menu_target().unwrap();
+    assert!(comments.open_menu_dialog(removed, MenuAction::Delete));
+    let (dialog, first_delete) = comments.dialog();
+    assert!(matches!(dialog, Dialog::Deleting(0)));
+    assert!(!comments.begin([30.0, 30.0], "chart".to_owned()));
+    assert!(!comments.open_menu_dialog(removed, edit()));
+    assert!(comments.commit(first_delete).is_none());
+    assert_eq!(comments.confirm_delete(first_delete), Some(None));
+
+    comments.preview = Some(Preview::Menu(0));
+    let shifted = comments.menu_target().unwrap();
+    assert!(!comments.open_menu_dialog(removed, edit()));
+    assert!(!comments.open_menu_dialog(removed, MenuAction::Delete));
+    assert!(comments.open_menu_dialog(shifted, edit()));
+    let (_, editing) = comments.dialog();
+    comments
+        .edit_field(editing, |editor| &mut editor.title)
+        .insert("暂存");
+    assert!(!comments.open_menu_dialog(shifted, MenuAction::Delete));
+    assert!(comments.confirm_delete(first_delete).is_none());
+    comments.cancel_dialog(first_delete);
+    assert!(matches!(comments.dialog().0, Dialog::Editing { .. }));
+    assert_eq!(comments.entries()[0].title, "乙");
+
+    comments.restore(vec![note("丙")]);
+    assert!(matches!(comments.dialog().0, Dialog::Idle));
+    comments.preview = Some(Preview::Menu(0));
+    assert!(!comments.open_menu_dialog(shifted, MenuAction::Delete));
+    let replacement = comments.menu_target().unwrap();
+    assert!(comments.open_menu_dialog(replacement, edit()));
+    let (_, replacement_edit) = comments.dialog();
+    comments
+        .edit_field(editing, |editor| &mut editor.title)
+        .insert("过期文字");
+    assert_eq!(
+        comments
+            .edit_field(replacement_edit, |editor| &mut editor.title)
+            .text,
+        "丙"
+    );
+    assert!(comments.commit(editing).is_none());
+    assert_eq!(comments.entries()[0].title, "丙");
+    comments.cancel_dialog(replacement_edit);
+
+    comments.preview = Some(Preview::Menu(0));
+    let replacement = comments.menu_target().unwrap();
+    assert!(comments.open_menu_dialog(replacement, MenuAction::Delete));
+    let (_, last_delete) = comments.dialog();
+    assert!(comments.confirm_delete(first_delete).is_none());
+    assert!(comments.commit(editing).is_none());
+    comments.cancel_dialog(editing);
+    assert!(matches!(comments.dialog().0, Dialog::Deleting(0)));
+    comments.cancel_dialog(last_delete);
+    assert!(matches!(comments.dialog().0, Dialog::Idle));
+    assert_eq!(comments.entries()[0].title, "丙");
 }
 
 #[test]

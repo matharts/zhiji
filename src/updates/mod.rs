@@ -8,11 +8,12 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc,
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
+
+use crate::task::{Cancellation, JoinTask};
 
 pub(crate) mod notes;
 mod transport;
@@ -170,17 +171,32 @@ struct Prepared {
     bytes: Vec<u8>,
 }
 
-struct Pending {
-    receiver: mpsc::Receiver<Result<Outcome, UpdateError>>,
-    cancel: Arc<AtomicBool>,
-    progress: Arc<AtomicU64>,
-    deadline: Option<Instant>,
+type Work = dyn FnOnce(Cancellation, Arc<AtomicU64>, Waker) -> Result<Outcome, UpdateError> + Send;
+
+struct Retry {
+    timeout: Option<Duration>,
+    work: Box<Work>,
 }
 
-impl Drop for Pending {
-    /// 关闭或取消后通知任务停止；已丢弃接收端的迟到结果不能回写状态。
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+enum PendingPhase {
+    Running {
+        progress: Arc<AtomicU64>,
+        deadline: Option<Instant>,
+    },
+    // 同步网络调用可能尚未返回。只保留最近一次重试，旧结果和进度已失效。
+    Retiring(Option<Retry>),
+}
+
+struct Pending {
+    task: JoinTask<Result<Outcome, UpdateError>>,
+    phase: PendingPhase,
+}
+
+impl Pending {
+    /// 通知工作取消，保留执行槽直到线程退出；已排队的重试也可以取消。
+    fn retire(&mut self) {
+        self.task.cancel();
+        self.phase = PendingPhase::Retiring(None);
     }
 }
 
@@ -313,46 +329,50 @@ impl Updates {
             self.status,
             UpdateStatus::Checking | UpdateStatus::Downloading { .. }
         ) {
-            self.pending = None;
+            if let Some(pending) = &mut self.pending {
+                pending.retire();
+            }
             self.status = UpdateStatus::Idle;
         }
     }
 
-    /// 所有后台任务通过单一通道提交结果，异常和线程创建失败也结束忙碌状态。
+    /// 更新共用一个执行槽，取消或超时后的重试等到旧线程退出才开始计时。
     fn spawn(
         &mut self,
         timeout: Option<Duration>,
-        job: impl FnOnce(Arc<AtomicBool>, Arc<AtomicU64>, Waker) -> Result<Outcome, UpdateError>
+        job: impl FnOnce(Cancellation, Arc<AtomicU64>, Waker) -> Result<Outcome, UpdateError>
         + Send
         + 'static,
     ) {
+        if let Some(pending) = &mut self.pending {
+            if let PendingPhase::Retiring(retry) = &mut pending.phase {
+                *retry = Some(Retry {
+                    timeout,
+                    work: Box::new(job),
+                });
+            }
+            return;
+        }
         let Some(wake) = self.wake.clone() else {
             self.status = UpdateStatus::Failed(UpdateError::Unavailable);
             return;
         };
-        let (sender, receiver) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(AtomicU64::new(0));
-        self.pending = Some(Pending {
-            receiver,
-            cancel: cancel.clone(),
-            progress: progress.clone(),
-            deadline: timeout.map(|duration| Instant::now() + duration),
-        });
-        if std::thread::Builder::new()
-            .name("zhiji-updater".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    job(cancel, progress, wake.clone())
-                }))
-                .unwrap_or(Err(UpdateError::Worker));
-                let _ = sender.send(result);
-                wake();
-            })
-            .is_err()
-        {
-            self.pending = None;
-            self.status = UpdateStatus::Failed(UpdateError::Worker);
+        let worker_progress = progress.clone();
+        let worker_wake = wake.clone();
+        match JoinTask::spawn("zhiji-updater", Some(wake), move |cancel| {
+            job(cancel, worker_progress, worker_wake)
+        }) {
+            Ok(task) => {
+                self.pending = Some(Pending {
+                    task,
+                    phase: PendingPhase::Running {
+                        progress,
+                        deadline: timeout.map(|duration| Instant::now() + duration),
+                    },
+                });
+            }
+            Err(_) => self.status = UpdateStatus::Failed(UpdateError::Worker),
         }
     }
 
@@ -366,33 +386,44 @@ impl Updates {
             self.check();
             return true;
         }
-        let Some(pending) = self.pending.as_ref() else {
+        let Some(pending) = self.pending.as_mut() else {
             return false;
         };
-        let result = match pending.receiver.try_recv() {
-            Ok(result) => Some(result),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err(UpdateError::Worker)),
-            Err(mpsc::TryRecvError::Empty)
-                if pending.deadline.is_some_and(|time| Instant::now() >= time) =>
-            {
-                Some(Err(
-                    if matches!(self.status, UpdateStatus::Downloading { .. }) {
-                        UpdateError::Download
-                    } else {
-                        UpdateError::Network
-                    },
-                ))
+        let result = match &mut pending.phase {
+            PendingPhase::Retiring(retry) => {
+                if pending.task.try_join().is_none() {
+                    return false;
+                }
+                let retry = retry.take();
+                self.pending = None;
+                if let Some(Retry { timeout, work }) = retry {
+                    self.spawn(timeout, work);
+                    return true;
+                }
+                return false;
             }
-            Err(mpsc::TryRecvError::Empty) => None,
-        };
-        let Some(result) = result else {
-            if let UpdateStatus::Downloading { percent, .. } = &mut self.status {
-                let next = pending.progress.load(Ordering::Relaxed).min(100) as u8;
-                let changed = next != *percent;
-                *percent = next;
-                return changed;
+            PendingPhase::Running { progress, deadline } => {
+                if let Some(result) = pending.task.try_join() {
+                    result.unwrap_or(Err(UpdateError::Worker))
+                } else if deadline.is_some_and(|time| Instant::now() >= time) {
+                    pending.retire();
+                    self.status = UpdateStatus::Failed(
+                        if matches!(self.status, UpdateStatus::Downloading { .. }) {
+                            UpdateError::Download
+                        } else {
+                            UpdateError::Network
+                        },
+                    );
+                    return true;
+                } else if let UpdateStatus::Downloading { percent, .. } = &mut self.status {
+                    let next = progress.load(Ordering::Relaxed).min(100) as u8;
+                    let changed = next != *percent;
+                    *percent = next;
+                    return changed;
+                } else {
+                    return false;
+                }
             }
-            return false;
         };
         self.pending = None;
         let installing = self.status == UpdateStatus::Installing;
@@ -422,7 +453,7 @@ impl Updates {
         true
     }
 
-    /// 空闲时只预约下一次检查，忙碌时短周期刷新进度及截止时间。
+    /// 持有线程时定时跟进进度、截止时间和回收：完成唤醒可能早于线程退出。
     pub(crate) fn next_wake(&self) -> Option<Duration> {
         if self.pending.is_some() {
             Some(Duration::from_millis(200))
