@@ -9,6 +9,7 @@ final class NativeTestApplication {
     var environment: [String: String]?
     var arguments: [String] = []
     var isolateBundle = false
+    var isolationRoot = FileManager.default.temporaryDirectory
     private var isolatedDirectory: URL?
     // 非空时经 LaunchServices 冷启动并投递文档，覆盖启动早期的打开事件。
     var documents: [URL] = []
@@ -44,8 +45,7 @@ final class NativeTestApplication {
             // 独立标识避免系统将测试激活请求交给用户已有的同标识实例。
             let original = executableURL.deletingLastPathComponent()
                 .deletingLastPathComponent().deletingLastPathComponent()
-            let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("zhiji-native-\(UUID().uuidString)")
+            let directory = isolationRoot.appendingPathComponent("zhiji-native-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             isolatedDirectory = directory
             let isolated = directory.appendingPathComponent(original.lastPathComponent)
@@ -57,6 +57,13 @@ final class NativeTestApplication {
                               userInfo: [NSLocalizedDescriptionKey: "Invalid bundle property list"])
             }
             plist["CFBundleIdentifier"] = "com.matharts.zhiji.native.\(UUID().uuidString.lowercased())"
+            // 测试副本可出现在「打开方式」，已有安装包继续拥有默认关联的优先级。
+            if var types = plist["CFBundleDocumentTypes"] as? [[String: Any]] {
+                for index in types.indices where types[index]["LSHandlerRank"] as? String == "Owner" {
+                    types[index]["LSHandlerRank"] = "Alternate"
+                }
+                plist["CFBundleDocumentTypes"] = types
+            }
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: info)
             let signing = Process()
             signing.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")

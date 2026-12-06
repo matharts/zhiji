@@ -19,7 +19,7 @@ function main(): void {
     console.log(HELP);
     return;
   }
-  const { mode, offline, appBundle } = parseArguments(args);
+  const { mode, offline, appBundle, nativeScenario } = parseArguments(args);
   if (mode === 'types') return verifyTypes();
   if (mode === 'website') return verifyWebsite(offline);
   if (mode === 'website-browser') return verifyWebsiteBrowser(offline);
@@ -31,7 +31,7 @@ function main(): void {
     if (mode === 'rust') verifyRust(env, offline);
     else if (mode === 'gpu') verifyGpu(env, offline);
     else if (mode === 'updates') verifyUpdates(env, offline);
-    else verifyNative(env, directory, appBundle);
+    else verifyNative(env, directory, appBundle, nativeScenario);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
