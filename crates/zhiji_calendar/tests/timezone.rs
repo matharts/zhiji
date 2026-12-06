@@ -176,6 +176,39 @@ fn new_york_uses_recurring_dst_after_2100() {
 }
 
 #[test]
+/// 阿皮亚跨日期线后保留当地春节日期，正反推使用同一太阳日。
+fn apia_lunar_new_year_preserves_solar_date_and_reverse_interval() {
+    let birth = unique("Pacific/Apia", clock(2024, 2, 10, 12, 0));
+    let longitude = Longitude::new(-171.7630955).unwrap();
+    let solar = zhiji_calendar::apparent_solar_time(birth.local, longitude, birth.offset).unwrap();
+    assert_eq!(solar.apparent.date, birth.local.date);
+    assert_eq!(solar.apparent.time, TimeOfDay::new(11, 18, 46).unwrap());
+    let lunar = zhiji_calendar::Calendar
+        .to_lunar(solar.apparent.date)
+        .unwrap();
+    assert_eq!(
+        (lunar.year(), lunar.month().number(), lunar.day()),
+        (2024, 1, 1)
+    );
+    let rules = PillarRules {
+        day_boundary: DayBoundary::Midnight,
+        hour_stem_day: HourStemDay::NextDayAt23,
+    };
+    let target = four_pillars_for_birth(birth, longitude, rules).unwrap();
+    let intervals =
+        zhiji_calendar::reverse_birth_pillars(target, 2024, 2024, "Pacific/Apia", longitude, rules)
+            .unwrap();
+    assert!(
+        intervals
+            .iter()
+            .any(|r| r.local.start.date == birth.local.date
+                && r.local.end.date == birth.local.date
+                && r.local.start.time.hour() < 12
+                && r.local.end.time.hour() > 12)
+    );
+}
+
+#[test]
 /// 荷兰战前冬季采用阿姆斯特丹本地的二十分偏移。
 fn amsterdam_preserves_prewar_twenty_minute_offset() {
     let birth = unique("Europe/Amsterdam", clock(1939, 1, 15, 8, 55));
@@ -187,4 +220,39 @@ fn amsterdam_preserves_prewar_twenty_minute_offset() {
     )
     .unwrap();
     assert_eq!(solar.apparent.time, TimeOfDay::new(8, 45, 19).unwrap());
+}
+
+#[test]
+/// 1892 年阿皮亚向后跨过日期线，两次当地正午必须分别反推到正确的 UTC 区间。
+fn apia_repeated_date_has_two_distinct_reverse_intervals() {
+    let noon = clock(1892, 7, 4, 12, 0);
+    let LocalTimeResolution::Ambiguous { earlier, later } =
+        resolve_local_time("Pacific/Apia", noon).unwrap()
+    else {
+        panic!("both occurrences of July 4 must be selectable");
+    };
+    assert_eq!(
+        (earlier.offset.seconds(), later.offset.seconds()),
+        (45_184, -41_216)
+    );
+    let longitude = Longitude::new(-171.7630955).unwrap();
+    let rules = PillarRules {
+        day_boundary: DayBoundary::StartOfZi,
+        hour_stem_day: HourStemDay::NextDayAt23,
+    };
+    let target = four_pillars_for_birth(earlier, longitude, rules).unwrap();
+    assert_eq!(
+        four_pillars_for_birth(later, longitude, rules).unwrap(),
+        target
+    );
+    let ranges =
+        zhiji_calendar::reverse_birth_pillars(target, 1892, 1892, "Pacific/Apia", longitude, rules)
+            .unwrap();
+    for visit in [earlier, later] {
+        assert!(ranges.iter().any(|r| r.offset == visit.offset
+            && r.local.start.date == noon.date
+            && r.local.end.date == noon.date
+            && r.local.start.time.hour() < 12
+            && r.local.end.time.hour() > 12));
+    }
 }
