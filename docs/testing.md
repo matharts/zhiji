@@ -17,6 +17,8 @@ mise exec -- pnpm --dir tools install --frozen-lockfile
 mise exec -- node --test tests/docs_links.test.ts
 ```
 
+编辑 `docs/user-guide.md` 后，运行 `mise exec -- node tools/guide-structure.ts` 并一并提交生成文件。标题后的 `guide-id` 注释保留官网公开锚点，桌面架构检查会核对生成文件和 Markdown 是否一致。
+
 ## 按变更运行 CI
 
 [仓库检查工作流](../.github/workflows/merge-checks.yml)在 PR 和推送到 `main` 时校验仓库内文档链接，并按变更路径选择任务。桌面源码、资源及桌面测试跑桌面检查。官网目录跑类型检查、构建和 Chromium 检查。共用的使用帮助、排盘参考数据、CI 路由和未分类文件跑两套检查。独立文档改动运行链接和路径检查，PR 还会报告合并检查结果。

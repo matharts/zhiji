@@ -2,10 +2,8 @@
 import ProductLayout from '../layouts/ProductLayout.astro';
 import Icon from '../components/Icon.astro';
 import ShortcutTable from '../components/product/ShortcutTable.astro';
-import { guideSections } from '../data/guide.ts';
+import { guideSections as sections } from '../data/guide.ts';
 import '../styles/product-documents.css';
-
-const sections = await guideSections();
 ---
 <ProductLayout title="使用指南 — 知几" description="按任务查阅知几的排盘、飞化、标注、草稿、导出和快捷键操作。">
   <main id="main" class="product-document product-wrap guide-document">
@@ -29,7 +27,7 @@ const sections = await guideSections();
             <section id={id} class="guide-topic" aria-labelledby={`${id}-title`}>
               {id === 'annotate' && <span id="export" class="guide-anchor" aria-hidden="true"></span>}
               <h2 id={`${id}-title`}>{title}</h2>
-              <Fragment set:html={body} />
+              <Fragment set:html={body.html} />
               {id === 'start' && (
                 <>
                   <p class="guide-aside">公历选填出生地时涉及时区和真太阳时。干支反推使用固定北京时间。历史资料与分界附近需结合计算范围判断。</p>
@@ -38,7 +36,7 @@ const sections = await guideSections();
               )}
               {id === 'annotate' && <p>使用选择工具移动或调整已有标注。导出倍率可选 1×、2× 或 3×。</p>}
               {id === 'shortcuts' && <ShortcutTable class="guide-keys" />}
-              {afterTable && <Fragment set:html={afterTable} />}
+              {afterTable && <Fragment set:html={afterTable.html} />}
             </section>
             {id === 'start' && (
               <section id="view" class="guide-topic" aria-labelledby="view-title">

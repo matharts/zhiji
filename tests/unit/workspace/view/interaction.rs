@@ -223,6 +223,12 @@ fn about_links_remain_reachable_and_open_the_expected_pages() {
         assert!(runtime.take_url_requests().is_empty());
         assert!(runtime.find("help-dialog").is_some());
         assert!(runtime.find("help-guide-content").is_some());
+        assert!(
+            runtime
+                .elements()
+                .iter()
+                .any(|element| { element.text.as_deref() == Some("开始排盘") })
+        );
         let ([x, y, w, h], _) = runtime.presented("help-panel").unwrap();
         assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1);
         let warning = runtime
@@ -239,6 +245,12 @@ fn about_links_remain_reachable_and_open_the_expected_pages() {
         tap(&mut runtime, "help-shortcuts");
         assert!(runtime.find("help-shortcuts-content").is_some());
         let elements = runtime.elements();
+        assert!(elements.iter().any(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("撤销和重做在文字或颜色编辑时遵循当前编辑状态"))
+        }));
         let (expected, other) = if cfg!(target_os = "macos") {
             ("⌘ O", "Ctrl+O")
         } else {
