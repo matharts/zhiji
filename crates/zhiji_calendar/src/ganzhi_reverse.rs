@@ -305,7 +305,7 @@ pub fn reverse_birth_pillars_cancellable(
     if start_year < BIRTH_REVERSE_MIN_YEAR || end_year > BIRTH_REVERSE_MAX_YEAR {
         return Err(Error::UnsupportedDate(UnsupportedReason::SolarModelRange));
     }
-    let timezone: chrono_tz::Tz = zone.parse().map_err(|_| Error::InvalidTimeZone)?;
+    let timezone = crate::timezone::lookup(zone)?;
     let first = SolarDate::new(start_year, 1, 1, CivilCalendar::ProlepticGregorian)?
         .julian_day_number()
         - 2;
