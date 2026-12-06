@@ -91,15 +91,15 @@ fn cross_layer_point_limit_keeps_rejected_history_available() {
 /// 验证标注菜单互斥，重复关闭无副作用。
 fn marking_menus_are_exclusive_and_dismiss_idempotently() {
     let mut workspace = Workspace::with_input(Default::default());
-    let point = rune::PointerPress { x: 20.0, y: 30.0 };
+    let anchor = crate::chart::ChartMenuAnchor {
+        window: rune::PointerPress { x: 20.0, y: 30.0 },
+        chart: crate::chart::ChartPoint::new([10.0, 20.0]),
+    };
     workspace.toggle_marking_menu();
     assert!(workspace.marking_menu_open());
-    workspace.open_marking_context_menu(point, [10.0, 20.0]);
+    workspace.open_marking_context_menu(anchor);
     assert!(!workspace.marking_menu_open());
-    assert_eq!(
-        workspace.marking_context_menu(),
-        Some((point, [10.0, 20.0]))
-    );
+    assert_eq!(workspace.marking_context_menu(), Some(anchor));
     workspace.toggle_marking_menu();
     assert!(workspace.marking_menu_open());
     assert!(workspace.marking_context_menu().is_none());

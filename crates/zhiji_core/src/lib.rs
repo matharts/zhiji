@@ -5,6 +5,11 @@
 
 use std::str::FromStr;
 
+mod stars;
+
+pub use stars::StarId;
+use stars::TRANSFORMED_STARS;
+
 const STEM_NAMES: [&str; 10] = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"];
 const BRANCH_NAMES: [&str; 12] = [
     "子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥",
@@ -26,19 +31,6 @@ const FIVE_ELEMENTS: [[u8; 6]; 5] = [
     [4, 2, 5, 6, 3, 2],
 ];
 const LAIYIN: [u8; 10] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 11];
-const TRANSFORMED_STARS: [[&str; 4]; 10] = [
-    ["廉貞", "破軍", "武曲", "太陽"],
-    ["天機", "天梁", "紫微", "太陰"],
-    ["天同", "天機", "文昌", "廉貞"],
-    ["太陰", "天同", "天機", "巨門"],
-    ["貪狼", "太陰", "右弼", "天機"],
-    ["武曲", "貪狼", "天梁", "文曲"],
-    ["太陽", "武曲", "太陰", "天同"],
-    ["巨門", "太陽", "文曲", "文昌"],
-    ["天梁", "紫微", "左辅", "武曲"],
-    ["破軍", "巨門", "太陰", "貪狼"],
-];
-
 /// 从甲开始编号的天干。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stem(u8);
@@ -56,9 +48,13 @@ impl Stem {
     pub fn name(self) -> &'static str {
         STEM_NAMES[self.0 as usize]
     }
-    /// 按禄、权、科、忌的顺序返回该天干对应的四化星名。
-    pub fn transformed_stars(self) -> [&'static str; 4] {
+    /// 按禄、权、科、忌的顺序返回该天干对应的星曜身份。
+    pub fn transformed_star_ids(self) -> [StarId; 4] {
         TRANSFORMED_STARS[self.0 as usize]
+    }
+    /// 按禄、权、科、忌的顺序返回参考模拟器的四化星名。
+    pub fn transformed_stars(self) -> [&'static str; 4] {
+        self.transformed_star_ids().map(StarId::reference_name)
     }
 }
 
@@ -248,10 +244,17 @@ pub fn natal_foundation(
 /// 一颗星及其生年、本宫向外和对宫向内四化标记。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Star {
-    pub name: &'static str,
+    pub id: StarId,
     pub birth: Option<Transformation>,
     pub outward: Option<Transformation>,
     pub inward: Option<Transformation>,
+}
+
+impl Star {
+    /// 返回固定参考样例中的星名。
+    pub const fn name(&self) -> &'static str {
+        self.id.reference_name()
+    }
 }
 
 /// 单宫计算结果；依赖未选输入的内容保持为空。
@@ -285,12 +288,12 @@ fn wrap(index: i32) -> usize {
     index.rem_euclid(12) as usize
 }
 
-/// 查找指定天干赋予该星的四化；天干缺失或星名不在表中时为空。
-fn transformation(stem: Option<Stem>, star: &str) -> Option<Transformation> {
+/// 查找指定天干赋予该星的四化；天干缺失或该星未参与本组四化时为空。
+fn transformation(stem: Option<Stem>, star: StarId) -> Option<Transformation> {
     stem.and_then(|stem| {
-        stem.transformed_stars()
+        stem.transformed_star_ids()
             .iter()
-            .position(|name| *name == star)
+            .position(|id| *id == star)
     })
     .map(|index| Transformation::ALL[index])
 }
@@ -345,41 +348,44 @@ pub fn calculate(input: &Input) -> Chart {
             .map(|(start, _)| (start, wrap(branch.palace_index() as i32 + start as i32 - 1)))
     });
 
-    let mut stars: [Vec<&'static str>; 12] = std::array::from_fn(|_| Vec::new());
+    let mut stars: [Vec<StarId>; 12] = std::array::from_fn(|_| Vec::new());
     if let Some(ziwei) = input.ziwei {
         let ziwei = ziwei.palace_index() as i32;
         // 天府与紫微以命盘的寅申轴对称。
         let tianfu = wrap(12 - ziwei) as i32;
-        for (name, index) in [
-            ("紫微", ziwei),
-            ("天機", ziwei - 1),
-            ("太陽", ziwei - 3),
-            ("武曲", ziwei - 4),
-            ("天同", ziwei - 5),
-            ("廉貞", ziwei - 8),
-            ("太陰", tianfu + 1),
-            ("貪狼", tianfu + 2),
-            ("巨門", tianfu + 3),
-            ("天梁", tianfu + 5),
-            ("破軍", tianfu + 10),
+        for (id, index) in [
+            (StarId::Ziwei, ziwei),
+            (StarId::Tianji, ziwei - 1),
+            (StarId::Taiyang, ziwei - 3),
+            (StarId::Wuqu, ziwei - 4),
+            (StarId::Tiantong, ziwei - 5),
+            (StarId::Lianzhen, ziwei - 8),
+            (StarId::Taiyin, tianfu + 1),
+            (StarId::Tanlang, tianfu + 2),
+            (StarId::Jumen, tianfu + 3),
+            (StarId::Tianliang, tianfu + 5),
+            (StarId::Pojun, tianfu + 10),
         ] {
-            stars[wrap(index)].push(name);
+            stars[wrap(index)].push(id);
         }
         if input.show_location_stars {
-            for (name, index) in [("天府", tianfu), ("天相", tianfu + 4), ("七殺", tianfu + 6)]
-            {
-                stars[wrap(index)].push(name);
+            for (id, index) in [
+                (StarId::Tianfu, tianfu),
+                (StarId::Tianxiang, tianfu + 4),
+                (StarId::Qisha, tianfu + 6),
+            ] {
+                stars[wrap(index)].push(id);
             }
         }
     }
     if let Some(month) = input.month {
         let month = month.0 as i32 - 1;
-        stars[wrap(2 + month)].push("左辅");
-        stars[wrap(8 - month)].push("右弼");
+        stars[wrap(2 + month)].push(StarId::Zuofu);
+        stars[wrap(8 - month)].push(StarId::Youbi);
     }
     if let Some(hour) = input.hour {
-        stars[wrap(8 - hour.0 as i32)].push("文昌");
-        stars[wrap(2 + hour.0 as i32)].push("文曲");
+        stars[wrap(8 - hour.0 as i32)].push(StarId::Wenchang);
+        stars[wrap(2 + hour.0 as i32)].push(StarId::Wenqu);
     }
 
     let palaces = std::array::from_fn(|i| {
@@ -401,12 +407,13 @@ pub fn calculate(input: &Input) -> Chart {
                 .is_some_and(|stem| LAIYIN[stem.0 as usize] == branch.0),
             stars: stars[i]
                 .iter()
-                .map(|name| Star {
-                    name,
-                    birth: transformation(input.stem, name),
-                    outward: transformation(stems[i], name),
+                .copied()
+                .map(|id| Star {
+                    id,
+                    birth: transformation(input.stem, id),
+                    outward: transformation(stems[i], id),
                     // 对宫与当前宫位相隔六格。
-                    inward: transformation(stems[(i + 6) % 12], name),
+                    inward: transformation(stems[(i + 6) % 12], id),
                 })
                 .collect(),
         }

@@ -46,41 +46,68 @@ pub(crate) const CONTINENTS: [(&str, &str); 7] = [
     ("AN", "南极洲"),
 ];
 
-/// 紧凑七字段地点记录：标识、名称、英文名、一级地区、国家代码、经度及人口。
+// 仅资源解码依赖七列顺序，须与 tools/birthplaces/catalog.ts 的 Place 一致。
+type OverseasPlaceRow = (String, String, String, String, String, f64, u64);
+
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct OverseasPlace(String, String, String, String, String, f64, u64);
+#[serde(from = "OverseasPlaceRow")]
+pub(crate) struct OverseasPlace {
+    id: String,
+    name: String,
+    english_name: String,
+    region: String,
+    country: String,
+    longitude: f64,
+    population: u64,
+}
+
+impl From<OverseasPlaceRow> for OverseasPlace {
+    fn from(
+        (id, name, english_name, region, country, longitude, population): OverseasPlaceRow,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            english_name,
+            region,
+            country,
+            longitude,
+            population,
+        }
+    }
+}
 
 impl OverseasPlace {
     /// 返回稳定地点标识。
     pub(crate) fn id(&self) -> &str {
-        &self.0
+        &self.id
     }
     /// 返回主要展示名称。
     pub(crate) fn name(&self) -> &str {
-        &self.1
+        &self.name
     }
     /// 返回英文名称，供双语展示和搜索。
     fn english_name(&self) -> &str {
-        &self.2
+        &self.english_name
     }
     /// 返回一级地区名称，用于同名地点消歧。
     pub(crate) fn region(&self) -> &str {
-        &self.3
+        &self.region
     }
     /// 返回二字母国家或地区代码。
     pub(crate) fn country(&self) -> &str {
-        &self.4
+        &self.country
     }
     /// 返回东正西负的地点经度。
     pub(crate) fn longitude(&self) -> f64 {
-        self.5
+        self.longitude
     }
     /// 组合主要名称和英文名，相同时只显示一次。
     pub(crate) fn display_name(&self) -> String {
-        if self.1 == self.2 {
-            self.1.clone()
+        if self.name == self.english_name {
+            self.name.clone()
         } else {
-            format!("{} · {}", self.1, self.2)
+            format!("{} · {}", self.name, self.english_name)
         }
     }
 }
@@ -334,7 +361,7 @@ impl PlaceCatalog {
             left.name()
                 .cmp(right.name())
                 .then(left.region().cmp(right.region()))
-                .then(right.6.cmp(&left.6))
+                .then(right.population.cmp(&left.population))
                 .then(left.id().cmp(right.id()))
         });
         cities
@@ -623,9 +650,7 @@ pub(crate) struct PlaceSearchResult {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PlaceDraft {
-    pub(crate) is_open: bool,
     pub(crate) mode: PlaceMode,
-    pub(crate) query: String,
     continent: Option<String>,
     country: Option<String>,
     region: Option<String>,
@@ -665,11 +690,9 @@ impl PlaceDraft {
         self.county.as_deref()
     }
 
-    /// 打开指定地点入口，仅在模式一致时从已提交路径恢复暂存选择。
+    /// 准备指定模式的暂存选择，仅在模式一致时恢复已提交路径。
     pub(crate) fn open(&mut self, mode: PlaceMode, catalog: &PlaceCatalog) {
-        self.is_open = true;
         self.mode = mode;
-        self.query.clear();
         self.continent = None;
         self.country = None;
         self.region = None;
@@ -700,11 +723,6 @@ impl PlaceDraft {
                 }
             }
         }
-    }
-    /// 关闭选择器并清空搜索，不改变最后确认的地点。
-    pub(crate) fn cancel(&mut self) {
-        self.is_open = false;
-        self.query.clear();
     }
     /// 校验海外洲选择并清空全部下级暂存值。
     pub(crate) fn choose_continent(&mut self, catalog: &PlaceCatalog, continent: &str) -> bool {
@@ -825,7 +843,7 @@ impl PlaceDraft {
             .and_then(|selection| catalog.resolve(&selection))
             .is_some()
     }
-    /// 成功解析后替换已提交地点并关闭选择器，否则保留编辑。
+    /// 成功解析后替换已提交地点。
     pub(crate) fn confirm(&mut self, catalog: &PlaceCatalog) -> bool {
         let Some(committed) = self
             .selection()
@@ -834,7 +852,6 @@ impl PlaceDraft {
             return false;
         };
         self.committed = Some(committed);
-        self.cancel();
         true
     }
     /// 将合法搜索结果安装到暂存级联，仍需用户确认后才成为生效地点。
@@ -881,7 +898,6 @@ impl PlaceDraft {
                 }
             }
         }
-        self.query.clear();
         true
     }
 }

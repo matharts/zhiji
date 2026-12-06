@@ -1,7 +1,7 @@
 //! 版本化草稿数据、格式校验及工作区内容转换。
 
 use serde::{Deserialize, Serialize};
-use zhiji_core::{Branch, Gender, Input, Month, Stem};
+use zhiji_core::{Branch, Gender, Input, Month, StarId, Stem};
 
 #[cfg(test)]
 use crate::annotation::Marking;
@@ -38,6 +38,25 @@ pub(super) struct DraftFlying {
     pub(super) stars: [String; 4],
 }
 
+/// v4 固定保存这 15 颗星的原拼写。界面用字在绘制时处理。
+const V4_FLYING_NAMES: [(StarId, &str); 15] = [
+    (StarId::Ziwei, "紫微"),
+    (StarId::Tianji, "天機"),
+    (StarId::Taiyang, "太陽"),
+    (StarId::Wuqu, "武曲"),
+    (StarId::Tiantong, "天同"),
+    (StarId::Lianzhen, "廉貞"),
+    (StarId::Taiyin, "太陰"),
+    (StarId::Tanlang, "貪狼"),
+    (StarId::Jumen, "巨門"),
+    (StarId::Tianliang, "天梁"),
+    (StarId::Pojun, "破軍"),
+    (StarId::Zuofu, "左辅"),
+    (StarId::Youbi, "右弼"),
+    (StarId::Wenchang, "文昌"),
+    (StarId::Wenqu, "文曲"),
+];
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DraftInput {
@@ -54,14 +73,36 @@ pub(super) struct DraftInput {
 }
 
 impl DraftFlying {
-    /// 校验飞宫地支及四化星名，归一到内部静态星名。
+    /// 校验飞宫地支和 v4 的四化星名，保留文件中的四化顺序。
     fn decode(&self) -> Result<Flying, DraftError> {
         let branch = Branch::from_index(self.branch).ok_or(DraftError::InvalidFlyingBranch)?;
-        let mut stars = [""; 4];
-        for (index, name) in self.stars.iter().enumerate() {
-            stars[index] = Flying::known_star(name).ok_or(DraftError::InvalidFlyingStars)?;
+        let [Some(lu), Some(quan), Some(ke), Some(ji)] = self.stars.each_ref().map(|name| {
+            V4_FLYING_NAMES
+                .iter()
+                .find_map(|(star, stored)| (*stored == name).then_some(*star))
+        }) else {
+            return Err(DraftError::InvalidFlyingStars);
+        };
+        Ok(Flying {
+            branch,
+            stars: [lu, quan, ke, ji],
+        })
+    }
+}
+
+impl From<Flying> for DraftFlying {
+    fn from(flying: Flying) -> Self {
+        Self {
+            branch: flying.branch.index(),
+            stars: flying.stars.map(|id| {
+                // 保存前校验会按 v4 星名表拒绝本格式未定义的星曜。
+                V4_FLYING_NAMES
+                    .iter()
+                    .find_map(|(star, name)| (*star == id).then_some(*name))
+                    .unwrap_or_else(|| id.reference_name())
+                    .to_owned()
+            }),
         }
-        Ok(Flying { branch, stars })
     }
 }
 
@@ -133,10 +174,7 @@ impl Draft {
             input: (&input).into(),
             display: display.into(),
             palette: palette.into(),
-            flying: flying.map(|value| DraftFlying {
-                branch: value.branch.index(),
-                stars: value.stars.map(str::to_owned),
-            }),
+            flying: flying.map(Into::into),
             marks: marks.into_iter().map(Into::into).collect(),
             visible,
             comments: comments.into_iter().map(Into::into).collect(),

@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn overseas_place_row_decodes_all_seven_columns() {
+    let place: OverseasPlace = serde_json::from_str(
+        r#"["example:woodstock","伍德斯托克","Woodstock","佛蒙特州","US",-72.5,3030]"#,
+    )
+    .unwrap();
+    assert_eq!(place.id(), "example:woodstock");
+    assert_eq!(place.name(), "伍德斯托克");
+    assert_eq!(place.english_name(), "Woodstock");
+    assert_eq!(place.region(), "佛蒙特州");
+    assert_eq!(place.country(), "US");
+    assert_eq!(place.longitude(), -72.5);
+    assert_eq!(place.population, 3030);
+    assert_eq!(place.display_name(), "伍德斯托克 · Woodstock");
+}
+
 /// 借用成功加载且共享的内嵌地点目录。
 fn catalog() -> &'static PlaceCatalog {
     ensure_catalog().as_ref().unwrap()
@@ -253,8 +269,8 @@ fn input_editor_places_domestic_cascade_resets_children_and_allows_city() {
 }
 
 #[test]
-/// 验证取消保留已确认地点，重开恢复原路径。
-fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
+/// 验证重新准备暂存选择时，只恢复与模式一致的已确认路径。
+fn input_editor_places_reopen_restores_last_confirmed_selection() {
     let catalog = catalog();
     let mut draft = PlaceDraft::default();
     draft.open(PlaceMode::Domestic, catalog);
@@ -267,12 +283,10 @@ fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
     assert!(draft.choose_search_result(catalog, &result));
     assert!(draft.confirm(catalog));
     let committed = draft.committed().unwrap().clone();
-    assert!(!draft.is_open);
     assert_eq!(committed.selection, selection);
     assert!(committed.longitude_label().starts_with("东经 "));
     draft.open(PlaceMode::Domestic, catalog);
     draft.choose_region(catalog, &catalog.provinces()[1].id);
-    draft.cancel();
     assert_eq!(draft.committed(), Some(&committed));
     draft.open(PlaceMode::Domestic, catalog);
     assert_eq!(draft.selection(), Some(selection));
@@ -286,7 +300,6 @@ fn input_editor_places_cancel_preserves_commit_and_reopen_restores_it() {
         ),
         (None, None, None, None)
     );
-    draft.cancel();
     assert_eq!(draft.committed(), Some(&committed));
 }
 
@@ -666,9 +679,7 @@ fn input_editor_places_city_search_selects_path_but_still_allows_city() {
         .unwrap();
     let mut draft = PlaceDraft::default();
     draft.open(PlaceMode::Domestic, catalog);
-    draft.query = "安庆".into();
     assert!(draft.choose_search_result(catalog, &result));
-    assert!(draft.query.is_empty());
     assert!(draft.region().is_some());
     assert!(draft.city().is_some());
     assert!(draft.county().is_none());

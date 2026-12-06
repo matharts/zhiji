@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { verifyRuneRevisions } from '../tools/checks/rune-revisions.ts';
+import { serializeGuide } from '../tools/guide-structure.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -94,19 +95,69 @@ renderer = { git = "ssh://git@github.com/anomalyco/rune", branch = "main" }
   assert.throws(() => verifyRuneRevisions(manifests), /Cargo\.toml \[patch\.crates-io\.naga\].*\ncrates\/sample\/Cargo\.toml \[target\.cfg\(unix\)\.dev-dependencies\.renderer\].*\(missing rev\)/u);
 });
 
-test('内嵌使用帮助提供分平台快捷键表', () => {
+test('内嵌使用帮助结构与源 Markdown 同步', () => {
   const guide = readFileSync(join(root, 'docs/user-guide.md'), 'utf8');
-  const sections = guide.split(/^## /mu).filter(section => /^快捷键\r?\n/u.test(section));
-  assert.equal(sections.length, 1);
-  const table = sections[0].split(/\r?\n/u).filter(line => line.startsWith('|'));
-  assert.match(table[0] ?? '', /^\|\s*操作\s*\|\s*macOS\s*\|\s*Windows \/ Linux\s*\|$/u);
-  assert.match(table[1] ?? '', /^\|(?:\s*-{3,}\s*\|){3}$/u);
-  assert.ok(table.length > 2, '快捷键表缺少数据行');
-  const actions = new Set<string>();
-  for (const line of table.slice(2)) {
-    const [, action, mac, other, trailing, ...extra] = line.split('|').map(cell => cell.trim());
-    assert.ok(action && mac && other && trailing === '' && extra.length === 0, line);
-    assert.ok(!actions.has(action), `快捷键表重复操作：${action}`);
-    actions.add(action);
-  }
+  const generated = readFileSync(join(root, 'docs/user-guide.structure.json'), 'utf8').replaceAll('\r\n', '\n');
+  assert.ok(generated === serializeGuide(guide), '使用帮助结构过期，请运行 node tools/guide-structure.ts');
+});
+
+const shortcutFixture = [
+  '## 快捷键',
+  '',
+  '<!-- guide-id: shortcuts -->',
+  '',
+  '使用帮助。',
+  '',
+  '| 操作 | macOS | Windows / Linux |',
+  '| --- | --- | --- |',
+  '| 保存 | ⌘ S | Ctrl+S |',
+  '',
+  '**确认**后写入。',
+].join('\n');
+
+test('使用帮助保留显式标识、文档内引用与快捷键表后的说明', () => {
+  const source = [
+    '# 使用帮助',
+    '',
+    '开头。',
+    '',
+    '## 新的**标题**',
+    '',
+    '<!-- guide-id: start -->',
+    '',
+    '```md',
+    '## 正文中的代码',
+    '```',
+    '',
+    '## 新章节',
+    '',
+    '[查阅][help]',
+    '',
+    shortcutFixture,
+    '',
+    '[help]: /guide/',
+  ].join('\n');
+
+  const guide = JSON.parse(serializeGuide(source));
+  assert.equal(serializeGuide(source.replaceAll('\n', '\r\n')), serializeGuide(source));
+  assert.deepEqual(guide.intro, ['开头。']);
+  assert.deepEqual(guide.sections.map(({ id, title }: { id: string; title: string }) => [id, title]), [
+    ['start', '新的标题'],
+    ['新章节', '新章节'],
+    ['shortcuts', '快捷键'],
+  ]);
+  assert.match(guide.sections[0].body.html, /## 正文中的代码/u);
+  assert.match(guide.sections[1].body.html, /<a href="\/guide\/">查阅<\/a>/u);
+  assert.deepEqual(guide.sections[2].body.text, ['使用帮助。']);
+  assert.match(guide.sections[2].afterTable.html, /<strong>确认<\/strong>后写入。/u);
+  assert.deepEqual(guide.shortcuts.rows, [['保存', '⌘ S', 'Ctrl+S']]);
+});
+
+test('使用帮助拒绝冲突锚点和录入错误的快捷键', () => {
+  const repeated = '## 另一节\n\n<!-- guide-id: shortcuts -->\n\n';
+  assert.throws(() => serializeGuide(shortcutFixture + '\n\n' + repeated), /冲突的章节标识/u);
+  assert.throws(() => serializeGuide(shortcutFixture.replace('Ctrl+S |', 'Ctrl+S | 额外内容 |')), /需要三列/u);
+  assert.throws(() => serializeGuide(shortcutFixture.replace('Ctrl+S |', ' |')), /每行需要操作和两个平台值/u);
+  const duplicate = shortcutFixture.replace('| 保存 | ⌘ S | Ctrl+S |', '| 保存 | ⌘ S | Ctrl+S |\n| 保存 | A | B |');
+  assert.throws(() => serializeGuide(duplicate), /重复操作/u);
 });

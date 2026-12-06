@@ -6,6 +6,8 @@ use std::sync::Arc;
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use rune::{Cx, El, Env, FontSmoothing, Runtime};
 
+use crate::chart::{RasterScale, SIZE};
+
 pub(super) use crate::workspace::ImageSnapshot as Snapshot;
 
 struct ExportView {
@@ -50,7 +52,7 @@ fn rasterize_with_checkpoints(
     scale: u32,
     mut checkpoint: impl FnMut(RasterStage),
 ) -> Result<Raster, String> {
-    let scale = scale.clamp(1, 3) as f32;
+    let scale = RasterScale::new(scale);
     let language = snapshot.chinese_variant().tag();
     let state = ExportView {
         snapshot,
@@ -58,13 +60,17 @@ fn rasterize_with_checkpoints(
     };
     let text = crate::fonts::text_system(language);
     checkpoint(RasterStage::TextSetup);
-    let size = crate::chart::SIZE;
     let mut runtime = {
         // 只固定视图构建和文字排版阶段，GPU 准备、绘制与读回不占用界面语言锁。
         let _language = crate::fonts::language_scope(language);
         let _locale = crate::i18n::scope(state.snapshot.chinese_variant());
-        let mut runtime =
-            Runtime::with_text(state, view, (size, size), Env::new(false, scale), text);
+        let mut runtime = Runtime::with_text(
+            state,
+            view,
+            (SIZE, SIZE),
+            Env::new(false, scale.pixels_per_point()),
+            text,
+        );
         runtime.set_font_smoothing(FontSmoothing::Off);
         runtime.set_srgb_blend(true);
         runtime.frame(0.0);
@@ -75,7 +81,7 @@ fn rasterize_with_checkpoints(
     let gpu = Gpu::try_new(Gpu::instance(), None)?;
     checkpoint(RasterStage::Device);
     let format = OFFSCREEN_FORMAT.remove_srgb_suffix();
-    let pixels = (crate::chart::SIZE * scale) as u32;
+    let pixels = scale.pixel_side();
     let target = Offscreen::with_format(&gpu.device, pixels, pixels, format);
     let mut renderer = Renderer::new(&gpu.device, format);
     renderer.set_srgb_blend(true);

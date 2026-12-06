@@ -4,6 +4,7 @@ mod color_inputs;
 mod color_panel;
 mod color_sliders;
 mod comments;
+mod dirty_comparison;
 mod draft;
 mod feature_binding;
 mod i18n_cache;

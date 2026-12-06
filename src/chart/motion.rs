@@ -1,6 +1,7 @@
 //! 屏幕命盘过渡；输出快照复用几何但不启用这些动画轨道。
 
 use rune::{El, Spring, SpringPair, Transition, el, text};
+use zhiji_core::StarId;
 
 use super::{Label, text_style};
 
@@ -13,7 +14,7 @@ pub(super) const CHANGE: SpringPair = SpringPair::new(
 
 #[derive(Clone, Copy)]
 pub(super) enum LabelMotion {
-    Star(&'static str),
+    Star(StarId),
     Palace(zhiji_core::Branch, &'static str, &'static str),
     Travel,
     Slide,
@@ -70,14 +71,14 @@ pub(super) fn arrow_transition() -> Transition {
 
 /// 将非空星名标签和可选飞宫高亮组合为同一动画组。
 pub(super) fn star(
-    name: &str,
+    star: StarId,
     labels: Vec<Label>,
     highlight: Option<([f32; 4], rune::Color)>,
 ) -> El {
     let x = labels[0].x;
     let y = labels[0].y;
     let mut group = el()
-        .key(format!("star-{name}"))
+        .key(format!("star-{}", star.reference_name()))
         .absolute(x, y)
         .size(16.0, 32.0)
         .motion(TRAVEL)

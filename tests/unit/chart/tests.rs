@@ -158,6 +158,104 @@ fn tianxiang_and_tianfu_share_default_gray_ink() {
 }
 
 #[test]
+/// 全盘简繁字形沿用参考表现，主题和飞宫高亮使用同一星曜身份。
+fn chart_star_identity_survives_language_and_theme_changes() {
+    use StarId::*;
+    use zhiji_core::{Branch, Input, Month, Stem, calculate};
+
+    let stem = Stem::from_index(8).unwrap();
+    let branch = Branch::from_index(2).unwrap();
+    let chart = calculate(&Input {
+        stem: Some(stem),
+        ziwei: Some(branch),
+        month: Month::new(1),
+        hour: Branch::from_index(0),
+        ..Input::default()
+    });
+    let stars = chart
+        .palaces
+        .iter()
+        .flat_map(|palace| &palace.stars)
+        .collect::<Vec<_>>();
+    assert_eq!(stars.len(), 18);
+    let flying = Flying {
+        branch,
+        stars: stem.transformed_star_ids(),
+    };
+    let display = Display::default();
+    let palette = Palette::default();
+    let view = ChartView {
+        chart: &chart,
+        display: &display,
+        palette: &palette,
+        flying: None,
+    };
+    let grouped_ink = [
+        (ColorToken::ChartZiwei, &[Ziwei][..]),
+        (
+            ColorToken::ChartNeutralStar,
+            &[Tianfu, Tianxiang, Qisha][..],
+        ),
+        (
+            ColorToken::ChartLiteraryStar,
+            &[Zuofu, Youbi, Wenchang, Wenqu][..],
+        ),
+    ];
+    for variant in [ChineseVariant::Simplified, ChineseVariant::Traditional] {
+        let _variant = crate::i18n::scope(variant);
+        for night in [false, true] {
+            let drawing =
+                chart_drawing_with_motion(view, 2.0, night, true, InwardLabelPosition::default());
+            for star in &stars {
+                let glyphs = drawing.labels.iter().filter(|label| {
+                    matches!(label.motion, motion::LabelMotion::Star(id) if id == star.id)
+                }).collect::<Vec<_>>();
+                let expected = crate::i18n::chart_t(star.name());
+                assert_eq!(
+                    glyphs
+                        .iter()
+                        .map(|label| label.value.as_str())
+                        .collect::<String>(),
+                    expected
+                );
+                let ink = grouped_ink
+                    .iter()
+                    .find_map(|(ink, ids)| ids.contains(&star.id).then_some(*ink))
+                    .unwrap_or(BLACK);
+                for (index, glyph) in glyphs.into_iter().enumerate() {
+                    assert_eq!(glyph.key, format!("star-{}-{index}", star.name()));
+                    assert_eq!(glyph.ink, ink.resolve(night));
+                }
+            }
+            let highlighted = chart_drawing_with_motion(
+                ChartView {
+                    flying: Some(flying),
+                    ..view
+                },
+                2.0,
+                night,
+                true,
+                InwardLabelPosition::default(),
+            );
+            assert_eq!(highlighted.highlights.len(), 4);
+            for id in flying.stars {
+                assert!(
+                    highlighted
+                        .highlights
+                        .iter()
+                        .any(|(star, _, _)| *star == id)
+                );
+                let mut glyphs = highlighted.labels.iter().filter(|label| {
+                    matches!(label.motion, motion::LabelMotion::Star(star) if star == id)
+                }).peekable();
+                assert!(glyphs.peek().is_some());
+                assert!(glyphs.all(|glyph| glyph.ink == WHITE.resolve(night)));
+            }
+        }
+    }
+}
+
+#[test]
 /// 验证显示开关改变内容且单字仍按参考位置对齐。
 fn display_controls_change_chart_content_and_single_character_alignment() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
@@ -378,13 +476,13 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
     let mut chart = zhiji_core::calculate(&zhiji_core::Input::default());
     chart.palaces[3].stars = vec![
         Star {
-            name: "紫微",
+            id: StarId::Ziwei,
             birth: None,
             outward: None,
             inward: Some(Transformation::A),
         },
         Star {
-            name: "天相",
+            id: StarId::Tianxiang,
             birth: None,
             outward: None,
             inward: Some(Transformation::B),
@@ -465,13 +563,13 @@ fn outward_labels_follow_the_visible_star_order() {
     for index in [1, 2, 4, 7, 8, 11] {
         chart.palaces[index].stars = vec![
             Star {
-                name: "天同",
+                id: StarId::Tiantong,
                 birth: Some(Transformation::B),
                 outward: Some(Transformation::B),
                 inward: None,
             },
             Star {
-                name: "巨門",
+                id: StarId::Jumen,
                 birth: Some(Transformation::D),
                 outward: Some(Transformation::D),
                 inward: None,

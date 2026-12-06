@@ -8,13 +8,14 @@ mod motion;
 mod palace;
 mod seal;
 
-pub(crate) use coordinates::SIZE;
+pub(crate) use coordinates::{ChartMenuAnchor, ChartPoint, RasterScale, SIZE};
 pub(crate) use geometry::{Layout, palace_rect};
 pub(crate) use seal::{SealAppearance, SealImages, SealPreset, seal_images};
 
 use rune::{Color, El, LineCap, Shape, TextStyle, canvas, el, text};
 #[cfg(test)]
 use zhiji_core::Chart;
+use zhiji_core::StarId;
 use zhiji_ui::ColorToken;
 
 #[cfg(test)]
@@ -72,7 +73,7 @@ struct Drawing {
     animated: bool,
     vertical_ink_offset: f32,
     arrows: Vec<(String, Shape)>,
-    highlights: Vec<(&'static str, [f32; 4], Color)>,
+    highlights: Vec<(StarId, [f32; 4], Color)>,
 }
 
 /// 创建命盘固定字号的字体样式，与界面字号缩放分离。
@@ -105,9 +106,9 @@ impl Label {
 
 impl Drawing {
     /// 静态绘制直接填色，动画绘制则保留独立飞宫高亮轨道。
-    fn color_rect(&mut self, name: &'static str, bounds: [f32; 4], fill: Color) {
+    fn color_rect(&mut self, star: StarId, bounds: [f32; 4], fill: Color) {
         if self.animated {
-            self.highlights.push((name, bounds, fill));
+            self.highlights.push((star, bounds, fill));
             return;
         }
         let [x, y, width, height] = bounds;
@@ -471,19 +472,19 @@ pub(crate) fn render_with_motion(
     let mut labels = drawing.labels.into_iter().peekable();
     while let Some(label) = labels.next() {
         if animated {
-            if let motion::LabelMotion::Star(name) = label.motion {
+            if let motion::LabelMotion::Star(star) = label.motion {
                 let mut group = vec![label];
                 while labels.peek().is_some_and(
-                    |next| matches!(next.motion, motion::LabelMotion::Star(other) if other == name),
+                    |next| matches!(next.motion, motion::LabelMotion::Star(other) if other == star),
                 ) {
                     group.push(labels.next().expect("peeked star label"));
                 }
                 let highlight = drawing
                     .highlights
                     .iter()
-                    .find(|(star, _, _)| *star == name)
+                    .find(|(other, _, _)| *other == star)
                     .map(|(_, bounds, fill)| (*bounds, *fill));
-                content = content.child(motion::star(name, group, highlight));
+                content = content.child(motion::star(star, group, highlight));
             } else if let motion::LabelMotion::Palace(slot, role, name) = label.motion {
                 let mut group = vec![label];
                 while labels.peek().is_some_and(|next| matches!(next.motion,

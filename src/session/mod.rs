@@ -205,7 +205,7 @@ impl Session {
                 .and_then(|palace| palace.stem)
                 .map(|stem| Flying {
                     branch: flying.branch,
-                    stars: stem.transformed_stars(),
+                    stars: stem.transformed_star_ids(),
                 })
         });
     }
@@ -309,7 +309,7 @@ impl Session {
                 .and_then(|palace| palace.stem)
                 .map(|stem| Flying {
                     branch,
-                    stars: stem.transformed_stars(),
+                    stars: stem.transformed_star_ids(),
                 })
         };
     }

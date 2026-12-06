@@ -1,7 +1,7 @@
 //! 命盘显示开关、自化方向和飞宫四化状态。
 
 use crate::transformation;
-use zhiji_core::{Branch, Input, Stem, Transformation};
+use zhiji_core::{Branch, Input, StarId, Transformation};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Visibility {
@@ -122,27 +122,19 @@ impl Display {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Flying {
     pub(crate) branch: Branch,
-    pub(crate) stars: [&'static str; 4],
+    pub(crate) stars: [StarId; 4],
 }
 
 impl Flying {
-    /// 将外部星名归一到四化表中的静态字符串，未知名称返回空值。
-    pub(crate) fn known_star(name: &str) -> Option<&'static str> {
-        (0..10)
-            .filter_map(Stem::from_index)
-            .flat_map(Stem::transformed_stars)
-            .find(|star| *star == name)
-    }
-
     /// 检查飞宫四颗星是否均属于已知四化星表。
     pub(crate) fn has_known_stars(&self) -> bool {
         self.stars
-            .iter()
-            .all(|star| Self::known_star(star).is_some())
+            .into_iter()
+            .all(StarId::participates_in_transformations)
     }
 
     /// 查找当前飞宫对指定星的四化类型，不在四化组中时为空。
-    pub(crate) fn transformation_for(&self, star: &str) -> Option<Transformation> {
+    pub(crate) fn transformation_for(&self, star: StarId) -> Option<Transformation> {
         Transformation::ALL
             .into_iter()
             .find(|value| self.stars[transformation::index(*value)] == star)

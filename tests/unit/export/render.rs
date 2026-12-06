@@ -375,19 +375,43 @@ fn report_export_rss(run: usize) {
 
 #[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
-/// 验证所有支持倍率都影响输出像素尺寸。
+/// 验证拖动后固定命盘坐标在所有支持倍率的 PNG 上落到对应像素。
 fn rasterizer_honors_every_export_scale() {
-    let state = AppState::with_input(crate::scenes::sample_input(false));
-    let snapshot = crate::workspace::ImageSnapshot::from(state.workspace.session().snapshot());
+    use crate::annotation::{Ink, Mark, MarkKind, Weight};
+
+    let mut state = AppState::with_input(crate::scenes::sample_input(false));
+    state.workspace.marking_mut_for_test().restore(
+        vec![Mark {
+            ink: Ink::Custom(18, 52, 86),
+            weight: Weight::Medium,
+            stroke_width: 5.0,
+            kind: MarkKind::Line([270.0, 290.0], [430.0, 290.0]),
+        }],
+        true,
+    );
+    let snapshot = state.workspace.capture_export_image();
+    let dir = tempfile::tempdir().unwrap();
     for scale in 1..=3 {
-        let raster = rasterize(snapshot.clone(), scale).unwrap();
-        assert_eq!(
-            (raster.width, raster.height),
-            (
-                (crate::chart::SIZE * scale as f32) as u32,
-                (crate::chart::SIZE * scale as f32) as u32
-            )
-        );
+        let path = dir.path().join(format!("chart-{scale}x.png"));
+        save(
+            snapshot.clone(),
+            &path,
+            rasterize,
+            scale,
+            &super::super::CommitControl::default(),
+        )
+        .unwrap();
+        let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+        let mut reader = png::Decoder::new(file).read_info().unwrap();
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut rgba).unwrap();
+        let side = 660 * scale;
+        assert_eq!((info.width, info.height), (side, side));
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        let pixel = |x, y| rgba.as_chunks::<4>().0[(y * side + x) as usize];
+        let ink = [18, 52, 86, 255];
+        assert_eq!(pixel(350 * scale, 290 * scale), ink);
+        assert_ne!(pixel(315 * scale, 240 * scale), ink);
     }
 }
 

@@ -502,6 +502,41 @@ fn canceling_the_save_before_new_draft_keeps_the_current_document() {
 }
 
 #[test]
+fn saving_an_annotation_freezes_committed_text_without_ime_preedit() {
+    let mut runtime =
+        runtime_with_app_fonts(AppState::with_input(sample_input(false)), (1300.0, 800.0));
+    runtime.on_key = Some(on_key);
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+    tap(&mut runtime, "mark-tool-text");
+    super::marking::click_chart(&mut runtime, (220.0, 200.0));
+    runtime.ime(rune::Ime::Commit("已确认".into()));
+    runtime.ime(rune::Ime::Preedit("ming".into(), Some((4, 4)), Vec::new()));
+    runtime.frame(0.0);
+    let (_, edit) = runtime.state.workspace.marking().text().unwrap();
+    assert_eq!(edit.text, "已确认");
+    assert!(edit.preedit().is_some());
+
+    runtime.update(AppState::request_save_draft);
+    assert_eq!(runtime.file_dialog().unwrap().0, FileDialogKind::Save);
+    assert!(runtime.state.workspace.marking().text().is_none());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ime.ziwei");
+    runtime.resolve_file_dialog(Some(path.clone())).unwrap();
+    wait_draft(&mut runtime);
+    let document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(document["marks"][0]["kind"]["Text"]["value"], "已确认");
+    assert!(!runtime.state.document_modified());
+
+    tap(&mut runtime, "mark-undo");
+    assert!(runtime.state.workspace.marking().marks().is_empty());
+    assert!(runtime.state.document_modified());
+    tap(&mut runtime, "mark-redo");
+    assert!(!runtime.state.document_modified());
+}
+
+#[test]
 /// 验证无效草稿不替换当前工作区。
 fn invalid_draft_does_not_replace_current_workspace() {
     let directory = tempfile::tempdir().unwrap();
