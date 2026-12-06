@@ -1,6 +1,7 @@
 //! 工作区动作，协调临时编辑、菜单及布局状态。
 
 use crate::annotation::{menu::ContextAction, selection::SelectionAction, toolbar::ToolbarAction};
+use crate::chart::{ChartMenuAnchor, ChartPoint};
 use crate::session::Action;
 
 use super::Workspace;
@@ -14,14 +15,10 @@ pub(super) enum WorkspaceMenu {
     Divination {
         failed: bool,
     },
-    MarkingContext {
-        point: rune::PointerPress,
-        position: [f32; 2],
-    },
+    MarkingContext(ChartMenuAnchor),
     ChartContext {
         index: Option<usize>,
-        point: rune::PointerPress,
-        position: [f32; 2],
+        anchor: ChartMenuAnchor,
     },
 }
 
@@ -79,7 +76,10 @@ impl Workspace {
                     let bounds = crate::annotation::geometry::bounds(mark);
                     let position =
                         std::array::from_fn(|axis| (bounds.min[axis] + bounds.max[axis]) / 2.0);
-                    self.open_marking_context_menu(point, position);
+                    self.open_marking_context_menu(ChartMenuAnchor {
+                        window: point,
+                        chart: ChartPoint::new(position),
+                    });
                     true
                 } else {
                     false
@@ -167,32 +167,22 @@ impl Workspace {
     }
 
     /// 返回标注右键的窗口位置与盘面位置。
-    pub(crate) fn marking_context_menu(&self) -> Option<(rune::PointerPress, [f32; 2])> {
+    pub(crate) fn marking_context_menu(&self) -> Option<ChartMenuAnchor> {
         match self.ui.menu {
-            WorkspaceMenu::MarkingContext { point, position } => Some((point, position)),
+            WorkspaceMenu::MarkingContext(anchor) => Some(anchor),
             _ => None,
         }
     }
 
     /// 打开标注右键菜单并替换当前菜单。
-    pub(super) fn open_marking_context_menu(
-        &mut self,
-        point: rune::PointerPress,
-        position: [f32; 2],
-    ) {
-        self.ui.menu = WorkspaceMenu::MarkingContext { point, position };
+    pub(super) fn open_marking_context_menu(&mut self, anchor: ChartMenuAnchor) {
+        self.ui.menu = WorkspaceMenu::MarkingContext(anchor);
     }
 
     /// 返回右键命中的宫位、窗口坐标与命盘坐标。
-    pub(super) fn chart_context_menu(
-        &self,
-    ) -> Option<(Option<usize>, rune::PointerPress, [f32; 2])> {
+    pub(super) fn chart_context_menu(&self) -> Option<(Option<usize>, ChartMenuAnchor)> {
         match self.ui.menu {
-            WorkspaceMenu::ChartContext {
-                index,
-                point,
-                position,
-            } => Some((index, point, position)),
+            WorkspaceMenu::ChartContext { index, anchor } => Some((index, anchor)),
             _ => None,
         }
     }
@@ -201,15 +191,10 @@ impl Workspace {
     pub(super) fn open_chart_context_menu(
         &mut self,
         index: Option<usize>,
-        point: rune::PointerPress,
-        position: [f32; 2],
+        anchor: ChartMenuAnchor,
     ) {
         self.finish_transient_edits();
-        self.ui.menu = WorkspaceMenu::ChartContext {
-            index,
-            point,
-            position,
-        };
+        self.ui.menu = WorkspaceMenu::ChartContext { index, anchor };
     }
 
     /// 判断工作区当前是否有菜单打开。

@@ -1,11 +1,13 @@
 //! 屏幕命盘的宫位操作、标注交互及文字编辑层。
 
-use rune::{Curve, Cx, El, LoopSpec, PointerPress, Tx, el};
+use rune::{Curve, Cx, El, LoopSpec, Tx, el};
 use zhiji_ui::{ColorToken, color, input, menu_item, menu_panel};
 
 use super::WorkspaceHost;
 use crate::annotation::{Marking, Tool, selection::SelectionAction};
-use crate::chart::{Layout, SIZE, SealImages, palace_rect, render_with_motion};
+use crate::chart::{
+    ChartMenuAnchor, ChartPoint, Layout, SIZE, SealImages, palace_rect, render_with_motion,
+};
 use crate::i18n::{LocalizedEl, t};
 use crate::session::Action;
 use crate::workspace::Workspace;
@@ -24,7 +26,8 @@ fn selection_action<S: WorkspaceHost>(state: &mut S, action: SelectionAction) ->
 }
 
 /// 使用盘面局部坐标命中宫位，中央和外边距不属于任何一宫。
-fn palace_at([x, y]: [f32; 2]) -> Option<usize> {
+fn palace_at(position: ChartPoint) -> Option<usize> {
+    let [x, y] = position.xy();
     (0..12).find(|&index| {
         let [left, top, width, height] = palace_rect(index);
         x >= left && x < left + width && y >= top && y < top + height
@@ -35,12 +38,11 @@ fn palace_at([x, y]: [f32; 2]) -> Option<usize> {
 fn open_chart_menu<S: WorkspaceHost>(
     state: &mut S,
     index: Option<usize>,
-    point: PointerPress,
-    position: [f32; 2],
+    anchor: ChartMenuAnchor,
     tx: &mut Tx,
 ) {
     let workspace = state.workspace_mut();
-    workspace.open_chart_context_menu(index, point, position);
+    workspace.open_chart_context_menu(index, anchor);
     if index.is_some() && workspace.session().chart().main.is_some() {
         tx.focus(SET_DECADE, tx.focus_visible());
     } else if workspace.comments.can_add() {
@@ -54,12 +56,12 @@ pub(crate) fn chart_context<S: WorkspaceHost>(
     workspace: &Workspace,
     window_size: Option<(f32, f32)>,
 ) -> Option<El> {
-    let (index, point, position) = workspace.chart_context_menu()?;
+    let (index, anchor) = workspace.chart_context_menu()?;
     let chart = workspace.session().chart();
     let (width, height) = window_size.unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE);
-    let x = point.x.clamp(0.0, (width - 164.0).max(0.0));
+    let x = anchor.window.x.clamp(0.0, (width - 164.0).max(0.0));
     let menu_height = if index.is_some() { 74.0 } else { 42.0 };
-    let y = point.y.clamp(0.0, (height - menu_height).max(0.0));
+    let y = anchor.window.y.clamp(0.0, (height - menu_height).max(0.0));
     let trigger = index.map_or_else(|| "mark-more".to_owned(), |i| format!("palace-{i}"));
     let mut menu = menu_panel()
         .key(if index.is_some() {
@@ -93,20 +95,20 @@ pub(crate) fn chart_context<S: WorkspaceHost>(
             .role("menuitem"),
         );
     }
-    Some(menu.child(comment_entry::<S>(workspace, position, trigger)))
+    Some(menu.child(comment_entry::<S>(workspace, anchor.chart, trigger)))
 }
 
 /// 让宫位、盘面空白和既有标注共用同一个批注入口。
 pub(crate) fn comment_entry<S: WorkspaceHost>(
     workspace: &Workspace,
-    position: [f32; 2],
+    position: ChartPoint,
     trigger: String,
 ) -> El {
     menu_item(
         ADD_COMMENT,
         t("添加批注…"),
         workspace.comments.can_add(),
-        move |state: &mut S, tx| super::comments::start(state, position, trigger.clone(), tx),
+        move |state: &mut S, tx| super::comments::start(state, position.xy(), trigger.clone(), tx),
     )
     .role("menuitem")
 }
@@ -137,7 +139,8 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
             .absolute(0.0, 0.0)
             .a11y_hidden()
             .on_secondary_press_local(|state: &mut S, pointer, tx| {
-                open_chart_menu(state, None, pointer.window(), [pointer.x, pointer.y], tx);
+                let anchor = ChartMenuAnchor::from_element(pointer, [0.0, 0.0]);
+                open_chart_menu(state, None, anchor, tx);
             }),
     );
     for (i, palace) in view.chart.palaces.iter().enumerate() {
@@ -148,13 +151,8 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
             .size(width, height)
             .absolute(x, y)
             .on_secondary_press_local(move |state: &mut S, pointer, tx| {
-                open_chart_menu(
-                    state,
-                    Some(i),
-                    pointer.window(),
-                    [x + pointer.x, y + pointer.y],
-                    tx,
-                )
+                let anchor = ChartMenuAnchor::from_element(pointer, [x, y]);
+                open_chart_menu(state, Some(i), anchor, tx);
             });
         if palace.stem.is_some() {
             let branch = palace.branch;
@@ -202,21 +200,24 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                 .focusable(true)
                 .tab_index(-1)
                 .on_pointer_move_local(|state: &mut S, pointer, tx| {
-                    if marking_mut(state).update_cursor([pointer.x, pointer.y]) {
+                    let position = ChartPoint::from_element(pointer, [0.0, 0.0]);
+                    if marking_mut(state).update_cursor(position.xy()) {
                         tx.instant();
                     } else {
                         tx.live_only();
                     }
                 })
                 .on_secondary_press_local(|state: &mut S, pointer, tx| {
-                    let position = [pointer.x, pointer.y];
-                    if state.workspace_mut().marking_edit().select_at(position) {
-                        state
-                            .workspace_mut()
-                            .open_marking_context_menu(pointer.window(), position);
+                    let anchor = ChartMenuAnchor::from_element(pointer, [0.0, 0.0]);
+                    if state
+                        .workspace_mut()
+                        .marking_edit()
+                        .select_at(anchor.chart.xy())
+                    {
+                        state.workspace_mut().open_marking_context_menu(anchor);
                         tx.instant();
                     } else {
-                        open_chart_menu(state, palace_at(position), pointer.window(), position, tx);
+                        open_chart_menu(state, palace_at(anchor.chart), anchor, tx);
                     }
                 })
                 .on_drag(|state: &mut S, drag, tx| {
@@ -228,13 +229,14 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                         }
                         _ => workspace.marking_mut(),
                     };
+                    // 拖动绑定在命盘原点的覆盖层，Rune 回传的局部点就是未缩放的命盘点。
                     if let Some(position) = marking.interact(
                         drag.phase,
                         drag.cancelled(),
                         [drag.x, drag.y],
                         drag.clicks,
                         tx.mods().shift,
-                    ) && let Some(index) = palace_at(position)
+                    ) && let Some(index) = palace_at(ChartPoint::new(position))
                     {
                         let palace = &state.workspace().session().chart().palaces[index];
                         if palace.stem.is_some() {
