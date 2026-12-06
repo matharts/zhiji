@@ -1088,6 +1088,33 @@ fn input_editor_view_search_returns_paths_and_keyboard_selects_city() {
 }
 
 #[test]
+/// 改搜另一座城市时必须先选择新结果，才能确认暂存的地点。
+fn birthplace_confirm_requires_a_choice_after_search_changes() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "birthplace-overseas");
+    key(&mut runtime, Key::Text("Amsterdam".into()));
+    tap(&mut runtime, "birthplace-result-0");
+    tap(&mut runtime, "birthplace-search");
+    key(&mut runtime, Key::Text("Havana".into()));
+    tap(&mut runtime, "birthplace-confirm");
+    assert_eq!(runtime.state.source.draft.popup, DatePopup::Birthplace);
+    assert!(runtime.state.source.draft.places.committed().is_none());
+    tap(&mut runtime, "birthplace-result-0");
+    tap(&mut runtime, "birthplace-confirm");
+    assert_eq!(
+        runtime
+            .state
+            .source
+            .draft
+            .places
+            .committed()
+            .unwrap()
+            .timezones,
+        ["America/Havana"]
+    );
+}
+
+#[test]
 /// 验证海外搜索的确认、取消、重开、模式切换和焦点。
 fn input_editor_view_overseas_search_commits_only_on_confirm_and_escape_is_nested() {
     let mut runtime = runtime();
