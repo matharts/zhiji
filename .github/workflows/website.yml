@@ -6,6 +6,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      probe_update_upload:
+        description: 用独立的小文件诊断 COS 更新包分块上传
+        type: boolean
+        default: false
       mirror_latest_updates:
         description: 将 GitHub 最新正式版的签名更新同步到国内镜像
         type: boolean
@@ -110,7 +114,7 @@ jobs:
           name: website-dist
           path: dist
       - name: Verify latest signed update assets
-        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates
+        if: steps.revision.outputs.current == 'true' && inputs.mirror_latest_updates && !inputs.probe_update_upload
         working-directory: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -146,6 +150,7 @@ jobs:
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
           GH_TOKEN: ${{ github.token }}
+          PROBE_UPDATE_UPLOAD: ${{ inputs.probe_update_upload }}
         shell: bash
         run: |
           : "${TENCENT_SECRET_ID:?请在 website-production 环境配置 TENCENT_SECRET_ID}"
@@ -175,6 +180,10 @@ jobs:
           # 先上传页面引用的资源，再更新 HTML。保留已有对象，供旧页面继续加载。
           coscli=("$RUNNER_TEMP/coscli" --config-path "$config" --bucket-type COS)
           destination="cos://$COS_BUCKET/"
+          if [[ "$PROBE_UPDATE_UPLOAD" == true ]]; then
+            bash source/website/scripts/probe-cos-upload.sh "$config" "$destination" "$WEBSITE_URL"
+            exit
+          fi
           "${coscli[@]}" cp ./dist/ "$destination" --recursive --skip-dir --exclude '\.(html|js|css)$'
           # 浏览器会校验模块脚本和样式的 MIME 类型，上传时明确指定。
           "${coscli[@]}" cp ./dist/ "$destination" --recursive --skip-dir --include '\.js$' \
@@ -235,6 +244,6 @@ jobs:
             done < <(jq -r '.assets[].manifestName' "$RUNNER_TEMP/update-plan.json")
           fi
       - name: Verify public website
-        if: steps.revision.outputs.current == 'true'
+        if: steps.revision.outputs.current == 'true' && !inputs.probe_update_upload
         working-directory: source
         run: mise exec node -- node tools/release/verify-website.ts ../dist "$WEBSITE_URL"
