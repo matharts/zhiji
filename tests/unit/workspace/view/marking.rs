@@ -41,6 +41,29 @@ fn palette_controls_have_animated_neutral_hover() {
 }
 
 #[test]
+fn cancelled_custom_color_drag_restores_the_color_before_applying() {
+    for control in ["mark-custom-hue", "mark-custom-plane"] {
+        let mut ui = runtime();
+        tap(&mut ui, "mark-tool-rectangle");
+        tap(&mut ui, "mark-custom-color");
+        let original = ui.state.workspace.marking.custom_color.rgb();
+        let ([x, y, w, h], _) = ui.presented(control).unwrap();
+        ui.pointer_down(x + w * 0.45, y + h / 2.0);
+        ui.pointer_move(x + w * 0.1, y + h / 2.0);
+        ui.frame(0.0);
+        assert_ne!(ui.state.workspace.marking.custom_color.rgb(), original);
+        ui.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        ui.pointer_up(x + w * 0.1, y + h / 2.0);
+        ui.frame(0.0);
+        tap(&mut ui, "mark-custom-apply");
+        assert_eq!(ui.state.workspace.marking.ink().rgb(), original);
+    }
+}
+
+#[test]
 /// 验证自定义墨色可输入、应用并撤销。
 fn custom_color_can_be_entered_applied_and_undone() {
     let mut runtime = runtime();
