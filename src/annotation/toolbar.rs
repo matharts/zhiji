@@ -2,7 +2,7 @@
 
 use rune::{Align, Curve, Easing, El, Side, col, el, row};
 
-use super::Marking;
+use super::{Marking, custom_color::ColorDrag};
 use crate::annotation::{Ink, Tool, Weight};
 use crate::i18n::{LocalizedEl, t};
 
@@ -12,9 +12,8 @@ pub(crate) enum ToolbarAction {
     Weight(Weight),
     Ink(Ink),
     CustomToggle,
-    CustomHue(f32),
+    CustomDrag(rune::Phase, bool, ColorDrag),
     CustomHueStep(i32),
-    CustomPlane(f32, f32),
     CustomText,
     CustomApply,
     Undo,
@@ -438,11 +437,12 @@ pub(crate) fn custom_picker<S: 'static>(
         picker.saturation,
         picker.value,
     )
-    .on_drag_tx(move |state: &mut S, _, cancelled, (s, v), tx| {
-        if !cancelled {
-            dispatch(state, ToolbarAction::CustomPlane(s, v));
-            tx.instant();
-        }
+    .on_drag_tx(move |state: &mut S, phase, cancelled, (s, v), tx| {
+        dispatch(
+            state,
+            ToolbarAction::CustomDrag(phase, cancelled, ColorDrag::Plane(s, v)),
+        );
+        tx.instant();
     })
     .build();
     let hue = zhiji_ui::HueSlider::new(
@@ -451,11 +451,12 @@ pub(crate) fn custom_picker<S: 'static>(
         picker.pixels.hue_strip(),
         picker.hue,
     )
-    .on_drag_tx(move |state: &mut S, _, cancelled, hue, tx| {
-        if !cancelled {
-            dispatch(state, ToolbarAction::CustomHue(hue));
-            tx.instant();
-        }
+    .on_drag_tx(move |state: &mut S, phase, cancelled, hue, tx| {
+        dispatch(
+            state,
+            ToolbarAction::CustomDrag(phase, cancelled, ColorDrag::Hue(hue)),
+        );
+        tx.instant();
     })
     .on_step_tx(move |state: &mut S, delta, tx| {
         dispatch(state, ToolbarAction::CustomHueStep(delta));

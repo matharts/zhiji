@@ -108,19 +108,14 @@ impl Workspace {
                     picker.set_rgb(color);
                 }
             }
-            ToolbarAction::CustomHue(hue) => {
-                self.marking_mut().custom_color.set_hue(hue);
-                self.marking_mut().custom_color.sync_text();
+            ToolbarAction::CustomDrag(phase, cancelled, color) => {
+                self.marking_mut()
+                    .custom_color
+                    .drag(phase, cancelled, color);
             }
             ToolbarAction::CustomHueStep(delta) => {
                 let picker = &mut self.marking_mut().custom_color;
                 picker.set_hue(picker.hue + delta as f32 / 360.0);
-                picker.sync_text();
-            }
-            ToolbarAction::CustomPlane(saturation, value) => {
-                let picker = &mut self.marking_mut().custom_color;
-                picker.saturation = saturation.clamp(0.0, 1.0);
-                picker.value = value.clamp(0.0, 1.0);
                 picker.sync_text();
             }
             ToolbarAction::CustomText => self.marking_mut().custom_color.read_text(),

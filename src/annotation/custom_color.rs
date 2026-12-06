@@ -1,7 +1,19 @@
 //! 标注工具自定义墨色的暂存状态和像素缓存。
 
 use crate::color::{HsvHue, Rgb};
-use rune::TextEdit;
+use rune::{Phase, TextEdit};
+
+#[derive(Clone, Copy)]
+pub(crate) enum ColorDrag {
+    Hue(f32),
+    Plane(f32, f32),
+}
+
+struct DragStart {
+    hsv: [f32; 3],
+    text: String,
+    valid: bool,
+}
 
 pub(crate) struct CustomColor {
     pub(crate) open: bool,
@@ -11,6 +23,7 @@ pub(crate) struct CustomColor {
     pub(crate) pixels: zhiji_ui::ColorPickerPixels,
     pub(crate) edit: TextEdit,
     pub(crate) valid: bool,
+    drag_start: Option<DragStart>,
 }
 
 impl Default for CustomColor {
@@ -23,6 +36,7 @@ impl Default for CustomColor {
             value: 0.0,
             edit: TextEdit::new(""),
             valid: true,
+            drag_start: None,
             pixels: zhiji_ui::ColorPickerPixels::new(|hue| {
                 let Rgb(r, g, b) = Rgb::from_hsv(hue, 1.0, 1.0);
                 [r, g, b]
@@ -45,6 +59,37 @@ impl CustomColor {
     pub(crate) fn set_hue(&mut self, hue: f32) {
         self.hue = hue.clamp(0.0, 1.0);
         self.refresh_plane();
+    }
+
+    /// 保存手势开始时的 HSV 和输入文本，Esc 或指针取消时恢复原值。
+    pub(crate) fn drag(&mut self, phase: Phase, cancelled: bool, color: ColorDrag) {
+        if phase == Phase::Down {
+            self.drag_start = Some(DragStart {
+                hsv: [self.hue, self.saturation, self.value],
+                text: self.edit.text.clone(),
+                valid: self.valid,
+            });
+        }
+        if cancelled {
+            if let Some(start) = self.drag_start.take() {
+                [self.hue, self.saturation, self.value] = start.hsv;
+                self.refresh_plane();
+                self.edit.replace_text(start.text);
+                self.valid = start.valid;
+            }
+            return;
+        }
+        match color {
+            ColorDrag::Hue(hue) => self.set_hue(hue),
+            ColorDrag::Plane(saturation, value) => {
+                self.saturation = saturation.clamp(0.0, 1.0);
+                self.value = value.clamp(0.0, 1.0);
+            }
+        }
+        self.sync_text();
+        if phase == Phase::Up {
+            self.drag_start = None;
+        }
     }
 
     /// 用当前色相更新饱和度和明度面板，色相未变化时复用缓存。
