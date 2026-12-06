@@ -136,6 +136,15 @@ pub(super) struct OverseasCityChoice {
     pub(super) title: String,
 }
 
+/// 检索键同时收录两套界面实际显示的用字，避免从简体反推原名。
+#[derive(Debug)]
+struct OverseasSearchEntry {
+    place_index: usize,
+    name: String,
+    context: String,
+    search_text: String,
+}
+
 #[derive(Debug)]
 pub(crate) struct PlaceCatalog {
     provinces: Vec<Province>,
@@ -143,6 +152,7 @@ pub(crate) struct PlaceCatalog {
     all_countries: Vec<Country>,
     countries: Vec<Country>,
     overseas_choices: BTreeMap<String, OnceLock<Vec<OverseasCityChoice>>>,
+    overseas_search: OnceLock<Vec<OverseasSearchEntry>>,
     major_city_ids: Option<BTreeSet<String>>,
     timezones: BTreeMap<String, Vec<String>>,
 }
@@ -285,6 +295,7 @@ impl PlaceCatalog {
                 .filter(|code| !is_domestic_code(code))
                 .map(|code| (code, OnceLock::new()))
                 .collect(),
+            overseas_search: OnceLock::new(),
             major_city_ids: None,
             timezones: BTreeMap::new(),
         })
@@ -486,6 +497,34 @@ impl PlaceCatalog {
         })
     }
 
+    /// 首次搜索时为可选城市生成检索键。
+    fn overseas_search_entries(&self) -> &[OverseasSearchEntry] {
+        self.overseas_search.get_or_init(|| {
+            self.places
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !is_domestic_code(p.country()) && self.is_selectable(p))
+                .map(|(place_index, place)| {
+                    let context = format!(
+                        "{} / {} / {}",
+                        self.continent_name(place.country()),
+                        self.country_name(place.country()),
+                        place.region()
+                    );
+                    let name = place.name().to_owned();
+                    let text = format!("{name} {} {context}", place.english_name());
+                    let search_text = search_queries(&text).join("\n");
+                    OverseasSearchEntry {
+                        place_index,
+                        name,
+                        context,
+                        search_text,
+                    }
+                })
+                .collect()
+        })
+    }
+
     /// 搜索国内市县名称或海外双语地名及上下文，结果携带完整路径以区分同名。
     /// 名称命中优先，稳定排序后最多返回 50 项。
     pub(crate) fn search(&self, mode: PlaceMode, query: &str) -> Vec<PlaceSearchResult> {
@@ -530,23 +569,15 @@ impl PlaceCatalog {
                 }
             }
             PlaceMode::Overseas => {
-                for place in &self.places {
-                    if is_domestic_code(place.country()) || !self.is_selectable(place) {
-                        continue;
-                    }
-                    let context = format!(
-                        "{} / {} / {}",
-                        self.continent_name(place.country()),
-                        self.country_name(place.country()),
-                        place.region()
-                    );
-                    if matches_search(
-                        &format!("{} {} {}", place.name(), place.english_name(), context),
-                        &queries,
-                    ) {
+                for entry in self.overseas_search_entries() {
+                    if queries
+                        .iter()
+                        .any(|query| entry.search_text.contains(query))
+                    {
+                        let place = &self.places[entry.place_index];
                         results.push(PlaceSearchResult {
-                            name: place.name().to_owned(),
-                            context,
+                            name: entry.name.clone(),
+                            context: entry.context.clone(),
                             target: PlaceSearchTarget::Selection(PlaceSelection::Overseas {
                                 country: place.country().to_owned(),
                                 region: place.region().to_owned(),

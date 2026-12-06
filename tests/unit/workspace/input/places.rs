@@ -744,3 +744,13 @@ fn official_domestic_divisions_keep_current_names_and_direct_jurisdiction() {
     assert!(catalog.city("cn:500000", "cn:500112").is_none());
     assert!(catalog.province("cn:710000").unwrap().cities.is_empty());
 }
+
+#[test]
+/// 海外城市可按简体显示名查找。
+fn overseas_display_name_is_searchable() {
+    let catalog = catalog();
+    let results = catalog.search(PlaceMode::Overseas, "东比夫里");
+    assert!(results.iter().any(|r| matches!(&r.target,
+        PlaceSearchTarget::Selection(PlaceSelection::Overseas { city, .. }) if city == "1272423"
+    )));
+}
