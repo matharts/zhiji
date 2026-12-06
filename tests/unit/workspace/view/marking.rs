@@ -135,6 +135,97 @@ pub(super) fn click_chart(runtime: &mut Runtime<AppState>, position: (f32, f32))
 }
 
 #[test]
+fn scaled_palace_menu_preserves_the_window_anchor_and_chart_position() {
+    for (size, pixels_per_point) in [((1300.0, 800.0), 1.0), ((900.0, 600.0), 2.0)] {
+        let mut runtime = Runtime::new(
+            AppState::with_input(sample_input(true)),
+            view,
+            size,
+            Env::new(false, pixels_per_point),
+        );
+        runtime.frame(0.0);
+
+        let [left, top, _, _] = crate::chart::palace_rect(5);
+        let position = (left + 41.0, top + 63.0);
+        let (x, y) = chart_point(&runtime, position.0, position.1);
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.frame(0.0);
+
+        let (palace, anchor) = runtime.state.workspace.chart_context_menu().unwrap();
+        assert_eq!(palace, Some(5));
+        assert_eq!((anchor.window.x, anchor.window.y), (x, y));
+        let [chart_x, chart_y] = anchor.chart.xy();
+        // 窗口上子元素的独立布局取整会带来不足 0.05 命盘点的差异。
+        assert!(
+            (chart_x - position.0).abs() < 0.05 && (chart_y - position.1).abs() < 0.05,
+            "viewport {size:?} at DPR {pixels_per_point}: expected {position:?}, got [{chart_x}, {chart_y}]"
+        );
+    }
+}
+
+#[test]
+fn dragging_a_mark_at_different_scales_keeps_its_reopened_draft_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let sizes = [(1300.0, 800.0), (900.0, 600.0)];
+    let build_runtime = |state, size, pixels_per_point| {
+        let mut runtime = Runtime::new(state, view, size, Env::new(false, pixels_per_point));
+        runtime.poll = Some(AppState::poll);
+        runtime.frame(0.0);
+        runtime
+    };
+    for (viewport, size) in sizes.into_iter().enumerate() {
+        for pixels_per_point in [1.0, 2.0] {
+            let mut state = AppState::with_input(sample_input(false));
+            state.workspace.marking.restore(
+                vec![Mark {
+                    ink: Ink::Custom(18, 52, 86),
+                    weight: Weight::Medium,
+                    stroke_width: 5.0,
+                    kind: MarkKind::Line([235.0, 240.0], [395.0, 240.0]),
+                }],
+                true,
+            );
+            let mut runtime = build_runtime(state, size, pixels_per_point);
+
+            click_chart(&mut runtime, (315.0, 240.0));
+            assert_eq!(runtime.state.workspace.marking().selected_index(), Some(0));
+            draw(&mut runtime, (315.0, 240.0), (350.0, 290.0));
+            let moved = runtime.state.workspace.marking().marks()[0].clone();
+            let MarkKind::Line(start, end) = moved.kind else {
+                panic!("保存前应仍为直线标注");
+            };
+            for (actual, expected) in [start, end]
+                .into_iter()
+                .flatten()
+                .zip([270.0, 290.0, 430.0, 290.0])
+            {
+                assert!((actual - expected).abs() < 0.001, "{actual} != {expected}");
+            }
+
+            let path = dir
+                .path()
+                .join(format!("scale-{viewport}-{pixels_per_point}.ziwei"));
+            runtime.update(AppState::request_save_draft);
+            runtime.resolve_file_dialog(Some(path.clone())).unwrap();
+            super::draft::wait_draft(&mut runtime);
+
+            let mut reopened = build_runtime(
+                AppState::default(),
+                sizes[1 - viewport],
+                3.0 - pixels_per_point,
+            );
+            reopened.update(AppState::request_open_draft);
+            reopened.resolve_file_dialog(Some(path)).unwrap();
+            super::draft::wait_draft(&mut reopened);
+            assert_eq!(reopened.state.workspace.marking().marks(), &[moved]);
+            click_chart(&mut reopened, (350.0, 290.0));
+            assert_eq!(reopened.state.workspace.marking().selected_index(), Some(0));
+        }
+    }
+}
+
+#[test]
 /// 超长的多字节粘贴保留在输入框，缩短到草稿上限仍可保存、重开和编辑。
 fn oversized_text_paste_can_be_shortened_saved_and_reopened() {
     let directory = tempfile::tempdir().unwrap();

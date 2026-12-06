@@ -357,15 +357,15 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(menu) = menu::divination(state) {
         root = root.child(menu);
     }
-    if let Some((point, position)) = state.workspace.marking_context_menu() {
+    if let Some(anchor) = state.workspace.marking_context_menu() {
         root = root.child(marking_menu::context(
-            point,
+            anchor.window,
             state.window_size,
             state.workspace.marking(),
             context_action,
             chart_workspace::comment_entry::<AppState>(
                 &state.workspace,
-                position,
+                anchor.chart,
                 "annotation-surface".to_owned(),
             ),
         ));

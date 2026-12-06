@@ -8,7 +8,7 @@ mod motion;
 mod palace;
 mod seal;
 
-pub(crate) use coordinates::SIZE;
+pub(crate) use coordinates::{ChartMenuAnchor, ChartPoint, RasterScale, SIZE};
 pub(crate) use geometry::{Layout, palace_rect};
 pub(crate) use seal::{SealAppearance, SealImages, SealPreset, seal_images};
 
