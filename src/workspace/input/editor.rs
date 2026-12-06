@@ -111,10 +111,10 @@ impl InputEditor {
     pub(crate) fn open(&mut self, gender: Gender) {
         self.invalidate_reverse();
         self.today = clock::today();
-        self.zone_choice = None;
         self.draft.open(gender);
         self.step = InputStep::Editing;
         self.step_back = false;
+        self.zone_choice = None;
     }
 
     /// 关闭主面板并清理候选及嵌套提示，保留用户日期草稿。
