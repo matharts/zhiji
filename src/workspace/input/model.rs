@@ -549,6 +549,9 @@ impl PillarDraft {
         if !self.stem_enabled(key) {
             return false;
         }
+        if self.pillar(key).stem == Some(stem) {
+            return true;
+        }
         self.pillars[key.index()].stem = Some(stem);
         if self
             .pillar(key)
