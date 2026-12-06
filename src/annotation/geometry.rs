@@ -25,6 +25,19 @@ pub(crate) fn arrow_wings(a: Point, b: Point) -> Option<[Point; 2]> {
     ])
 }
 
+/// 绘制与命中共用同一闭合折线；单位圆采样只计算一次。
+pub(super) fn ellipse(a: Point, b: Point) -> [Point; 64] {
+    static UNIT: std::sync::LazyLock<[Point; 64]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let angle = i as f32 * std::f32::consts::TAU / 64.0;
+            [angle.cos(), angle.sin()]
+        })
+    });
+    let center = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let radii = [(a[0] - b[0]).abs() / 2.0, (a[1] - b[1]).abs() / 2.0];
+    UNIT.map(|[x, y]| [center[0] + radii[0] * x, center[1] + radii[1] * y])
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {
     pub min: Point,
@@ -284,6 +297,9 @@ pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) ->
         }
         MarkKind::Ellipse(a, b) => {
             let r = Rect::from_points(*a, *b);
+            if !r.contains(p, tolerance) {
+                return false;
+            }
             let rx = r.width() / 2.0;
             let ry = r.height() / 2.0;
             if rx < 0.5 || ry < 0.5 {
@@ -296,7 +312,15 @@ pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) ->
                 return rx.min(ry) <= tolerance;
             }
             let gradient = (dx / rx).hypot(dy / ry) / radius;
-            (radius - 1.0).abs() / gradient <= tolerance
+            if (radius - 1.0).abs() / gradient <= tolerance {
+                return true;
+            }
+            // 在扁椭圆内部，梯度近似可能漏掉可见描边；只补上实际描边覆盖的部分。
+            let points = ellipse(*a, *b);
+            points
+                .iter()
+                .zip(points.iter().cycle().skip(1))
+                .any(|(&a, &b)| distance_to_segment(p, a, b) <= mark.stroke_width / 2.0)
         }
         MarkKind::Text { .. } => bounds(mark, measure).contains(p, 3.0),
     }
