@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::i18n::{LocalizedEl, data_t, label, regular_label, t};
 use rune::{Align, El, Key, KeyEvent, LineCap, Shape, Side, TextEdit, Tx, canvas, col, el, row};
 use zhiji_ui::{
@@ -281,16 +279,15 @@ pub(super) fn popup<S: InputEditorHost>(
         })
 }
 
-#[derive(Clone)]
-struct Column {
+struct Column<'a> {
     title: &'static str,
     empty: &'static str,
-    values: Vec<(String, String)>,
-    selected: Option<String>,
+    values: Vec<(&'static str, &'static str)>,
+    selected: Option<&'a str>,
 }
 
-/// 将国内省市县或海外洲国家城市投影为统一三列数据。
-fn column_data(source: &InputEditor) -> [Column; 3] {
+/// 借用目录中的地点标识和文案，保留每一列当前的暂存选择。
+fn column_data(source: &InputEditor) -> [Column<'_>; 3] {
     let draft = &source.draft.places;
     let Some(catalog) = source.catalog() else {
         return std::array::from_fn(|_| Column {
@@ -308,9 +305,9 @@ fn column_data(source: &InputEditor) -> [Column; 3] {
                 values: catalog
                     .provinces()
                     .iter()
-                    .map(|item| (item.id.clone(), item.name.clone()))
+                    .map(|item| (item.id.as_str(), item.name.as_str()))
                     .collect(),
-                selected: draft.region().map(str::to_owned),
+                selected: draft.region(),
             },
             Column {
                 title: if matches!(
@@ -333,10 +330,10 @@ fn column_data(source: &InputEditor) -> [Column; 3] {
                         province
                             .cities
                             .iter()
-                            .map(|item| (item.id.clone(), item.name.clone()))
+                            .map(|item| (item.id.as_str(), item.name.as_str()))
                             .collect()
                     }),
-                selected: draft.city().map(str::to_owned),
+                selected: draft.city(),
             },
             Column {
                 title: "区／县（可选）",
@@ -353,40 +350,24 @@ fn column_data(source: &InputEditor) -> [Column; 3] {
                         if city.counties.is_empty() {
                             return Vec::new();
                         }
-                        std::iter::once((String::new(), "不选区县".to_owned()))
+                        std::iter::once(("", "不选区县"))
                             .chain(
                                 city.counties
                                     .iter()
-                                    .map(|item| (item.id.clone(), item.name.clone())),
+                                    .map(|item| (item.id.as_str(), item.name.as_str())),
                             )
                             .collect()
                     }),
-                selected: draft
-                    .city()
-                    .map(|_| draft.county().unwrap_or_default().to_owned()),
+                selected: draft.city().map(|_| draft.county().unwrap_or_default()),
             },
         ]
     } else {
-        let cities = draft
-            .country()
-            .map_or_else(Vec::new, |country| catalog.overseas_country_cities(country));
-        let mut name_counts = BTreeMap::new();
-        let mut path_counts = BTreeMap::new();
-        for city in &cities {
-            *name_counts.entry(city.name()).or_insert(0_usize) += 1;
-            *path_counts
-                .entry((city.name(), city.region()))
-                .or_insert(0_usize) += 1;
-        }
         [
             Column {
                 title: "区域",
                 empty: "暂无地区",
-                values: catalog
-                    .continents()
-                    .map(|(code, name)| (code.to_owned(), name.to_owned()))
-                    .collect(),
-                selected: draft.continent().map(str::to_owned),
+                values: catalog.continents().collect(),
+                selected: draft.continent(),
             },
             Column {
                 title: "国家／地区",
@@ -396,33 +377,22 @@ fn column_data(source: &InputEditor) -> [Column; 3] {
                         .countries()
                         .iter()
                         .filter(|country| country.continent == continent)
-                        .map(|country| (country.code.clone(), country.name.clone()))
+                        .map(|country| (country.code.as_str(), country.name.as_str()))
                         .collect()
                 }),
-                selected: draft.country().map(str::to_owned),
+                selected: draft.country(),
             },
             Column {
                 title: "城市",
                 empty: "先选择国家／地区",
-                values: cities
-                    .into_iter()
-                    .map(|item| {
-                        let mut name = item.display_name();
-                        if name_counts.get(item.name()).copied().unwrap_or(0) > 1 {
-                            name.push_str(&format!(" · {}", item.region()));
-                            if path_counts
-                                .get(&(item.name(), item.region()))
-                                .copied()
-                                .unwrap_or(0)
-                                > 1
-                            {
-                                name.push_str(&format!(" · {:.5}°", item.longitude()));
-                            }
-                        }
-                        (item.id().to_owned(), name)
-                    })
-                    .collect(),
-                selected: draft.city().map(str::to_owned),
+                values: draft.country().map_or_else(Vec::new, |country| {
+                    catalog
+                        .overseas_city_choices(country)
+                        .iter()
+                        .map(|city| (city.id.as_str(), city.title.as_str()))
+                        .collect()
+                }),
+                selected: draft.city(),
             },
         ]
     }
@@ -473,8 +443,8 @@ fn columns<S: InputEditorHost>(state: &S, width: f32, list_height: f32) -> El {
             );
         } else {
             for (id, title) in data.values {
-                let selected = data.selected.as_deref() == Some(id.as_str());
-                let title = data_t(&title);
+                let selected = data.selected == Some(id);
+                let title = data_t(title);
                 let key = format!("birthplace-option-{column}-{id}");
                 let terminal = column == 2;
                 let content = row()
@@ -510,7 +480,7 @@ fn columns<S: InputEditorHost>(state: &S, width: f32, list_height: f32) -> El {
                         .content(content)
                         .on_select_tx(move |state: &mut S, tx| {
                             let source = state.input_editor_mut();
-                            choose_column(source, column, &id, tx);
+                            choose_column(source, column, id, tx);
                             tx.instant();
                         })
                         .build(),

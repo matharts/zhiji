@@ -102,12 +102,20 @@ struct MajorCityData {
     ids: BTreeSet<String>,
 }
 
+/// 海外级联使用的未本地化选项，语言切换时由视图重新转换名称。
+#[derive(Debug)]
+pub(super) struct OverseasCityChoice {
+    pub(super) id: String,
+    pub(super) title: String,
+}
+
 #[derive(Debug)]
 pub(crate) struct PlaceCatalog {
     provinces: Vec<Province>,
     places: Vec<OverseasPlace>,
     all_countries: Vec<Country>,
     countries: Vec<Country>,
+    overseas_choices: BTreeMap<String, OnceLock<Vec<OverseasCityChoice>>>,
     major_city_ids: Option<BTreeSet<String>>,
     timezones: BTreeMap<String, Vec<String>>,
 }
@@ -236,19 +244,23 @@ impl PlaceCatalog {
             .iter()
             .map(|place| place.country().to_owned())
             .collect();
-        let mut catalog = Self {
-            provinces: china.provinces,
-            places: world.places,
-            all_countries: countries.countries,
-            countries: Vec::new(),
-            major_city_ids: None,
-            timezones: BTreeMap::new(),
-        };
-        catalog.all_countries.retain(|country| {
+        let mut all_countries = countries.countries;
+        all_countries.retain(|country| {
             !is_domestic_code(&country.code) && country_codes.contains(&country.code)
         });
-        catalog.countries.clone_from(&catalog.all_countries);
-        Ok(catalog)
+        Ok(Self {
+            provinces: china.provinces,
+            places: world.places,
+            countries: all_countries.clone(),
+            all_countries,
+            overseas_choices: country_codes
+                .into_iter()
+                .filter(|code| !is_domestic_code(code))
+                .map(|code| (code, OnceLock::new()))
+                .collect(),
+            major_city_ids: None,
+            timezones: BTreeMap::new(),
+        })
     }
 
     /// 借用国内省级区划列表。
@@ -326,6 +338,39 @@ impl PlaceCatalog {
                 .then(left.id().cmp(right.id()))
         });
         cities
+    }
+    /// 首次展示时为该国排序并消歧，复用与此目录实例同寿命的列表。
+    pub(super) fn overseas_city_choices(&self, country: &str) -> &[OverseasCityChoice] {
+        let Some(choices) = self.overseas_choices.get(country) else {
+            return &[];
+        };
+        choices.get_or_init(|| {
+            let cities = self.overseas_country_cities(country);
+            let mut name_counts = BTreeMap::new();
+            let mut path_counts = BTreeMap::new();
+            for city in &cities {
+                *name_counts.entry(city.name()).or_insert(0_usize) += 1;
+                *path_counts
+                    .entry((city.name(), city.region()))
+                    .or_insert(0_usize) += 1;
+            }
+            cities
+                .into_iter()
+                .map(|city| {
+                    let mut title = city.display_name();
+                    if name_counts[city.name()] > 1 {
+                        title.push_str(&format!(" · {}", city.region()));
+                        if path_counts[&(city.name(), city.region())] > 1 {
+                            title.push_str(&format!(" · {:.5}°", city.longitude()));
+                        }
+                    }
+                    OverseasCityChoice {
+                        id: city.id().to_owned(),
+                        title,
+                    }
+                })
+                .collect()
+        })
     }
     /// 已加载主要城市目录时按其筛选，基础测试目录未配置时允许全部地点。
     fn is_selectable(&self, place: &OverseasPlace) -> bool {

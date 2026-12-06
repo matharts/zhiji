@@ -169,6 +169,45 @@ fn overseas_same_named_cities_keep_region_context() {
 }
 
 #[test]
+/// 验证海外级联按目录和国家分别复用，排序与消歧只基于可选城市。
+fn overseas_city_choices_reuse_sorted_country_options() {
+    let china = r#"{"provinces":[{"id":"p","name":"省","cities":[]}]}"#;
+    let world = r#"{"places":[
+        ["ca","同名","Same","East","CA",-80,2],
+        ["b","同名","Same","East","US",-81,50],
+        ["c","同名","Same","West","US",-82,20],
+        ["a","同名","Same","East","US",-83,50],
+        ["z","同名","Same","East","US",-84,10],
+        ["excluded","同名","Same","East","US",-85,100]
+    ]}"#;
+    let countries = r#"{"countries":[
+        {"code":"CA","name":"加拿大","continent":"NA"},
+        {"code":"US","name":"美国","continent":"NA"}
+    ]}"#;
+    let mut catalog = PlaceCatalog::from_json(china, world, countries).unwrap();
+    catalog.major_city_ids = Some(["ca", "a", "b", "c", "z"].map(str::to_owned).into());
+    let american = catalog.overseas_city_choices("US");
+    assert_eq!(
+        american
+            .iter()
+            .map(|choice| (choice.id.as_str(), choice.title.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("a", "同名 · Same · East · -83.00000°"),
+            ("b", "同名 · Same · East · -81.00000°"),
+            ("z", "同名 · Same · East · -84.00000°"),
+            ("c", "同名 · Same · West"),
+        ]
+    );
+    assert_eq!(catalog.overseas_city_choices("CA")[0].title, "同名 · Same");
+    assert!(std::ptr::eq(american, catalog.overseas_city_choices("US")));
+    assert!(catalog.overseas_city_choices("XX").is_empty());
+
+    let unfiltered = PlaceCatalog::from_json(china, world, countries).unwrap();
+    assert_eq!(unfiltered.overseas_city_choices("US")[0].id, "excluded");
+}
+
+#[test]
 /// 验证补充中文名不改变既有地点身份和位置。
 fn supplemental_chinese_name_preserves_legacy_location() {
     let catalog = catalog();
