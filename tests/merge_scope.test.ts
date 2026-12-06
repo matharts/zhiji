@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mergeScope } from '../tools/checks/merge-scope.ts';
 
 test('独立文档无需桌面或官网检查', () => {
@@ -42,7 +42,7 @@ test('两端共用的数据、合并检查本身和未识别路径都走两套�
   }
 });
 
-test('比较整批提交，也检查跨目录改名原来的路径', t => {
+test('比较整批提交，覆盖跨目录改名与浅克隆基线回退', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'zhiji-ci-scope-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const options = { cwd, encoding: 'utf8' as const };
@@ -66,10 +66,26 @@ test('比较整批提交，也检查跨目录改名原来的路径', t => {
   writeFileSync(join(cwd, 'README.md'), 'Standalone documentation');
   const documented = commit('Update documentation');
   writeFileSync(join(cwd, 'src', 'sample file.txt'), 'desktop');
-  commit('Update desktop');
+  const desktop = commit('Update desktop');
 
   assert.equal(scope(beforePush, 'HEAD'), 'desktop=true\nwebsite=true\n');
   assert.equal(scope(moved, documented), 'desktop=false\nwebsite=false\n');
   assert.equal(scope(moved, 'HEAD'), 'desktop=true\nwebsite=false\n');
   assert.equal(scope('HEAD^1', 'HEAD'), 'desktop=true\nwebsite=false\n');
+
+  mkdirSync(join(cwd, 'website'), { recursive: true });
+  writeFileSync(join(cwd, 'website', 'sample file.txt'), 'new website');
+  commit('Update website');
+
+  const shallow = join(cwd, 'shallow');
+  git('clone', '--quiet', '--depth=1', pathToFileURL(cwd).href, shallow);
+  const shallowOptions = { ...options, cwd: shallow };
+  assert.equal(execFileSync('git', ['rev-parse', '--is-shallow-repository'], shallowOptions).trim(), 'true');
+  const pushScope = (base: string, head = 'HEAD') => execFileSync(process.execPath, [script, base, head, '--push'], shallowOptions);
+  assert.equal(pushScope(desktop), 'desktop=false\nwebsite=true\n');
+  assert.equal(pushScope(moved, desktop), 'desktop=true\nwebsite=false\n');
+  assert.equal(pushScope(beforePush), 'desktop=true\nwebsite=true\n');
+  for (const missing of ['', '0'.repeat(40), 'f'.repeat(40)]) {
+    assert.equal(pushScope(missing), 'desktop=true\nwebsite=true\n');
+  }
 });
