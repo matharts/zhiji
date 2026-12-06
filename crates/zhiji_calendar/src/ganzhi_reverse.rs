@@ -156,6 +156,31 @@ fn terms(native_year: i32) -> Result<Vec<Jie>> {
     Ok(out)
 }
 
+/// 按节气记录得到同时生效的年月柱。
+fn year_month(boundary: &Jie) -> (Ganzhi, Ganzhi) {
+    let y = (boundary.pillar_year - 1984).rem_euclid(60) as u8;
+    let m = ((i32::from(y % 10 % 5) * 12 + 2 + boundary.month).rem_euclid(60)) as u8;
+    (Ganzhi(y), Ganzhi(m))
+}
+
+/// 检查目标年月柱是否在非空的左闭右开节气时钟区间内出现。
+fn window_can_match_year_month(
+    jie: &[Jie],
+    start: i64,
+    end: i64,
+    target: (Ganzhi, Ganzhi),
+) -> Result<bool> {
+    // 起点处有效的节必须参与比较，恰好在终点生效的节属于下一个区间。
+    let first = jie
+        .partition_point(|j| j.at <= start)
+        .checked_sub(1)
+        .ok_or(Error::BackendInconsistent)?;
+    let after_last = jie.partition_point(|j| j.at < end);
+    Ok(jie[first..after_last]
+        .iter()
+        .any(|boundary| year_month(boundary) == target))
+}
+
 /// 用节气时钟决定年月柱，用日时时钟和换日规则决定日时柱。
 fn evaluate(term_t: i64, clock_t: i64, rules: PillarRules, jie: &[Jie]) -> Result<FourPillars> {
     // 反推出生时间时，节气边界和计算日时柱所用的时钟可能处于不同时间尺度。
@@ -164,8 +189,7 @@ fn evaluate(term_t: i64, clock_t: i64, rules: PillarRules, jie: &[Jie]) -> Resul
         .rev()
         .find(|j| j.at <= term_t)
         .ok_or(Error::BackendInconsistent)?;
-    let y = (boundary.pillar_year - 1984).rem_euclid(60) as u8;
-    let m = ((i32::from(y % 10 % 5) * 12 + 2 + boundary.month).rem_euclid(60)) as u8;
+    let (year, month) = year_month(boundary);
     let hour = clock_t.rem_euclid(DAY) / 3600;
     let day = (clock_t.div_euclid(DAY) - JIA_ZI_JDN).rem_euclid(60);
     let d = (day + i64::from(hour == 23 && rules.day_boundary == DayBoundary::StartOfZi))
@@ -179,8 +203,8 @@ fn evaluate(term_t: i64, clock_t: i64, rules: PillarRules, jie: &[Jie]) -> Resul
     let branch = ((hour + 1) / 2) % 12;
     let h = ((stem_day % 10 % 5) * 12 + branch).rem_euclid(60);
     Ok(FourPillars {
-        year: Ganzhi(y),
-        month: Ganzhi(m),
+        year,
+        month,
         day: Ganzhi(d as u8),
         hour: Ganzhi(h as u8),
     })
@@ -322,6 +346,21 @@ pub fn reverse_birth_pillars_cancellable(
         for (a, b) in slots {
             let begin = solar_lower_bound(i64::from(jdn) * DAY + a, longitude)?;
             let finish = solar_lower_bound(i64::from(jdn) * DAY + b, longitude)?;
+            if begin >= finish {
+                continue;
+            }
+            // 两个端点是 UTC 秒。先投影到节气时钟，再筛掉整段年月柱不可能匹配的窗口。
+            if !window_can_match_year_month(
+                jie,
+                begin + 8 * 3600,
+                finish + 8 * 3600,
+                (target.year, target.month),
+            )? {
+                if cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                continue;
+            }
             for utc in begin..finish {
                 if cancelled() {
                     return Err(Error::Cancelled);

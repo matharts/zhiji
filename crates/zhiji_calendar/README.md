@@ -61,6 +61,8 @@ assert_eq!(Calendar.to_solar(lunar, date.calendar())?, date);
 
 ## 检查
 
+[出生时间反推性能复测](../../docs/research/reverse-birth-time-performance.md)
+
 ```sh
 mise exec -- cargo test --locked --offline -p zhiji_calendar
 mise exec -- node tools/verify.ts rust --offline
