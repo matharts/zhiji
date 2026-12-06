@@ -88,24 +88,37 @@ fn image_renders_the_captured_inward_label_position() {
 
 #[test]
 #[ignore = "requires a GPU adapter for offscreen rendering"]
-/// 验证离屏输出使用命盘用字，而界面语言只负责字体区域字形。
+/// 验证后台离屏输出使用冻结的命盘用字，且不会串改线程上的界面用字。
 fn export_uses_chart_variant_independently_of_interface() {
+    use crate::i18n::{self, ChineseVariant};
+
+    let _window_locale = i18n::scope(ChineseVariant::Traditional);
     let mut traditional_chart = AppState::with_input(crate::scenes::sample_input(false));
     traditional_chart
         .workspace
-        .set_chinese_variant(crate::i18n::ChineseVariant::Simplified);
+        .set_chinese_variant(ChineseVariant::Simplified);
     traditional_chart
         .workspace
-        .set_chart_chinese_variant(crate::i18n::ChineseVariant::Traditional);
-    let traditional = rasterize(traditional_chart.workspace.capture_export_image(), 1).unwrap();
+        .set_chart_chinese_variant(ChineseVariant::Traditional);
+    let snapshot = traditional_chart.workspace.capture_export_image();
+    let traditional = std::thread::spawn(move || {
+        assert_eq!(i18n::variant(), ChineseVariant::Simplified);
+        let _worker_locale = i18n::scope(ChineseVariant::Traditional);
+        let image = rasterize(snapshot, 1).unwrap();
+        assert_eq!(i18n::variant(), ChineseVariant::Traditional);
+        image
+    })
+    .join()
+    .unwrap();
+    assert_eq!(i18n::variant(), ChineseVariant::Traditional);
 
     let mut simplified_chart = AppState::with_input(crate::scenes::sample_input(false));
     simplified_chart
         .workspace
-        .set_chinese_variant(crate::i18n::ChineseVariant::Simplified);
+        .set_chinese_variant(ChineseVariant::Simplified);
     simplified_chart
         .workspace
-        .set_chart_chinese_variant(crate::i18n::ChineseVariant::Simplified);
+        .set_chart_chinese_variant(ChineseVariant::Simplified);
     let simplified = rasterize(simplified_chart.workspace.capture_export_image(), 1).unwrap();
 
     assert_eq!(

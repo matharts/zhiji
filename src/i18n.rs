@@ -38,15 +38,25 @@ impl ChineseVariant {
     fn convert(self, text: &str) -> String {
         CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            let map = match self {
+            let translations = match self {
                 Self::Simplified => &mut cache.simplified,
                 Self::Traditional => &mut cache.traditional,
             };
-            if let Some(converted) = map.get(text) {
-                return converted.clone();
+            if let Some(converted) = translations.get(text) {
+                #[cfg(test)]
+                {
+                    cache.hits += 1;
+                }
+                return converted;
             }
             let converted = self.convert_uncached(text);
-            map.insert(text.to_owned(), converted.clone());
+            if text.len() + converted.len() <= MAX_CACHED_TEXT_BYTES {
+                translations.insert(text.into(), converted.as_str().into());
+            }
+            #[cfg(test)]
+            {
+                cache.misses += 1;
+            }
             converted
         })
     }
@@ -210,10 +220,97 @@ fn taiwan_terms(text: &str) -> String {
         .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
 }
 
+const CACHE_GENERATION_ENTRIES: usize = 512;
+const MAX_CACHED_TEXT_BYTES: usize = 512;
+
+type Translations = HashMap<Box<str>, Box<str>>;
+
+/// 每套用字保留两代短文本，常用文案被命中时续留。
+#[derive(Default)]
+struct RecentTranslations {
+    current: Translations,
+    previous: Translations,
+}
+
+impl RecentTranslations {
+    /// 查找已有转换，将上一代命中的条目提升到当前代。
+    fn get(&mut self, text: &str) -> Option<String> {
+        if let Some(converted) = self.current.get(text) {
+            return Some(converted.to_string());
+        }
+        let (key, value) = self.previous.remove_entry(text)?;
+        let converted = value.to_string();
+        self.insert(key, value);
+        Some(converted)
+    }
+
+    /// 当前代满时淘汰上一代，复用其表空间。
+    fn insert(&mut self, key: Box<str>, value: Box<str>) {
+        if self.current.len() == CACHE_GENERATION_ENTRIES {
+            self.previous.clear();
+            std::mem::swap(&mut self.current, &mut self.previous);
+        }
+        self.current.insert(key, value);
+    }
+}
+
 #[derive(Default)]
 struct Cache {
-    simplified: HashMap<String, String>,
-    traditional: HashMap<String, String>,
+    simplified: RecentTranslations,
+    traditional: RecentTranslations,
+    #[cfg(test)]
+    hits: usize,
+    #[cfg(test)]
+    misses: usize,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CacheStats {
+    pub(crate) simplified_entries: usize,
+    pub(crate) traditional_entries: usize,
+    pub(crate) retained_bytes: usize,
+    pub(crate) max_key_bytes: usize,
+    pub(crate) max_value_bytes: usize,
+    pub(crate) hits: usize,
+    pub(crate) misses: usize,
+}
+
+#[cfg(test)]
+/// 估算当前线程内两套转换缓存的条目、文本和表存储。
+pub(crate) fn cache_stats() -> CacheStats {
+    CACHE.with(|cache| {
+        let cache = cache.borrow();
+        let mut stats = CacheStats {
+            simplified_entries: cache.simplified.current.len() + cache.simplified.previous.len(),
+            traditional_entries: cache.traditional.current.len() + cache.traditional.previous.len(),
+            retained_bytes: 0,
+            max_key_bytes: 0,
+            max_value_bytes: 0,
+            hits: cache.hits,
+            misses: cache.misses,
+        };
+        for map in [
+            &cache.simplified.current,
+            &cache.simplified.previous,
+            &cache.traditional.current,
+            &cache.traditional.previous,
+        ] {
+            stats.retained_bytes += map.capacity() * std::mem::size_of::<(Box<str>, Box<str>)>();
+            for (key, value) in map {
+                stats.retained_bytes += key.len() + value.len();
+                stats.max_key_bytes = stats.max_key_bytes.max(key.len());
+                stats.max_value_bytes = stats.max_value_bytes.max(value.len());
+            }
+        }
+        stats
+    })
+}
+
+#[cfg(test)]
+/// 为性能测量建立空缓存，不重新装载转换词典。
+pub(crate) fn clear_cache() {
+    CACHE.with(|cache| *cache.borrow_mut() = Cache::default());
 }
 
 thread_local! {
@@ -458,12 +555,51 @@ mod tests {
     #[test]
     /// 验证检索输入不会把任意动态字符串永久写入转换缓存。
     fn dynamic_search_queries_are_not_cached() {
-        let before = CACHE.with(|cache| cache.borrow().simplified.len());
+        let before = cache_stats();
         for index in 0..64 {
             to_simplified(&format!("繁{index}"));
             to_traditional(&format!("繁{index}"));
         }
-        let after = CACHE.with(|cache| cache.borrow().simplified.len());
-        assert_eq!(before, after);
+        let after = cache_stats();
+        assert_eq!(before.simplified_entries, after.simplified_entries);
+        assert_eq!(before.traditional_entries, after.traditional_entries);
+    }
+
+    #[test]
+    /// 两套用字经历多次轮换后都保留常用文案，并淘汰久未访问的输入。
+    fn cache_bounds_long_sessions_and_reuses_hot_text() {
+        let unique_texts = 4 * CACHE_GENERATION_ENTRIES;
+        for (variant, expected) in [
+            (ChineseVariant::Simplified, "命盘"),
+            (ChineseVariant::Traditional, "命盤"),
+        ] {
+            let _locale = scope(variant);
+            assert_eq!(chart_t("命盘"), expected);
+            let before = cache_stats();
+            for index in 0..unique_texts {
+                chart_t(format!("命盘 {index}"));
+                assert_eq!(chart_t("命盘"), expected);
+            }
+            let after = cache_stats();
+            assert_eq!(after.hits - before.hits, unique_texts);
+            assert_eq!(after.misses - before.misses, unique_texts);
+            assert_eq!(chart_t("命盘 0"), format!("{expected} 0"));
+            assert_eq!(cache_stats().misses, after.misses + 1);
+        }
+        let stats = cache_stats();
+        assert!(stats.simplified_entries <= 2 * CACHE_GENERATION_ENTRIES);
+        assert!(stats.traditional_entries <= 2 * CACHE_GENERATION_ENTRIES);
+    }
+
+    #[test]
+    /// 长文本或转换后膨胀的键值对正常输出，但不占用缓存。
+    fn oversized_text_is_converted_without_caching() {
+        let _locale = scope(ChineseVariant::Traditional);
+        let before = cache_stats();
+        assert_eq!(t("设置".repeat(100)), "設定".repeat(100));
+        assert_eq!(t("应用".repeat(50)), "應用程式".repeat(50));
+        let after = cache_stats();
+        assert_eq!(after.traditional_entries, before.traditional_entries);
+        assert_eq!(after.misses, before.misses + 2);
     }
 }
