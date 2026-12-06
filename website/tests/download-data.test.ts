@@ -18,6 +18,8 @@ test("only trusted, recognizable desktop packages become download links", () => 
             asset("ziwei-windows-x64.exe"),
             asset("ziwei-linux-x64.tar.gz"),
             asset("ziwei-macos-x64.zip"),
+            asset("zhiji-0.1.1-macos-aarch64.app.tar.gz"),
+            asset("zhiji-0.1.1-macos-x86_64.app.tar.gz"),
             asset("ziwei.zip"),
             asset("ziwei-windows-x64.exe.sha256"),
             asset("fake.exe", "https://example.com/fake.exe"),

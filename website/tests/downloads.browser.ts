@@ -73,7 +73,7 @@ test('无脚本时首页和次页可到达公开测试版安装包', { skip: !as
       anchors.map(anchor => anchor.getAttribute('href')).sort());
     assert.deepEqual(links, assets.map(asset => asset.url).sort());
     if (publicBetaRelease?.groups.macos.length) {
-      assert.equal(await page.locator('[data-macos-beta-note]').isVisible(), true);
+      assert.equal(await page.locator('[data-macos-signing-note]').isVisible(), true);
     }
   });
 });
@@ -193,7 +193,7 @@ test('首页和下载页共同按目标提供正式版或测试版', { timeout: 
     await page.waitForSelector(`#download-macos a[href="${stableUrl}"]`);
     assert.match(await page.locator(`#download-macos a[href="${stableUrl}"]`).innerText(), /最新正式版 v99\.0\.0/u);
     assert.ok((await page.locator(`#download-macos a[href="${intel.url}"]`).innerText()).includes(betaVersion));
-    assert.equal(await page.locator('[data-macos-beta-note]').isVisible(), true);
+    assert.equal(await page.locator('[data-macos-signing-note]').isVisible(), true);
     for (const platform of ['windows', 'linux'] as const) {
       await page.locator(`[data-select-platform="${platform}"]`).click();
       const links = page.locator(`#download-${platform} [data-assets] a:visible`);
@@ -210,5 +210,35 @@ test('首页和下载页共同按目标提供正式版或测试版', { timeout: 
     assert.deepEqual(await links.evaluateAll(anchors => anchors.map(anchor => anchor.getAttribute('href'))),
       beta.groups.macos.map(asset => asset.url));
     assert.equal(await page.locator('[data-release-status]').textContent(), betaVersion);
+  });
+});
+
+test('v0.1.1 的 Mac 下载面板按芯片提供 ZIP，并说明临时签名', { timeout: 15000 }, async () => {
+  const tag = 'v0.1.1';
+  const files = [
+    'zhiji-0.1.1-macos-aarch64.app.tar.gz', 'zhiji-0.1.1-macos-x86_64.app.tar.gz',
+    'zhiji-0.1.1-macos-arm64.zip', 'zhiji-0.1.1-macos-x86_64.zip',
+  ];
+  const url = (name: string) => releaseRoot + tag + '/' + name;
+  await withSite(true, async (page, origin) => {
+    await page.route(releaseApi, route => route.fulfill({
+      json: { tag_name: tag, assets: files.map(name => ({ name, browser_download_url: url(name) })) },
+    }));
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgentData', {
+      value: { platform: 'macOS', mobile: false, getHighEntropyValues: async () => ({ architecture: 'arm', bitness: '64' }) },
+    }));
+    await page.goto(origin);
+    await page.waitForSelector(`[data-recommended-download][href="${url(files[2])}"]`);
+    assert.equal(await page.locator('[data-macos-first-open]').isVisible(), true);
+
+    await page.goto(origin + '/download/#platform-macos');
+    const panel = page.locator('#download-macos');
+    await panel.locator(`a[href="${url(files[2])}"]`).waitFor();
+    const links = panel.locator('[data-assets] a');
+    assert.deepEqual(await links.evaluateAll(items => items.map(link => link.getAttribute('href'))),
+      files.slice(2).map(url));
+    const note = panel.locator('[data-macos-signing-note]');
+    assert.equal(await note.isVisible(), true);
+    assert.match(await note.innerText(), /v0\.1\.1.*临时签名，未经 Apple 公证/u);
   });
 });

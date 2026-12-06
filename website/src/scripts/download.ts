@@ -1,4 +1,4 @@
-import { hasBetaFallback, loadDownloadRelease, publicBetaRelease, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
+import { adHocMacVersions, hasBetaFallback, loadDownloadRelease, publicBetaRelease, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
 import { updateReleaseLinks } from "./release-links.ts";
 import { desktopPlatform, downloadLabel, isPlatform, type Platform } from "./download-data.ts";
 
@@ -91,8 +91,13 @@ function renderRelease(status: HTMLElement, release: ReleaseResult): void {
             current?.focus({ preventScroll: true });
         }
     });
-    const macosBetaNote = document.querySelector<HTMLElement>("[data-macos-beta-note]");
-    if (macosBetaNote) macosBetaNote.hidden = !release.groups.macos.some(asset => asset.version.channel === "beta");
+    const note = document.querySelector<HTMLElement>("[data-macos-signing-note]");
+    const versions = note?.querySelector("[data-macos-signing-versions]");
+    if (note && versions) {
+        const tags = adHocMacVersions(release.groups.macos);
+        versions.textContent = tags;
+        note.hidden = !tags;
+    }
     if (title) title.textContent = "选择桌面系统";
     status.textContent = releaseOverview(release);
     selectFromLocation();

@@ -1,5 +1,5 @@
 import { desktopPlatform, isPlatform, recommendedAsset } from "./download-data.ts";
-import { loadDownloadRelease, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
+import { loadDownloadRelease, macNeedsFirstOpenGuide, releaseLabel, releaseOverview, type ReleaseResult } from "./release.ts";
 
 const platformNames = { macos: "Mac", windows: "Windows", linux: "Linux" };
 let recommendationRevision = 0;
@@ -33,7 +33,7 @@ async function updateRecommendedDownloads(release: ReleaseResult): Promise<void>
         status.textContent = releaseLabel(asset.version);
     });
     if (alternatives) alternatives.hidden = false;
-    if (guide) guide.hidden = platform !== "macos" || asset.version.channel !== "beta";
+    if (guide) guide.hidden = platform !== "macos" || !macNeedsFirstOpenGuide(asset.version);
 }
 
 /** 根据查询结果显示发布状态及实际可用的下载入口。 */

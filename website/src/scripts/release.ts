@@ -83,6 +83,19 @@ export function releaseLabel(release: ReleaseVersion): string {
     return release.channel === "beta" ? `公开测试版 ${release.tag}` : `最新正式版 ${release.tag}`;
 }
 
+// 仅列入已确认使用临时签名的发布，后续版本按各自的签名情况更新。
+const adHocMacTags = new Set(["0.1.0-beta.1", "v0.1.1"]);
+
+export function macNeedsFirstOpenGuide(version: ReleaseVersion): boolean {
+    return adHocMacTags.has(version.tag);
+}
+
+/** 部分架构可能回退到测试版，提示中只列出实际使用临时签名的版本。 */
+export function adHocMacVersions(assets: PublishedAsset[]): string {
+    return [...new Set(assets.filter(asset => macNeedsFirstOpenGuide(asset.version))
+        .map(asset => asset.version.tag))].join("、");
+}
+
 export function hasBetaFallback(release: PublishedRelease): boolean {
     return release.version.channel === "stable" && Object.values(release.groups).some(
         assets => assets.some(asset => asset.version.channel === "beta"),

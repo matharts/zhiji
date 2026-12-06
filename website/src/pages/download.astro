@@ -3,12 +3,13 @@ import ProductLayout from '../layouts/ProductLayout.astro';
 import Icon from '../components/Icon.astro';
 import '../styles/product-documents.css';
 import { downloadLabel } from '../scripts/download-data.ts';
-import { publicBetaRelease, releaseLabel } from '../scripts/release.ts';
+import { adHocMacVersions, publicBetaRelease, releaseLabel } from '../scripts/release.ts';
 
 const repository = 'https://github.com/matharts/zhiji';
+const macSigningVersions = adHocMacVersions(publicBetaRelease?.groups.macos ?? []);
 // 发布可能缺少部分平台；格式与实际包列表分别呈现。
 const platforms = [
-  { id: 'macos', name: 'macOS', format: 'ZIP / TAR.GZ', instructions: '解压应用归档包，将知几移到「应用程序」。' },
+  { id: 'macos', name: 'macOS', format: 'ZIP', instructions: '解压应用归档包，将知几移到「应用程序」。' },
   { id: 'windows', name: 'Windows', format: '.exe', instructions: '运行 NSIS 安装程序，按提示完成安装。' },
   { id: 'linux', name: 'Linux', format: 'AppImage / DEB', instructions: '选择 AppImage，或用系统包管理器安装 DEB。' },
 ] as const;
@@ -41,7 +42,7 @@ const platforms = [
               <h3 id={`platform-${platform.id}`}>{platform.name}</h3>
               <code>{platform.format}</code>
               <p>{platform.instructions}</p>
-              {platform.id === 'macos' && <p data-macos-beta-note hidden={!betaAssets.length}>测试版使用临时签名，未经 Apple 公证。若系统拦截，请查看 <a class="underline underline-offset-4" href="https://support.apple.com/zh-cn/102445">Apple 的「仍要打开」指引</a>。</p>}
+              {platform.id === 'macos' && <p data-macos-signing-note hidden={!macSigningVersions}><span data-macos-signing-versions>{macSigningVersions}</span> 使用临时签名，未经 Apple 公证。若系统拦截，请查看 <a class="underline underline-offset-4" href="https://support.apple.com/zh-cn/102445">Apple 的「仍要打开」指引</a>。</p>}
             </div>
             <div class="install-files">
               <h4>安装包</h4>
