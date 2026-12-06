@@ -20,6 +20,15 @@ fn entry(index: usize) -> Undo {
     }
 }
 
+/// 构造固定约 1 MiB 的独立历史载荷，用于观察资源增长。
+fn megabyte_entry(index: usize) -> Undo {
+    Undo::PathChanged {
+        index,
+        xor: vec![(index & 0xff) as u8; 1024 * 1024],
+        stroke_xor: 0,
+    }
+}
+
 /// 在有界等待中轮询历史，直到后台转存完成。
 fn settle(history: &mut History) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -27,7 +36,9 @@ fn settle(history: &mut History) {
         history.poll(None);
         assert!(Instant::now() < deadline, "history spill timed out");
         if history.pending.is_none()
-            && (history.resident_bytes <= history.limit || history.error.is_some())
+            && (history.resident_bytes <= history.resident_limit
+                || history.error.is_some()
+                || history.degraded)
         {
             break;
         }
@@ -56,11 +67,11 @@ fn disk_read_does_not_block_or_advance_the_stack() {
     let mut history = History::with_limit(0);
     history.push(entry(1), None);
     settle(&mut history);
-    let end = history.disk_end;
+    let end = history.disk_end();
     let release = history.hold_read_for_test();
     for _ in 0..20 {
         assert!(matches!(history.pop(None).unwrap(), Pop::Pending));
-        assert_eq!(history.disk_end, end);
+        assert_eq!(history.disk_end(), end);
         assert_eq!(history.disk_count, 1);
     }
     release.send(()).unwrap();
@@ -90,7 +101,7 @@ fn edits_during_disk_read_invalidate_the_old_result() {
     settle(&mut history);
     let release = history.hold_read_for_test();
     assert!(matches!(history.pop(None).unwrap(), Pop::Pending));
-    history.limit = usize::MAX;
+    history.resident_limit = usize::MAX;
     history.push(entry(2), None);
     assert_eq!(pop(&mut history).unwrap(), Some(entry(2)));
     release.send(()).unwrap();
@@ -108,7 +119,7 @@ fn spill_preserves_every_entry_and_reverse_order() {
     }
     settle(&mut history);
     assert!(history.disk_count > 0);
-    assert!(history.resident_bytes <= history.limit);
+    assert!(history.resident_bytes <= history.resident_limit);
     for item in expected.into_iter().rev() {
         assert_eq!(pop(&mut history).unwrap(), Some(item));
     }
@@ -277,13 +288,13 @@ fn damaged_spill_is_reported_without_discarding_the_history() {
     let expected = entry(4);
     history.push(expected.clone(), None);
     settle(&mut history);
-    let file = history.file.as_ref().unwrap();
+    let file = history.segments.back().unwrap().file.clone();
     let mut original = [0u8; 1];
-    read_exact_at(file, &mut original, 0).unwrap();
-    write_all_at(file, &[original[0] ^ 1], 0).unwrap();
+    read_exact_at(&file, &mut original, 0).unwrap();
+    write_all_at(&file, &[original[0] ^ 1], 0).unwrap();
     assert!(pop(&mut history).is_err());
     assert!(!history.is_empty());
-    write_all_at(history.file.as_ref().unwrap(), &original, 0).unwrap();
+    write_all_at(&history.segments.back().unwrap().file, &original, 0).unwrap();
     assert_eq!(pop(&mut history).unwrap(), Some(expected));
     assert!(history.is_empty());
 }
@@ -316,7 +327,7 @@ fn spill_preserves_float_bits_and_releases_its_temporary_file() {
         None,
     );
     settle(&mut history);
-    let file = Arc::downgrade(history.file.as_ref().unwrap());
+    let file = Arc::downgrade(&history.segments.back().unwrap().file);
     let Undo::Changed { before, .. } = pop(&mut history).unwrap().unwrap() else {
         panic!("wrong undo variant")
     };
@@ -331,8 +342,149 @@ fn spill_preserves_float_bits_and_releases_its_temporary_file() {
             .collect::<Vec<_>>(),
         expected
     );
-    history.clear();
+    // 最后一条记录读完后，分段文件立即释放。
     assert!(file.upgrade().is_none());
+    history.clear();
+    assert!(history.is_empty());
+}
+
+#[test]
+/// 持续写入失败达到硬上限后丢弃最旧记录，但仍保留最近撤销能力。
+fn persistent_write_failure_drops_oldest_records_at_the_memory_limit() {
+    let hard_limit = 3 * 1024 * 1024;
+    let mut history = History::with_budgets(0, hard_limit, 64 * 1024 * 1024);
+    for index in 0..8 {
+        history.fail_next_spill();
+        history.push(megabyte_entry(index), None);
+        settle(&mut history);
+    }
+    assert!(history.resident_bytes <= hard_limit);
+    assert_eq!(history.recent.len(), 2);
+    assert!(history.degraded());
+    assert!(history.error().is_some());
+    assert!(history.notice().is_some());
+    for index in (6..8).rev() {
+        assert_eq!(pop(&mut history).unwrap(), Some(megabyte_entry(index)));
+    }
+    assert!(history.is_empty());
+    assert!(history.notice().is_none());
+}
+
+#[test]
+/// 磁盘预算按段淘汰最旧记录并释放对应临时文件，保留最新历史。
+fn disk_budget_evicts_oldest_segments_and_releases_their_files() {
+    let disk_limit = 3 * 1024 * 1024;
+    let mut history = History::with_budgets(0, usize::MAX, disk_limit);
+    history.push(megabyte_entry(0), None);
+    settle(&mut history);
+    let released = Arc::downgrade(&history.segments.back().unwrap().file);
+    for index in 1..6 {
+        history.push(megabyte_entry(index), None);
+        settle(&mut history);
+    }
+    assert!(history.degraded());
+    assert!(history.notice().is_some());
+    assert!(history.spilled_bytes() <= disk_limit + history.segment_limit);
+    assert_eq!(history.spilled_count(), 2);
+    assert_eq!(history.segment_count(), 1);
+    assert!(released.upgrade().is_none());
+    assert_eq!(pop(&mut history).unwrap(), Some(megabyte_entry(5)));
+    assert_eq!(pop(&mut history).unwrap(), Some(megabyte_entry(4)));
+    assert!(history.is_empty());
+}
+
+#[test]
+/// 后台转存迟到时只能提交仍在栈最前面的前缀，不能恢复已按预算清理的记录。
+fn late_spill_cannot_restore_records_pruned_at_the_memory_limit() {
+    let mut history = History::with_limits(0, 2 * 1024 * 1024, 64 * 1024 * 1024, 1024 * 1024);
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    history.write_gate = Some(Arc::clone(&gate));
+    for index in 0..4 {
+        history.push(megabyte_entry(index), None);
+    }
+    assert!(history.recent.len() < 4);
+    assert!(history.degraded());
+    gate.wait();
+    settle(&mut history);
+    assert_eq!(pop(&mut history).unwrap(), Some(megabyte_entry(3)));
+    assert_eq!(pop(&mut history).unwrap(), Some(megabyte_entry(2)));
+    assert!(history.is_empty());
+}
+
+#[test]
+/// 内存淘汰必须先移除更旧的磁盘记录，避免撤销链在中间留下无法撤销的缺口。
+fn memory_pruning_removes_older_disk_records_first() {
+    let mut history = History::with_limits(0, 4 * 1024 * 1024, 64 * 1024 * 1024, 1024 * 1024);
+    for index in 0..2 {
+        history.push(entry(index), None);
+        settle(&mut history);
+    }
+    assert_eq!(history.spilled_count(), 2);
+    for index in 0..6 {
+        history.fail_next_spill();
+        history.push(megabyte_entry(index), None);
+        settle(&mut history);
+    }
+    assert!(history.degraded());
+    assert_eq!(history.spilled_count(), 0);
+    let mut retained = 0;
+    while let Some(entry) = pop(&mut history).unwrap() {
+        let Undo::PathChanged { xor, .. } = entry else {
+            panic!("older disk record survived memory pruning")
+        };
+        assert_eq!(xor.len(), 1024 * 1024);
+        retained += 1;
+    }
+    assert!(retained > 0);
+    assert!(history.is_empty());
+}
+
+#[test]
+/// 小记录复用同一分段，避免长期编辑打开大量匿名临时文件。
+fn small_records_share_a_bounded_number_of_segments() {
+    let mut history = History::with_limit(0);
+    for index in 0..64 {
+        history.push(entry(index), None);
+        settle(&mut history);
+    }
+    assert_eq!(history.spilled_count(), 64);
+    assert_eq!(history.segment_count(), 1);
+}
+
+#[test]
+/// 清空历史释放全部当前与旧分段文件。
+fn clearing_history_releases_every_segment() {
+    let mut history = History::with_limits(0, usize::MAX, 64 * 1024 * 1024, 1);
+    for index in 0..3 {
+        history.push(megabyte_entry(index), None);
+        settle(&mut history);
+    }
+    assert_eq!(history.segment_count(), 3);
+    let files: Vec<_> = history
+        .segments
+        .iter()
+        .map(|segment| Arc::downgrade(&segment.file))
+        .collect();
+    history.clear();
+    assert!(history.is_empty());
+    assert!(files.iter().all(|file| file.upgrade().is_none()));
+}
+
+#[test]
+/// 历史销毁时释放全部匿名临时文件。
+fn dropping_history_releases_every_segment() {
+    let mut history = History::with_limits(0, usize::MAX, 64 * 1024 * 1024, 1);
+    for index in 0..3 {
+        history.push(megabyte_entry(index), None);
+        settle(&mut history);
+    }
+    let files: Vec<_> = history
+        .segments
+        .iter()
+        .map(|segment| Arc::downgrade(&segment.file))
+        .collect();
+    drop(history);
+    assert!(files.iter().all(|file| file.upgrade().is_none()));
 }
 
 #[test]
@@ -368,8 +520,8 @@ fn measure_spilled_history() {
             history.push(source.clone(), None);
             settle(&mut history);
             let write = start.elapsed();
-            let file = history.file.clone().unwrap();
-            let end = history.disk_end;
+            let file = history.segments.back().unwrap().file.clone();
+            let end = history.disk_end();
             let baseline = || {
                 let start = Instant::now();
                 let (restored, _) = read_record(&file, end).unwrap();
@@ -409,5 +561,50 @@ fn measure_spilled_history() {
             reads[10],
             reads[18]
         );
+    }
+}
+
+#[test]
+#[ignore = "manual history resource growth measurement"]
+/// 分别记录正常长会话和持续写入失败时，驻留内存与磁盘的上界。
+fn measure_history_resource_growth() {
+    for (label, failures) in [("normal", false), ("persistent-write-failure", true)] {
+        let mut history = History::default();
+        let mut peak_resident = 0;
+        let mut peak_disk = 0u64;
+        let mut first_failure = None;
+        for index in 0..96 {
+            if failures {
+                history.fail_next_spill();
+            }
+            history.push(megabyte_entry(index), None);
+            settle(&mut history);
+            if first_failure.is_none() && history.error().is_some() {
+                first_failure = Some(history.resident_bytes);
+            }
+            peak_resident = peak_resident.max(history.resident_bytes);
+            peak_disk = peak_disk.max(history.spilled_bytes());
+        }
+        println!(
+            "{label}: first-failure resident={} MiB, peak resident={} MiB, peak disk={} MiB, final resident={} MiB, final disk={} MiB, retained records={}+{}, dropped={}, degraded={}",
+            first_failure.unwrap_or(0) / (1024 * 1024),
+            peak_resident / (1024 * 1024),
+            peak_disk / (1024 * 1024),
+            history.resident_bytes / (1024 * 1024),
+            history.spilled_bytes() / (1024 * 1024),
+            history.disk_count,
+            history.recent.len(),
+            history.next_id as usize - history.disk_count - history.recent.len(),
+            history.degraded(),
+        );
+        if failures {
+            assert!(peak_resident <= RESIDENT_HARD_LIMIT + 1024 * 1024);
+            assert_eq!(peak_disk, 0);
+            assert!(history.degraded());
+        } else {
+            assert!(peak_resident <= RESIDENT_LIMIT + 1024 * 1024);
+            assert!(peak_disk <= DISK_LIMIT + SEGMENT_LIMIT);
+            assert!(history.segment_count() <= 6);
+        }
     }
 }

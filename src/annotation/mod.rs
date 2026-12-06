@@ -223,12 +223,12 @@ impl Marking {
         self.apply_history(direction) | changed
     }
 
-    /// 返回编辑层或两条历史中的首个错误提示。
+    /// 返回编辑层或两条历史中的首个错误或降级提示。
     pub(crate) fn history_error(&self) -> Option<&str> {
         self.history_error
             .as_deref()
-            .or_else(|| self.undo.error())
-            .or_else(|| self.redo.error())
+            .or_else(|| self.undo.notice())
+            .or_else(|| self.redo.notice())
     }
     /// 借用当前手势尚未提交的预览标注。
     pub(crate) fn preview(&self) -> Option<&Mark> {

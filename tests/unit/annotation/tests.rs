@@ -196,6 +196,32 @@ fn history_write_failure_is_reported_without_losing_undo() {
 }
 
 #[test]
+/// 历史预算淘汰只清理撤销记录，不回滚当前标注，并通过现有反馈提示降级。
+fn history_budget_pruning_keeps_the_document_and_reports_feedback() {
+    let mut marking = Marking::default();
+    marking.select(Tool::Rectangle);
+    marking.gesture(Phase::Down, false, [30.0, 30.0]);
+    marking.gesture(Phase::Up, false, [100.0, 100.0]);
+    let original = marking.marks()[0].clone();
+    marking.undo = history::History::with_budgets(0, 1, 1);
+    for _ in 0..3 {
+        marking.undo.fail_next_spill();
+        assert!(marking.nudge_selected([1.0, 0.0]));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !marking.undo.settled() {
+        marking.poll_history();
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    marking.poll_history();
+    assert_eq!(marking.marks().len(), 1);
+    assert_ne!(marking.marks()[0], original);
+    assert!(marking.history_error().is_some());
+    assert!(marking.undo.degraded());
+}
+
+#[test]
 /// 验证取消手势不提交对象，清空操作可以撤销。
 fn cancelled_gestures_are_discarded_and_clear_can_be_undone() {
     let mut marking = Marking::default();

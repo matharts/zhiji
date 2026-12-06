@@ -126,6 +126,7 @@ pub(super) fn write_all_at(file: &File, mut bytes: &[u8], mut position: u64) -> 
 pub(super) struct Spilled {
     pub(super) file: Arc<File>,
     pub(super) start: u64,
+    pub(super) len: u64,
     pub(super) records: Vec<(u64, u64)>,
 }
 
@@ -166,6 +167,7 @@ pub(super) fn spill(
     Ok(Spilled {
         file,
         start,
+        len: position,
         records,
     })
 }
