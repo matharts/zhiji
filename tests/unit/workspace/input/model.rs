@@ -280,31 +280,27 @@ fn input_editor_pillar_relations_cover_every_parent_and_branch() {
 }
 
 #[test]
-/// 验证六十年组边界及安全分页。
-fn input_editor_sexagenary_cycles_exclude_partial_groups_and_page_safely() {
-    assert_eq!(YearCycle::at(0), Some(YearCycle { from: 4, to: 63 }));
-    assert_eq!(
-        YearCycle::at(165),
-        Some(YearCycle {
-            from: 9904,
-            to: 9963
-        })
-    );
-    assert!(YearCycle::at(166).is_none());
+/// 反推仅开放与支持范围相交的八组，保留两端的部分年份。
+fn input_editor_sexagenary_cycles_limit_selection_and_pagination() {
     let mut pillars = source().pillars;
     assert_eq!(pillars.cycle().label(), "1984–2043");
+    let selectable: Vec<_> = (0..166)
+        .filter(|&index| pillars.select_cycle(index))
+        .collect();
+    assert_eq!(selectable, (29..=36).collect::<Vec<_>>());
     assert!(!pillars.select_cycle(usize::MAX));
     pillars.move_cycle(-1000);
-    assert_eq!(pillars.cycle_index(), 0);
+    assert_eq!(pillars.cycle().label(), "1744–1803");
     pillars.open_cycles();
-    assert_eq!(pillars.cycle_page_start(), 0);
+    assert_eq!(pillars.cycle_page_start(), 29);
     pillars.move_cycle(1000);
+    assert_eq!(pillars.cycle().label(), "2164–2223");
     pillars.open_cycles();
-    assert_eq!(pillars.cycle_page_start(), 160);
+    assert_eq!(pillars.cycle_page_start(), 31);
     pillars.move_cycle_page(-1000);
-    assert_eq!(pillars.cycle_page_start(), 0);
+    assert_eq!(pillars.cycle_page_start(), 29);
     pillars.move_cycle_page(1000);
-    assert_eq!(pillars.cycle_page_start(), 160);
+    assert_eq!(pillars.cycle_page_start(), 31);
 }
 
 #[test]

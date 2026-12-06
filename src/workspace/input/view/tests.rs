@@ -707,30 +707,21 @@ fn reverse_year_groups_search_only_supported_years_and_show_partial_range() {
 }
 
 #[test]
-/// 验证与支持区间无交集的年份组被拒绝。
-fn reverse_year_group_outside_supported_range_is_rejected() {
-    use crate::workspace::input::model::PillarKey;
+/// 年份组导航只进入与出生反推范围有交集的区间。
+fn reverse_year_group_navigation_excludes_unsearchable_years() {
     let mut runtime = runtime();
     tap(&mut runtime, "date-mode-pillars");
-    let draft = &mut runtime.state.source.draft.pillars;
-    assert!(draft.select_cycle((1684 - 4) / 60));
-    for key in [PillarKey::Year, PillarKey::Day] {
-        assert!(draft.choose_stem(key, zhiji_core::Stem::from_index(0).unwrap()));
-        assert!(draft.choose_branch(key, zhiji_core::Branch::from_index(0).unwrap()));
+    for _ in 0..5 {
+        tap(&mut runtime, "pillar-cycle-prev");
     }
-    for key in [PillarKey::Month, PillarKey::Hour] {
-        assert!(draft.choose_branch(key, zhiji_core::Branch::from_index(0).unwrap()));
-    }
-    runtime.frame(0.0);
-    tap(&mut runtime, "date-source-submit");
-    assert!(runtime.state.source.candidates().is_none());
-    assert_eq!(
-        runtime.state.source.draft.status,
-        InputStatus::ReverseRangeUnsupported {
-            start: 1801,
-            end: 2199
-        }
-    );
+    assert_eq!(runtime.state.source.draft.pillars.cycle().from, 1744);
+    assert!(!info(&runtime, "pillar-cycle-prev").focusable);
+    tap(&mut runtime, "pillar-cycle-trigger");
+    assert!(runtime.find("pillar-cycle-28").is_none());
+    tap(&mut runtime, "pillar-page-next");
+    tap(&mut runtime, "pillar-cycle-36");
+    assert_eq!(runtime.state.source.draft.pillars.cycle().from, 2164);
+    assert!(!info(&runtime, "pillar-cycle-next").focusable);
 }
 
 #[test]
