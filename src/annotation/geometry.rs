@@ -383,6 +383,17 @@ fn resized_rect(mut rect: Rect, handle: Handle, position: Point) -> Rect {
     rect
 }
 
+/// 单点笔画保持圆形，拖动侧边时只取该边控制的轴。
+fn dot_scale(old: Rect, new: Rect, handle: Handle) -> f32 {
+    let x = new.width() / old.width();
+    let y = new.height() / old.height();
+    match handle {
+        Handle::West | Handle::East => x,
+        Handle::North | Handle::South => y,
+        _ => x.max(y),
+    }
+}
+
 /// 从原始对象生成缩放结果，按类型维护端点、路径和文字锚定语义。
 pub(super) fn resize(
     original: &Mark,
@@ -418,7 +429,7 @@ pub(super) fn resize(
     match &mut result.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
             map(&mut points[0]);
-            let factor = (new.width() / old.width()).max(new.height() / old.height());
+            let factor = dot_scale(old, new, handle);
             result.stroke_width = (original.stroke_width * factor).clamp(1.5, MAX_TEXT);
         }
         MarkKind::Pen(points) | MarkKind::Highlighter(points) => points.iter_mut().for_each(map),
@@ -509,7 +520,7 @@ pub(super) fn resize_into(
         *target = old.map_point_to(new, *source);
     }
     result.stroke_width = if source.len() == 1 {
-        let factor = (new.width() / old.width()).max(new.height() / old.height());
+        let factor = dot_scale(old, new, handle);
         (original.stroke_width * factor).clamp(1.5, MAX_TEXT)
     } else {
         original.stroke_width

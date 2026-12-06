@@ -709,6 +709,17 @@ fn topmost_overlapping_mark_is_selected_and_color_change_can_be_undone() {
 }
 
 #[test]
+fn pen_dot_shrinks_when_side_handle_moves_inward() {
+    let mut ui = runtime();
+    tap(&mut ui, "mark-tool-pen");
+    click_chart(&mut ui, (250.0, 250.0));
+    drag_handle(&mut ui, "annotation-handle-se", 90.0, 90.0);
+    let width = ui.state.workspace.marking.marks()[0].stroke_width;
+    drag_handle(&mut ui, "annotation-handle-e", -10.0, 0.0);
+    assert!(ui.state.workspace.marking.marks()[0].stroke_width < width);
+}
+
+#[test]
 /// 验证单点画笔可缩放并撤销。
 fn pen_dot_can_be_resized_and_undone() {
     let mut runtime = runtime();
