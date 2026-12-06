@@ -102,6 +102,72 @@ fn cached_annotation_layer_reuses_unchanged_nodes_and_bounds() {
 }
 
 #[test]
+fn cached_text_bounds_follow_the_font_language_and_mark_dimensions() {
+    use crate::i18n::{ChineseVariant, scope};
+
+    let mut marking = Marking::default();
+    marking.restore(
+        vec![
+            cached_line(0.0),
+            Mark {
+                ink: Ink::Indigo,
+                weight: Weight::Medium,
+                stroke_width: 2.5,
+                kind: MarkKind::Text {
+                    origin: [420.0, 400.0],
+                    value: "原來的批注".into(),
+                    size: 18.0,
+                },
+            },
+        ],
+        true,
+    );
+    let font_assets = &crate::fonts::FONTS;
+    let _base_fonts = rune::text::with_fonts(font_assets.files, font_assets.families);
+    let read_bounds = |marking: &Marking| {
+        let marks = marking.visible_marks();
+        let _ = cached_bounds(marking, 0, &marks[0]);
+        cached_bounds(marking, 1, &marks[1])
+    };
+    let builds = |marking: &Marking| marking.annotation_cache.borrow().test_build_counts().1;
+    {
+        let _locale = scope(ChineseVariant::Simplified);
+        let _language = crate::fonts::language_scope(ChineseVariant::Simplified.tag());
+        assert_eq!(read_bounds(&marking), read_bounds(&marking));
+        assert_eq!(builds(&marking), 2);
+    }
+
+    let _locale = scope(ChineseVariant::Traditional);
+    let _language = crate::fonts::language_scope(ChineseVariant::Traditional.tag());
+    let initial = read_bounds(&marking);
+    assert_eq!(builds(&marking), 3);
+    {
+        let _other_font_scope = rune::text::with_fonts(font_assets.files, font_assets.families);
+        assert_eq!(read_bounds(&marking), read_bounds(&marking));
+        assert_eq!(builds(&marking), 4);
+    }
+    assert_eq!(read_bounds(&marking), initial);
+    assert_eq!(builds(&marking), 5);
+
+    assert!(marking.select_index(1));
+    assert!(marking.nudge_selected([95.0, 12.0]));
+    let moved = read_bounds(&marking);
+    assert_eq!(moved.min, [515.0, 412.0]);
+    assert_eq!(builds(&marking), 6);
+
+    assert!(marking.resize_selected([20.0, 10.0]));
+    let resized = read_bounds(&marking);
+    assert!(resized.height() > moved.height());
+    assert_eq!(builds(&marking), 7);
+
+    assert!(marking.begin_edit_text(1));
+    marking.text_edit().text = "修改後的批注\n再加一行".into();
+    assert!(marking.commit_text());
+    assert!(read_bounds(&marking).height() > resized.height());
+    assert_eq!(builds(&marking), 8);
+}
+
+#[test]
 /// 检查路径粗筛保留精确描边命中并跳过不相干的形状边界。
 fn pointer_hit_keeps_precise_shape_results() {
     let path = vec![[30.0, 55.75], [140.125, 55.75], [140.125, 290.0]];
@@ -139,7 +205,7 @@ fn pointer_hit_keeps_precise_shape_results() {
         ] {
             assert_eq!(
                 marking.hit_at(0, position),
-                geometry::hit(mark, position),
+                geometry::hit(mark, position, |_| panic!("图形标注不应请求文字度量")),
                 "{:?} at {position:?}",
                 mark.kind,
             );

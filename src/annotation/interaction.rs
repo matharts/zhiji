@@ -1,6 +1,7 @@
 //! 指针手势事务、约束绘制及取消回滚。
 
 use super::geometry::Handle;
+use super::render::measure_text;
 use super::{Mark, MarkKind, Marking, Phase, Point, SIZE, Tool, ValidationError, geometry};
 
 pub(super) enum Interaction {
@@ -285,6 +286,7 @@ impl Marking {
                         mark,
                         *bounds,
                         [at[0] - start[0], at[1] - start[1]],
+                        measure_text,
                     );
                     Some(*index)
                 } else {
@@ -305,6 +307,7 @@ impl Marking {
                         *bounds,
                         *handle,
                         [at[0] - start[0], at[1] - start[1]],
+                        measure_text,
                     );
                     Some(*index)
                 } else {

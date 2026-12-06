@@ -130,8 +130,15 @@ impl Handle {
     }
 }
 
-/// 计算标注边界；文字使用实际字体测量，单点路径纳入描边半径。
-pub(crate) fn bounds(mark: &Mark) -> Rect {
+/// 度量请求携带原文，以及用未缩放命盘点表示的字号和换行宽度。
+pub(super) struct TextLayout<'a> {
+    pub text: &'a str,
+    pub size: f32,
+    pub max_width: f32,
+}
+
+/// 计算标注边界，按调用方提供的度量约束文字范围。
+pub(super) fn bounds(mark: &Mark, measure: impl FnOnce(TextLayout<'_>) -> [f32; 2]) -> Rect {
     match &mark.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
             let [x, y] = points[0];
@@ -162,9 +169,12 @@ pub(crate) fn bounds(mark: &Mark) -> Rect {
             value,
             size,
         } => {
-            let style = crate::annotation::annotation_text_style(*size);
             let max_width = (SIZE - origin[0]).max(1.0);
-            let (width, height) = rune::text::measure(value, &[], style, Some(max_width));
+            let [width, height] = measure(TextLayout {
+                text: value,
+                size: *size,
+                max_width,
+            });
             Rect {
                 min: *origin,
                 max: [
@@ -249,7 +259,7 @@ pub(super) fn path_may_hit(mark: &Mark, bounds: Rect, position: Point) -> bool {
 }
 
 /// 按实际描边与容差命中对象，矩形和椭圆空心内部不视为描边命中。
-pub(super) fn hit(mark: &Mark, p: Point) -> bool {
+pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) -> [f32; 2]) -> bool {
     let tolerance = hit_tolerance(mark);
     match &mark.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
@@ -288,7 +298,7 @@ pub(super) fn hit(mark: &Mark, p: Point) -> bool {
             let gradient = (dx / rx).hypot(dy / ry) / radius;
             (radius - 1.0).abs() / gradient <= tolerance
         }
-        MarkKind::Text { .. } => bounds(mark).contains(p, 3.0),
+        MarkKind::Text { .. } => bounds(mark, measure).contains(p, 3.0),
     }
 }
 
@@ -302,8 +312,12 @@ fn clamp_delta(delta: f32, min: f32, max: f32) -> f32 {
 }
 
 /// 生成受盘面边界约束的平移副本，不改变原对象。
-pub(super) fn translate(original: &Mark, delta: Point) -> Mark {
-    let b = bounds(original);
+pub(super) fn translate(
+    original: &Mark,
+    delta: Point,
+    measure: impl FnOnce(TextLayout<'_>) -> [f32; 2],
+) -> Mark {
+    let b = bounds(original, measure);
     let delta = [
         clamp_delta(delta[0], (-b.min[0]).min(0.0), (SIZE - b.max[0]).max(0.0)),
         clamp_delta(delta[1], (-b.min[1]).min(0.0), (SIZE - b.max[1]).max(0.0)),
@@ -328,7 +342,13 @@ pub(super) fn translate(original: &Mark, delta: Point) -> Mark {
 }
 
 /// 拖动期间复用等长路径缓冲，始终以原始坐标作为基线。
-pub(super) fn translate_into(original: &Mark, result: &mut Mark, b: Rect, delta: Point) {
+pub(super) fn translate_into(
+    original: &Mark,
+    result: &mut Mark,
+    b: Rect,
+    delta: Point,
+    measure: impl FnOnce(TextLayout<'_>) -> [f32; 2],
+) {
     match (&original.kind, &mut result.kind) {
         (MarkKind::Pen(source), MarkKind::Pen(target))
         | (MarkKind::Highlighter(source), MarkKind::Highlighter(target))
@@ -342,7 +362,7 @@ pub(super) fn translate_into(original: &Mark, result: &mut Mark, b: Rect, delta:
                 *target = [source[0] + delta[0], source[1] + delta[1]];
             }
         }
-        _ => *result = translate(original, delta),
+        _ => *result = translate(original, delta, measure),
     }
 }
 
@@ -364,7 +384,12 @@ fn resized_rect(mut rect: Rect, handle: Handle, position: Point) -> Rect {
 }
 
 /// 从原始对象生成缩放结果，按类型维护端点、路径和文字锚定语义。
-pub(super) fn resize(original: &Mark, handle: Handle, delta: Point) -> Mark {
+pub(super) fn resize(
+    original: &Mark,
+    handle: Handle,
+    delta: Point,
+    measure: impl Fn(TextLayout<'_>) -> [f32; 2],
+) -> Mark {
     let mut result = original.clone();
     if delta[0].abs() < f32::EPSILON && delta[1].abs() < f32::EPSILON {
         return result;
@@ -380,7 +405,7 @@ pub(super) fn resize(original: &Mark, handle: Handle, delta: Point) -> Mark {
         }
         return result;
     }
-    let original_bounds = bounds(original);
+    let original_bounds = bounds(original, &measure);
     let old = original_bounds.with_minimum_size();
     let Some((_, point)) = handles_with_bounds(original, original_bounds)
         .into_iter()
@@ -419,7 +444,7 @@ pub(super) fn resize(original: &Mark, handle: Handle, delta: Point) -> Mark {
             };
             *size = (*size * factor).clamp(MIN_TEXT, MAX_TEXT);
             // 先从原位置测量新字号，再保持被拖动边的对侧固定。
-            let resized = bounds(&result);
+            let resized = bounds(&result, measure);
             let [width, height] = [resized.width(), resized.height()];
             let MarkKind::Text { origin, .. } = &mut result.kind else {
                 unreachable!()
@@ -445,6 +470,7 @@ pub(super) fn resize_into(
     bounds: Rect,
     handle: Handle,
     delta: Point,
+    measure: impl Fn(TextLayout<'_>) -> [f32; 2],
 ) {
     let (source, target) = match (&original.kind, &mut result.kind) {
         (MarkKind::Pen(source), MarkKind::Pen(target))
@@ -454,7 +480,7 @@ pub(super) fn resize_into(
             (source, target)
         }
         _ => {
-            *result = resize(original, handle, delta);
+            *result = resize(original, handle, delta, measure);
             return;
         }
     };

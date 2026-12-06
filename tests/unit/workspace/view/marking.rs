@@ -544,7 +544,7 @@ fn text_can_move_and_be_reedited_at_the_chart_edge() {
     });
     runtime.frame(0.0);
     let mark = &runtime.state.workspace.marking.marks()[0];
-    let rect = crate::annotation::geometry::bounds(mark);
+    let rect = crate::annotation::measure_bounds(mark);
     let center = (
         (rect.min[0] + rect.max[0]) / 2.0,
         (rect.min[1] + rect.max[1]) / 2.0,
@@ -557,7 +557,7 @@ fn text_can_move_and_be_reedited_at_the_chart_edge() {
         origin[0] > 620.0,
         "text did not move toward the edge: {origin:?}"
     );
-    let rect = crate::annotation::geometry::bounds(&runtime.state.workspace.marking.marks()[0]);
+    let rect = crate::annotation::measure_bounds(&runtime.state.workspace.marking.marks()[0]);
     let center = (
         (rect.min[0] + rect.max[0]) / 2.0,
         (rect.min[1] + rect.max[1]) / 2.0,
@@ -716,6 +716,72 @@ fn accessible_text_can_be_reopened_with_enter() {
         "命宫"
     );
     assert!(runtime.state.workspace.marking.text().unwrap().1.focused);
+}
+
+#[test]
+fn wrapped_text_bounds_match_hit_handles_and_accessibility_in_both_languages() {
+    use crate::i18n::ChineseVariant;
+
+    let text = "命宮流年參照這一行需要換行\n第二行";
+    for variant in [ChineseVariant::Simplified, ChineseVariant::Traditional] {
+        let _language = crate::fonts::language_scope(variant.tag());
+        let mut state = AppState::with_input(sample_input(false));
+        state.workspace.set_chinese_variant(variant);
+        let mut runtime = Runtime::with_text(
+            state,
+            view,
+            (1300.0, 800.0),
+            Env::new(false, 1.0),
+            crate::fonts::text_system(variant.tag()),
+        );
+        runtime.frame(0.0);
+        tap(&mut runtime, "mark-tool-text");
+        click_chart(&mut runtime, (550.0, 400.0));
+        runtime.ime(rune::Ime::Commit(text.into()));
+        runtime.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        runtime.frame(0.0);
+
+        let mark = &runtime.state.workspace.marking().marks()[0];
+        let bounds = crate::annotation::measure_bounds(mark);
+        assert!(bounds.height() > 48.0);
+        let (left, top) = chart_point(&runtime, bounds.min[0], bounds.min[1]);
+        let (right, bottom) = chart_point(&runtime, bounds.max[0], bounds.max[1]);
+        let ([x, y, w, h], _) = runtime.presented("annotation-object-0").unwrap();
+        for (actual, expected) in [x, y, x + w, y + h]
+            .into_iter()
+            .zip([left, top, right, bottom])
+        {
+            assert!(
+                (actual - expected).abs() < 0.1,
+                "{variant:?}: {actual} != {expected}"
+            );
+        }
+        let object = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("annotation-object-0"))
+            .unwrap();
+        assert_eq!(object.role, "button");
+        assert!(
+            object
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains(text))
+        );
+
+        tap(&mut runtime, "mark-tool-select");
+        click_chart(&mut runtime, (340.0, 350.0));
+        assert!(runtime.state.workspace.marking().selected_index().is_none());
+        // 在远离起点的换行区域点击，检验后续行也参与命中。
+        click_chart(&mut runtime, (bounds.min[0] + 8.0, bounds.max[1] - 8.0));
+        assert_eq!(runtime.state.workspace.marking().selected_index(), Some(0));
+        let ([x, y, w, h], _) = runtime.presented("annotation-handle-se").unwrap();
+        assert!((x + w / 2.0 - right).abs() < 0.1);
+        assert!((y + h / 2.0 - bottom).abs() < 0.1);
+    }
 }
 
 #[test]

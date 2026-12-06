@@ -2,6 +2,7 @@
 
 use super::change::{apply_path_delta, path_delta};
 use super::geometry::Handle;
+use super::render::measure_text;
 use super::{
     HistoryDirection, Ink, Mark, MarkKind, Marking, Point, Undo, ValidationError, Weight, geometry,
     history::Pop,
@@ -110,7 +111,7 @@ impl Marking {
         let Some(before) = self.marks.get(index).cloned() else {
             return false;
         };
-        let moved = geometry::translate(&before, delta);
+        let moved = geometry::translate(&before, delta, measure_text);
         if moved == before {
             return false;
         }
@@ -132,7 +133,7 @@ impl Marking {
         } else {
             Handle::SouthEast
         };
-        let resized = geometry::resize(&before, handle, delta);
+        let resized = geometry::resize(&before, handle, delta, measure_text);
         if resized == before {
             return false;
         }
@@ -275,9 +276,9 @@ impl Marking {
             self.edit_error = Some(error);
             return false;
         }
-        let copy = geometry::translate(mark, [12.0, 12.0]);
+        let copy = geometry::translate(mark, [12.0, 12.0], measure_text);
         let copy = if copy == *mark {
-            geometry::translate(mark, [-12.0, -12.0])
+            geometry::translate(mark, [-12.0, -12.0], measure_text)
         } else {
             copy
         };
