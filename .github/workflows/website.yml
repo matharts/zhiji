@@ -167,11 +167,7 @@ jobs:
             --exclude '(^|/)experience/index\.html$' --meta "$html_meta"
 
           while IFS= read -r -d '' key && IFS= read -r -d '' file; do
-            alias_acl=()
-            if [[ "$key" == experience ]]; then
-              alias_acl=(--acl public-read)
-            fi
-            "${coscli[@]}" cp "$file" "${destination}$key" --meta "$html_meta" "${alias_acl[@]}"
+            "${coscli[@]}" cp "$file" "${destination}$key" --acl public-read --meta "$html_meta"
           done < "$RUNNER_TEMP/website-aliases"
 
           if [[ -s "$RUNNER_TEMP/update-plan.json" ]]; then
