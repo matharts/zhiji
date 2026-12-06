@@ -31,6 +31,7 @@ impl Marking {
                     stroke_xor,
                 },
             );
+        self.invalidate_annotation(index);
         self.record(entry);
     }
 
@@ -82,6 +83,7 @@ impl Marking {
     pub(super) fn add(&mut self, mark: Mark) {
         let index = self.marks.len();
         self.marks.push(mark);
+        self.clear_annotation_cache();
         self.record(Undo::Added(index));
         self.selected = Some(index);
     }
@@ -95,6 +97,7 @@ impl Marking {
             return false;
         }
         let mark = self.marks.remove(index);
+        self.clear_annotation_cache();
         self.record(Undo::Removed { index, mark });
         true
     }
@@ -205,6 +208,7 @@ impl Marking {
 
     /// 执行一条可逆记录并生成其逆操作；失效下标返回空值。
     pub(super) fn reverse(&mut self, entry: Undo) -> Option<Undo> {
+        self.clear_annotation_cache();
         match entry {
             Undo::Added(index) if index < self.marks.len() => {
                 let mark = self.marks.remove(index);
@@ -306,6 +310,7 @@ impl Marking {
         let to = if forward { from + 1 } else { from - 1 };
         let mark = self.marks.remove(from);
         self.marks.insert(to, mark);
+        self.clear_annotation_cache();
         self.selected = Some(to);
         self.record(Undo::Reordered { from: to, to: from });
         true
@@ -319,6 +324,7 @@ impl Marking {
         self.cancel_interaction();
         if !self.marks.is_empty() {
             let marks = std::mem::take(&mut self.marks);
+            self.clear_annotation_cache();
             self.record(Undo::Cleared(marks));
             self.selected = None;
         }

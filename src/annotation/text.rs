@@ -114,6 +114,7 @@ impl Marking {
                 if let Some(before) = self.marks.get(index).cloned() {
                     if value.trim().is_empty() {
                         self.marks.remove(index);
+                        self.clear_annotation_cache();
                         self.record(Undo::Removed {
                             index,
                             mark: before,

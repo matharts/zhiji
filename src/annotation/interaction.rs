@@ -243,7 +243,7 @@ impl Marking {
 
     /// 从手势起始快照更新预览或对象，避免连续帧累积几何误差。
     pub(super) fn update_interaction(&mut self, at: Point, shift: bool) {
-        match &self.interaction {
+        let changed = match &self.interaction {
             Some(Interaction::Draw) => {
                 let Some(mark) = &mut self.preview else {
                     return;
@@ -273,6 +273,7 @@ impl Marking {
                     }
                     MarkKind::Text { .. } => {}
                 }
+                None
             }
             Some(Interaction::Move {
                 index,
@@ -287,6 +288,9 @@ impl Marking {
                         *bounds,
                         [at[0] - start[0], at[1] - start[1]],
                     );
+                    Some(*index)
+                } else {
+                    None
                 }
             }
             Some(Interaction::Resize {
@@ -304,20 +308,32 @@ impl Marking {
                         *handle,
                         [at[0] - start[0], at[1] - start[1]],
                     );
+                    Some(*index)
+                } else {
+                    None
                 }
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some(index) = changed {
+            self.invalidate_annotation(index);
         }
     }
 
     /// 恢复移动或缩放前的对象，并丢弃尚未提交的绘制预览。
     pub(super) fn cancel_interaction(&mut self) {
-        if let Some(
+        let restored = if let Some(
             Interaction::Move { index, before, .. } | Interaction::Resize { index, before, .. },
         ) = self.interaction.take()
             && let Some(mark) = self.marks.get_mut(index)
         {
             *mark = before;
+            Some(index)
+        } else {
+            None
+        };
+        if let Some(index) = restored {
+            self.invalidate_annotation(index);
         }
         self.preview = None;
     }

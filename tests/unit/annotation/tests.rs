@@ -1,5 +1,103 @@
 use super::*;
 
+/// 构造缓存回归使用的短路径。
+fn cached_line(offset: f32) -> Mark {
+    Mark {
+        ink: Ink::Black,
+        weight: Weight::Medium,
+        stroke_width: 2.5,
+        kind: MarkKind::Pen(
+            (0..32)
+                .map(|index| [40.0 + index as f32 + offset, 100.0 + (index % 8) as f32])
+                .collect(),
+        ),
+    }
+}
+
+#[test]
+/// 验证未变化标注复用节点和边界，局部编辑与主题切换只失效必要范围。
+fn cached_annotation_layer_reuses_unchanged_nodes_and_bounds() {
+    let mut marking = Marking::default();
+    marking.restore(
+        vec![
+            cached_line(0.0),
+            cached_line(80.0),
+            Mark {
+                ink: Ink::Indigo,
+                weight: Weight::Medium,
+                stroke_width: 2.5,
+                kind: MarkKind::Text {
+                    origin: [420.0, 500.0],
+                    value: "缓存".into(),
+                    size: 18.0,
+                },
+            },
+        ],
+        true,
+    );
+    let _ = annotate_cached(rune::el(), &marking, false);
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (3, 0)
+    );
+    marking
+        .annotation_cache
+        .borrow_mut()
+        .test_reset_build_counts();
+
+    let _ = annotate_cached(rune::el(), &marking, false);
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (0, 0)
+    );
+    for (index, mark) in marking.visible_marks().iter().enumerate() {
+        let _ = cached_bounds(&marking, index, mark);
+    }
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (0, 3)
+    );
+    marking
+        .annotation_cache
+        .borrow_mut()
+        .test_reset_build_counts();
+
+    assert!(marking.select_index(1));
+    marking.set_ink(Ink::Red);
+    let _ = annotate_cached(rune::el(), &marking, false);
+    let _ = cached_bounds(&marking, 1, &marking.marks()[1]);
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (1, 1)
+    );
+    marking
+        .annotation_cache
+        .borrow_mut()
+        .test_reset_build_counts();
+
+    let _ = annotate_cached(rune::el(), &marking, true);
+    for (index, mark) in marking.visible_marks().iter().enumerate() {
+        let _ = cached_bounds(&marking, index, mark);
+    }
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (3, 3)
+    );
+    marking
+        .annotation_cache
+        .borrow_mut()
+        .test_reset_build_counts();
+
+    marking.toggle_visibility();
+    let _ = annotate_cached(rune::el(), &marking, true);
+    marking.toggle_visibility();
+    let _ = annotate_cached(rune::el(), &marking, true);
+    assert_eq!(
+        marking.annotation_cache.borrow().test_build_counts(),
+        (0, 0)
+    );
+}
+
 #[test]
 /// 验证普通标注默认蓝色、荧光笔默认黄色。
 fn new_marks_default_to_blue_and_highlighter_defaults_to_yellow() {
