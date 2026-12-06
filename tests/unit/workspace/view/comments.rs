@@ -94,6 +94,51 @@ fn selected_comment_keeps_existing_annotation_gestures() {
 }
 
 #[test]
+fn switching_comment_layers_rolls_back_an_unfinished_move_without_adding_undo() {
+    let mut runtime =
+        runtime_with_app_fonts(AppState::with_input(sample_input(false)), (1300.0, 800.0));
+    runtime.on_key = Some(on_key);
+    runtime.frame(0.0);
+    enter_comment(&mut runtime, [120.0, 120.0], "当前主题", "");
+    tap(&mut runtime, "comment-apply");
+    tap(&mut runtime, "mark-tool-rectangle");
+    draw(&mut runtime, (200.0, 200.0), (300.0, 260.0));
+    tap(&mut runtime, "mark-tool-select");
+    click_chart(&mut runtime, (450.0, 400.0));
+    let original = runtime.state.workspace.marking().marks()[0].clone();
+
+    let (x, y) = chart_point(&runtime, 200.0, 230.0);
+    let (target_x, target_y) = chart_point(&runtime, 240.0, 260.0);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_move(target_x, target_y);
+    runtime.frame(0.0);
+    let moved = runtime.state.workspace.marking().marks()[0].clone();
+    assert_ne!(moved, original);
+
+    let mut copied = None;
+    runtime.update(|state, _| {
+        copied = Some(state.workspace.capture_copy_image());
+        assert!(state.workspace.select_comment(None));
+    });
+    runtime.pointer_up(target_x, target_y);
+    runtime.frame(0.0);
+    assert_topic(&runtime, None);
+    assert_eq!(copied.unwrap().annotations(), &[moved]);
+
+    tap(&mut runtime, "comment-row-0");
+    assert_topic(&runtime, Some(0));
+    assert_eq!(
+        runtime.state.workspace.marking().marks(),
+        std::slice::from_ref(&original)
+    );
+    tap(&mut runtime, "mark-undo");
+    assert!(runtime.state.workspace.marking().marks().is_empty());
+    tap(&mut runtime, "mark-redo");
+    assert_eq!(runtime.state.workspace.marking().marks(), &[original]);
+}
+
+#[test]
 /// 小窗口放大字号时，长正文仍在输入区内滚动并可换行，底部操作不移位。
 fn comment_editor_keeps_actions_in_place_when_the_body_overflows() {
     let mut state = AppState::with_input(sample_input(false));

@@ -161,7 +161,7 @@ impl AppState {
         if !self.file_flow.request_exit(intent) {
             return;
         }
-        self.workspace.commit_document_edits();
+        self.workspace.finish_transient_edits();
         self.tasks.export.request_close(self.waker.clone());
         self.poll_files(tx);
     }
@@ -171,7 +171,7 @@ impl AppState {
         if !self.file_commands_available() {
             return;
         }
-        self.workspace.commit_document_edits();
+        self.workspace.finish_transient_edits();
         self.workspace.close_marking_more_menu();
         self.tasks.copy_image.clear_feedback();
         if let Some(decision) = self
@@ -299,7 +299,7 @@ impl AppState {
         if let Some(opened) = self.document.take_opened()
             && self.file_flow.accept_opened(opened)
         {
-            self.workspace.commit_document_edits();
+            self.workspace.finish_transient_edits();
             changed = true;
         }
         let outcome = self.document.take_save_outcome();
