@@ -1,6 +1,6 @@
 [package]
 name = "zhiji"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 authors = ["lzm0x219"]
 description = "知几（Zhiji）——紫微斗数排盘与研习桌面应用"
