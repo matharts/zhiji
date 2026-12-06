@@ -145,3 +145,26 @@ fn declining_or_cancelling_never_replaces_the_destination() {
     assert_eq!(std::fs::read(&output).unwrap(), b"existing data");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+/// 经覆盖确认替换共享 PNG 后，保留原有的访问权限。
+fn replacing_png_preserves_existing_access_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("shared.png");
+    std::fs::write(&output, b"previous image").unwrap();
+    std::fs::set_permissions(&output, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let Outcome::Conflict(pending) =
+        write_new(&output, 1, 1, &[18, 52, 86, 255], &CommitControl::default()).unwrap()
+    else {
+        panic!("expected an existing image");
+    };
+    assert!(matches!(
+        pending.replace(&CommitControl::default()).unwrap(),
+        Outcome::Saved
+    ));
+    let mode = std::fs::metadata(output).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o664);
+}
