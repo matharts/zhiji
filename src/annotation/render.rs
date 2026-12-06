@@ -3,9 +3,10 @@
 use rune::{El, LineCap, Shape, TextStyle, canvas, el, text};
 use zhiji_ui::ColorToken;
 
-use super::geometry::{self, Rect, arrow_wings};
+use super::geometry::{self, Rect, TextLayout, arrow_wings};
 use crate::annotation::{Mark, MarkKind, Marking, Point};
 use crate::chart::SIZE;
+use crate::i18n::ChineseVariant;
 
 /// 按标注下标缓存未变化的绘制子树与几何边界。
 #[derive(Default)]
@@ -22,6 +23,14 @@ pub(crate) struct Cache {
 struct CachedMark {
     nodes: Option<Vec<El>>,
     bounds: Option<Rect>,
+    text_context: Option<TextContext>,
+}
+
+/// 缓存的文字边界只在同一字体环境和界面语言下可复用。
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TextContext {
+    font_epoch: u64,
+    language: ChineseVariant,
 }
 
 impl Cache {
@@ -73,23 +82,28 @@ impl Cache {
             .expect("cached annotation nodes")
     }
 
-    /// 返回一个标注的几何边界，首次请求时计算。
+    /// 窗口帧固定 Rune 的排版语言，界面语言或字体环境变化时重新度量文字。
+    /// 文字、字号和位置随标注本身失效，位置也决定可换行宽度。
     fn bounds(&mut self, index: usize, mark: &Mark) -> Rect {
-        if self.entries[index]
-            .as_ref()
-            .is_none_or(|entry| entry.bounds.is_none())
+        let text_context = matches!(mark.kind, MarkKind::Text { .. }).then(|| TextContext {
+            font_epoch: rune::text::font_epoch(),
+            language: crate::i18n::variant(),
+        });
+        if let Some(entry) = &self.entries[index]
+            && entry.text_context == text_context
+            && let Some(bounds) = entry.bounds
         {
-            let bounds = geometry::bounds(mark);
-            self.entries[index].get_or_insert_default().bounds = Some(bounds);
-            #[cfg(test)]
-            {
-                self.bounds_builds += 1;
-            }
+            return bounds;
         }
-        self.entries[index]
-            .as_ref()
-            .and_then(|entry| entry.bounds)
-            .expect("cached annotation bounds")
+        let bounds = measure_bounds(mark);
+        let entry = self.entries[index].get_or_insert_default();
+        entry.bounds = Some(bounds);
+        entry.text_context = text_context;
+        #[cfg(test)]
+        {
+            self.bounds_builds += 1;
+        }
+        bounds
     }
 
     /// 返回测试期间累计的绘制子树和边界构造次数。
@@ -109,6 +123,21 @@ impl Cache {
 /// 创建不受界面字号偏好缩放的标注文字样式。
 pub(crate) fn text_style(size: f32) -> TextStyle {
     zhiji_ui::fixed_font(size, 500.0, size + 4.0)
+}
+
+/// 与窗口的标注文字共用字体样式，由当前 Rune 字体和语言环境负责真实排版。
+pub(super) fn measure_text(layout: TextLayout<'_>) -> [f32; 2] {
+    let (width, height) = rune::text::measure(
+        layout.text,
+        &[],
+        text_style(layout.size),
+        Some(layout.max_width),
+    );
+    [width, height]
+}
+
+pub(crate) fn measure_bounds(mark: &Mark) -> Rect {
+    geometry::bounds(mark, measure_text)
 }
 
 /// 用固定采样数生成任意端点方向下的椭圆轮廓。

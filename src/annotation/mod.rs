@@ -25,7 +25,7 @@ use geometry::Handle;
 use interaction::Interaction;
 pub(crate) use model::{Ink, Mark, MarkKind, Point, Tool, Weight};
 pub(crate) use render::{
-    annotate, annotate_cached, cached_bounds, text_style as annotation_text_style,
+    annotate, annotate_cached, cached_bounds, measure_bounds, text_style as annotation_text_style,
 };
 pub(crate) use validation::{
     MarkValidation, StoredMark, StoredMarkKind, ValidatedMarks, ValidationError,
@@ -303,7 +303,7 @@ impl Marking {
         if matches!(mark.kind, MarkKind::Pen(_) | MarkKind::Highlighter(_)) {
             render::cached_bounds(self, index, mark)
         } else {
-            geometry::bounds(mark)
+            measure_bounds(mark)
         }
     }
 
@@ -322,7 +322,7 @@ impl Marking {
         {
             return false;
         }
-        geometry::hit(mark, position)
+        geometry::hit(mark, position, render::measure_text)
     }
 
     /// 依照绘制顺序选中同一点最上层的标注。

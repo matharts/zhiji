@@ -73,7 +73,7 @@ impl Workspace {
                 if self.marking_edit().select_index(index)
                     && let Some(mark) = self.marking().selected()
                 {
-                    let bounds = crate::annotation::geometry::bounds(mark);
+                    let bounds = crate::annotation::measure_bounds(mark);
                     let position =
                         std::array::from_fn(|axis| (bounds.min[axis] + bounds.max[axis]) / 2.0);
                     self.open_marking_context_menu(ChartMenuAnchor {
