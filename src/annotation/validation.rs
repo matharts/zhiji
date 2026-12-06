@@ -27,6 +27,58 @@ impl ValidationError {
     }
 }
 
+/// 草稿和运行时标注共用的只读字段视图，避免校验时复制路径。
+pub(crate) trait StoredMark {
+    /// 返回标注线宽，供统一的范围校验。
+    fn stroke_width(&self) -> f32;
+
+    /// 返回标注种类的只读视图，几何和文字都从原数据借出。
+    fn kind(&self) -> StoredMarkKind<'_>;
+}
+
+/// 校验所需的标注种类视图，不取得运行时标注的所有权。
+pub(crate) enum StoredMarkKind<'a> {
+    Pen(&'a [Point]),
+    Highlighter(&'a [Point]),
+    Line(Point, Point),
+    Arrow(Point, Point),
+    Rectangle(Point, Point),
+    Ellipse(Point, Point),
+    Text {
+        origin: Point,
+        value: &'a str,
+        size: f32,
+    },
+}
+
+impl StoredMark for Mark {
+    /// 读取运行时标注的线宽。
+    fn stroke_width(&self) -> f32 {
+        self.stroke_width
+    }
+
+    /// 把运行时标注转成校验视图，路径仍指向原数据。
+    fn kind(&self) -> StoredMarkKind<'_> {
+        match &self.kind {
+            MarkKind::Pen(points) => StoredMarkKind::Pen(points),
+            MarkKind::Highlighter(points) => StoredMarkKind::Highlighter(points),
+            MarkKind::Line(start, end) => StoredMarkKind::Line(*start, *end),
+            MarkKind::Arrow(start, end) => StoredMarkKind::Arrow(*start, *end),
+            MarkKind::Rectangle(start, end) => StoredMarkKind::Rectangle(*start, *end),
+            MarkKind::Ellipse(start, end) => StoredMarkKind::Ellipse(*start, *end),
+            MarkKind::Text {
+                origin,
+                value,
+                size,
+            } => StoredMarkKind::Text {
+                origin: *origin,
+                value,
+                size: *size,
+            },
+        }
+    }
+}
+
 /// 已通过校验的通用标注及其资源用量，恢复时可继续检查批注标注。
 pub(crate) struct ValidatedMarks {
     marks: Vec<Mark>,
@@ -135,10 +187,13 @@ impl MarkValidation {
     }
 
     /// 继续校验后续标注层的文字、数值和范围，沿用已校验标注的资源计数。
-    pub(crate) fn check_layers<'a>(
+    pub(crate) fn check_layers<'a, M>(
         mut self,
-        layers: impl IntoIterator<Item = &'a [Mark]>,
-    ) -> Result<Self, ValidationError> {
+        layers: impl IntoIterator<Item = &'a [M]>,
+    ) -> Result<Self, ValidationError>
+    where
+        M: StoredMark + 'a,
+    {
         let valid_point = |point: Point| {
             point
                 .iter()
@@ -147,28 +202,29 @@ impl MarkValidation {
         for mark in layers.into_iter().flatten() {
             self.marks = self.marks.saturating_add(1);
             self.check_mark_count()?;
-            if !mark.stroke_width.is_finite() || !(0.1..=128.0).contains(&mark.stroke_width) {
+            let stroke_width = mark.stroke_width();
+            if !stroke_width.is_finite() || !(0.1..=128.0).contains(&stroke_width) {
                 return Err(ValidationError::InvalidStroke);
             }
-            let valid = match &mark.kind {
-                MarkKind::Pen(points) | MarkKind::Highlighter(points) => {
-                    self.count_points(&mark.kind);
+            let valid = match mark.kind() {
+                StoredMarkKind::Pen(points) | StoredMarkKind::Highlighter(points) => {
+                    self.points = self.points.saturating_add(points.len());
                     self.check_point_count()?;
                     !points.is_empty() && points.iter().copied().all(valid_point)
                 }
-                MarkKind::Line(a, b)
-                | MarkKind::Arrow(a, b)
-                | MarkKind::Rectangle(a, b)
-                | MarkKind::Ellipse(a, b) => valid_point(*a) && valid_point(*b),
-                MarkKind::Text {
+                StoredMarkKind::Line(a, b)
+                | StoredMarkKind::Arrow(a, b)
+                | StoredMarkKind::Rectangle(a, b)
+                | StoredMarkKind::Ellipse(a, b) => valid_point(a) && valid_point(b),
+                StoredMarkKind::Text {
                     origin,
                     value,
                     size,
                 } => {
-                    if valid_point(*origin) {
+                    if valid_point(origin) {
                         Self::check_text(value)?;
                     }
-                    valid_point(*origin) && size.is_finite() && (4.0..=256.0).contains(size)
+                    valid_point(origin) && size.is_finite() && (4.0..=256.0).contains(&size)
                 }
             };
             if !valid {

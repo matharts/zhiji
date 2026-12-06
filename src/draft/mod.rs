@@ -14,6 +14,7 @@ use crate::workspace::DraftSnapshot;
 mod document;
 mod error;
 mod file;
+mod format;
 
 use document::Draft;
 use error::DraftError;

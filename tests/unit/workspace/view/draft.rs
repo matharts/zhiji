@@ -1,5 +1,6 @@
 use super::*;
 use crate::annotation::Tool;
+use crate::workspace::comments::Comment;
 use rune::Phase;
 use zhiji_core::{Branch, Gender, Input, Month, Stem, Transformation};
 
@@ -103,15 +104,22 @@ fn oversized_draft_can_be_shortened_saved_and_reopened() {
         .workspace
         .marking
         .restore(vec![long_mark.clone(); 41], false);
-    state.workspace.comments.restore(
-        serde_json::from_value(serde_json::json!([
-            {"position": [20.0, 40.0], "title": "隐藏批注", "body": "", "visible": false,
-                "marks": vec![long_mark; 42]},
-            {"position": [20.0, 80.0], "title": "当前批注", "body": "", "visible": false,
-                "marks": [mark(original_text)]},
-        ]))
-        .unwrap(),
-    );
+    state.workspace.comments.restore(vec![
+        Comment {
+            position: [20.0, 40.0],
+            title: "隐藏批注".into(),
+            body: String::new(),
+            marks: vec![long_mark; 42],
+            visible: false,
+        },
+        Comment {
+            position: [20.0, 80.0],
+            title: "当前批注".into(),
+            body: String::new(),
+            marks: vec![mark(original_text)],
+            visible: false,
+        },
+    ]);
     assert!(state.workspace.select_comment(Some(1)));
     let mut runtime = runtime_with_app_fonts(state, (900.0, 760.0));
     runtime.poll = Some(AppState::poll);

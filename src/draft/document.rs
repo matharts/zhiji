@@ -5,15 +5,15 @@ use zhiji_core::{Branch, Gender, Input, Month, Stem};
 
 #[cfg(test)]
 use crate::annotation::Marking;
-use crate::annotation::{Mark, MarkValidation, ValidatedMarks};
-use crate::color::Palette;
+use crate::annotation::{MarkValidation, ValidatedMarks};
+use crate::session::Flying;
 #[cfg(test)]
 use crate::session::Session;
-use crate::session::{Display, Flying};
-use crate::workspace::comments::{self, Comment};
+use crate::workspace::comments;
 use crate::workspace::{DraftSnapshot, RestoreError, ValidatedWorkspaceContent, WorkspaceContent};
 
 use super::error::DraftError;
+use super::format::{DraftComment, DraftDisplay, DraftMark, DraftPalette};
 
 pub(super) const VERSION: u32 = 4;
 
@@ -22,13 +22,13 @@ pub(super) const VERSION: u32 = 4;
 pub(super) struct Draft {
     pub(super) version: u32,
     pub(super) input: DraftInput,
-    pub(super) display: Display,
-    pub(super) palette: Palette,
+    pub(super) display: DraftDisplay,
+    pub(super) palette: DraftPalette,
     pub(super) flying: Option<DraftFlying>,
-    pub(super) marks: Vec<Mark>,
+    pub(super) marks: Vec<DraftMark>,
     pub(super) visible: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) comments: Vec<Comment>,
+    pub(super) comments: Vec<DraftComment>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,15 +131,15 @@ impl Draft {
         Self {
             version: VERSION,
             input: (&input).into(),
-            display,
-            palette,
+            display: display.into(),
+            palette: palette.into(),
             flying: flying.map(|value| DraftFlying {
                 branch: value.branch.index(),
                 stars: value.stars.map(str::to_owned),
             }),
-            marks,
+            marks: marks.into_iter().map(Into::into).collect(),
             visible,
-            comments,
+            comments: comments.into_iter().map(Into::into).collect(),
         }
     }
 
@@ -152,10 +152,18 @@ impl Draft {
     /// 保存前校验版本、标注、批注、年干支及飞宫，避免写出无法恢复的草稿。
     pub(super) fn validate_for_save(&self) -> Result<(), DraftError> {
         self.check_version()?;
-        comments::validate(&self.comments).map_err(DraftError::Comments)?;
+        comments::validate_fields(self.comments.iter().map(|comment| {
+            (
+                comment.position,
+                comment.title.as_str(),
+                comment.body.as_str(),
+            )
+        }))
+        .map_err(DraftError::Comments)?;
         MarkValidation::default()
             .check_layers(
-                std::iter::once(self.marks.as_slice()).chain(comments::mark_layers(&self.comments)),
+                std::iter::once(self.marks.as_slice())
+                    .chain(self.comments.iter().map(|comment| comment.marks.as_slice())),
             )
             .map_err(DraftError::Annotations)?;
         let input: Input = self.input.try_into()?;
@@ -169,17 +177,19 @@ impl Draft {
     /// 解码并校验完整的文档内容，供工作区在用户确认后应用。
     pub(super) fn decode_content(self) -> Result<ValidatedWorkspaceContent, DraftError> {
         self.check_version()?;
-        let marks = ValidatedMarks::try_from(self.marks).map_err(DraftError::Annotations)?;
+        let marks =
+            ValidatedMarks::try_from(self.marks.into_iter().map(Into::into).collect::<Vec<_>>())
+                .map_err(DraftError::Annotations)?;
         let input = self.input.try_into()?;
         let flying = Self::decode_flying(self.flying.as_ref())?;
         ValidatedWorkspaceContent::try_from_content(WorkspaceContent {
             input,
-            display: self.display,
-            palette: self.palette,
+            display: self.display.into(),
+            palette: self.palette.into(),
             flying,
             marks,
             visible: self.visible,
-            comments: self.comments,
+            comments: self.comments.into_iter().map(Into::into).collect(),
         })
         .map_err(|error| match error {
             RestoreError::InvalidBirthPair => DraftError::BirthPair,
