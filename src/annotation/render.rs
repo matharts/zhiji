@@ -3,9 +3,108 @@
 use rune::{El, LineCap, Shape, TextStyle, canvas, el, text};
 use zhiji_ui::ColorToken;
 
-use super::geometry::arrow_wings;
-use crate::annotation::{Mark, MarkKind, Point};
+use super::geometry::{self, Rect, arrow_wings};
+use crate::annotation::{Mark, MarkKind, Marking, Point};
 use crate::chart::SIZE;
+
+/// 按标注下标缓存未变化的绘制子树与几何边界。
+#[derive(Default)]
+pub(crate) struct Cache {
+    night: bool,
+    entries: Vec<Option<CachedMark>>,
+    #[cfg(test)]
+    node_builds: usize,
+    #[cfg(test)]
+    bounds_builds: usize,
+}
+
+#[derive(Default)]
+struct CachedMark {
+    nodes: Option<Vec<El>>,
+    bounds: Option<Rect>,
+}
+
+impl Cache {
+    /// 内容增删或主题切换后丢弃全部派生结果。
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// 仅丢弃一个标注的绘制子树与边界。
+    pub(crate) fn invalidate(&mut self, index: usize) {
+        if let Some(entry) = self.entries.get_mut(index) {
+            *entry = None;
+        }
+    }
+
+    /// 按当前标注数量与主题准备缓存槽位。
+    fn prepare(&mut self, len: usize, night: bool) {
+        if self.night != night || self.entries.len() != len {
+            self.entries.clear();
+            self.entries.resize_with(len, || None);
+            self.night = night;
+        }
+    }
+
+    /// 边界缓存不依赖主题，只按标注数量调整槽位。
+    fn prepare_len(&mut self, len: usize) {
+        if self.entries.len() != len {
+            self.entries.clear();
+            self.entries.resize_with(len, || None);
+        }
+    }
+
+    /// 返回一个标注的绘制节点，首次请求时构造并由后续帧共享。
+    fn nodes(&mut self, index: usize, mark: &Mark, night: bool) -> Vec<El> {
+        if self.entries[index]
+            .as_ref()
+            .is_none_or(|entry| entry.nodes.is_none())
+        {
+            let nodes = mark_nodes(mark, night);
+            self.entries[index].get_or_insert_default().nodes = Some(nodes);
+            #[cfg(test)]
+            {
+                self.node_builds += 1;
+            }
+        }
+        self.entries[index]
+            .as_ref()
+            .and_then(|entry| entry.nodes.clone())
+            .expect("cached annotation nodes")
+    }
+
+    /// 返回一个标注的几何边界，首次请求时计算。
+    fn bounds(&mut self, index: usize, mark: &Mark) -> Rect {
+        if self.entries[index]
+            .as_ref()
+            .is_none_or(|entry| entry.bounds.is_none())
+        {
+            let bounds = geometry::bounds(mark);
+            self.entries[index].get_or_insert_default().bounds = Some(bounds);
+            #[cfg(test)]
+            {
+                self.bounds_builds += 1;
+            }
+        }
+        self.entries[index]
+            .as_ref()
+            .and_then(|entry| entry.bounds)
+            .expect("cached annotation bounds")
+    }
+
+    /// 返回测试期间累计的绘制子树和边界构造次数。
+    #[cfg(test)]
+    pub(crate) fn test_build_counts(&self) -> (usize, usize) {
+        (self.node_builds, self.bounds_builds)
+    }
+
+    /// 清零构造计数，供缓存失效回归分段断言。
+    #[cfg(test)]
+    pub(crate) fn test_reset_build_counts(&mut self) {
+        self.node_builds = 0;
+        self.bounds_builds = 0;
+    }
+}
 
 /// 创建不受界面字号偏好缩放的标注文字样式。
 pub(crate) fn text_style(size: f32) -> TextStyle {
@@ -88,6 +187,61 @@ fn shape(mark: &Mark, outline: bool) -> Option<Shape> {
     })
 }
 
+/// 构造一个标注在当前主题下的全部绘制节点，保持原有层叠顺序。
+fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
+    let mut nodes = Vec::with_capacity(5);
+    let color: rune::Color = mark.ink.rgb().into();
+    match &mark.kind {
+        MarkKind::Text {
+            origin,
+            value,
+            size,
+        } => {
+            if needs_outline(mark, night) {
+                let halo = ColorToken::AnnotationHalo.resolve(false);
+                for [dx, dy] in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
+                    nodes.push(
+                        text(value.clone())
+                            .font(text_style(*size))
+                            .color(halo)
+                            .w(SIZE - origin[0])
+                            .absolute(origin[0] + dx, origin[1] + dy)
+                            .a11y_hidden(),
+                    );
+                }
+            }
+            nodes.push(
+                text(value.clone())
+                    .font(text_style(*size))
+                    .color(color)
+                    .w(SIZE - origin[0])
+                    .absolute(origin[0], origin[1]),
+            );
+        }
+        _ => {
+            if needs_outline(mark, night)
+                && let Some(halo) = shape(mark, true)
+            {
+                nodes.push(
+                    canvas(halo)
+                        .size(SIZE, SIZE)
+                        .absolute(0.0, 0.0)
+                        .a11y_hidden(),
+                );
+            }
+            if let Some(shape) = shape(mark, false) {
+                nodes.push(
+                    canvas(shape)
+                        .size(SIZE, SIZE)
+                        .absolute(0.0, 0.0)
+                        .a11y_hidden(),
+                );
+            }
+        }
+    }
+    nodes
+}
+
 /// 按层叠顺序向命盘追加标注，必要时先绘制夜间可读性描边。
 pub(crate) fn annotate<'a>(
     mut board: El,
@@ -104,58 +258,52 @@ pub(crate) fn annotate<'a>(
         .absolute(0.0, 0.0)
         .clip_rounded(0.0);
     for mark in marks {
-        let color: rune::Color = mark.ink.rgb().into();
-        match &mark.kind {
-            MarkKind::Text {
-                origin,
-                value,
-                size,
-            } => {
-                if needs_outline(mark, night) {
-                    let halo = ColorToken::AnnotationHalo.resolve(false);
-                    for [dx, dy] in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
-                        layer = layer.child(
-                            text(value.clone())
-                                .font(text_style(*size))
-                                .color(halo)
-                                .w(SIZE - origin[0])
-                                .absolute(origin[0] + dx, origin[1] + dy)
-                                .a11y_hidden(),
-                        );
-                    }
-                }
-                layer = layer.child(
-                    text(value.clone())
-                        .font(text_style(*size))
-                        .color(color)
-                        .w(SIZE - origin[0])
-                        .absolute(origin[0], origin[1]),
-                );
-            }
-            _ => {
-                if needs_outline(mark, night)
-                    && let Some(halo) = shape(mark, true)
-                {
-                    layer = layer.child(
-                        canvas(halo)
-                            .size(SIZE, SIZE)
-                            .absolute(0.0, 0.0)
-                            .a11y_hidden(),
-                    );
-                }
-                if let Some(shape) = shape(mark, false) {
-                    layer = layer.child(
-                        canvas(shape)
-                            .size(SIZE, SIZE)
-                            .absolute(0.0, 0.0)
-                            .a11y_hidden(),
-                    );
-                }
-            }
+        for node in mark_nodes(mark, night) {
+            layer = layer.child(node);
         }
     }
     board = board.child(layer);
     board
+}
+
+/// 屏幕交互使用的标注层，只重建新增或被修改的标注。
+pub(crate) fn annotate_cached(board: El, marking: &Marking, night: bool) -> El {
+    let visible = marking.visible_marks();
+    let has_visible = visible
+        .iter()
+        .enumerate()
+        .any(|(index, _)| marking.editing_index() != Some(index));
+    if !has_visible && marking.preview().is_none() {
+        return board;
+    }
+    let mut layer = el()
+        .key("annotation-layer")
+        .size(SIZE, SIZE)
+        .absolute(0.0, 0.0)
+        .clip_rounded(0.0);
+    let mut cache = marking.annotation_cache.borrow_mut();
+    cache.prepare(marking.marks().len(), night);
+    for (index, mark) in visible.iter().enumerate() {
+        if marking.editing_index() == Some(index) {
+            continue;
+        }
+        for node in cache.nodes(index, mark, night) {
+            layer = layer.child(node);
+        }
+    }
+    if let Some(mark) = marking.preview() {
+        for node in mark_nodes(mark, night) {
+            layer = layer.child(node);
+        }
+    }
+    board.child(layer)
+}
+
+/// 返回交互标注的缓存边界，供选择框与无障碍对象复用。
+pub(crate) fn cached_bounds(marking: &Marking, index: usize, mark: &Mark) -> Rect {
+    let mut cache = marking.annotation_cache.borrow_mut();
+    cache.prepare_len(marking.marks().len());
+    cache.bounds(index, mark)
 }
 
 #[cfg(test)]

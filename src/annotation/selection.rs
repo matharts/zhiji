@@ -19,10 +19,10 @@ pub(crate) enum SelectionAction {
 pub(crate) fn accessible_object<S: 'static>(
     index: usize,
     mark: &Mark,
+    rect: geometry::Rect,
     selected: bool,
     dispatch: fn(&mut S, SelectionAction) -> bool,
 ) -> El {
-    let rect = geometry::bounds(mark);
     let kind = match &mark.kind {
         MarkKind::Pen(_) => t("画笔"),
         MarkKind::Highlighter(_) => t("高亮笔"),
@@ -67,8 +67,8 @@ pub(crate) fn accessible_object<S: 'static>(
 }
 
 /// 绘制选择边界和缩放柄，装饰层不重复暴露无障碍对象。
-pub(crate) fn render(mark: &Mark) -> El {
-    let handles = geometry::handles(mark);
+pub(crate) fn render(mark: &Mark, bounds: geometry::Rect) -> El {
+    let handles = geometry::handles_with_bounds(mark, bounds);
     let accent = color(ColorToken::AnnotationSelection);
     let mut overlay = el()
         .key("annotation-selection")
