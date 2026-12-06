@@ -42,9 +42,36 @@ ZHIJI_CONFIG_DIR="$(mktemp -d)" mise exec -- cargo run --locked -p zhiji \
 
 ## 原生与平台验证
 
-窗口、系统对话框、辅助功能、中文输入法和剪贴板需在目标系统验收。macOS 的原生检查需要终端已有辅助功能权限。针对系统菜单、文档流程和 LaunchServices，可分别使用 [macOS 探针](../tests/macos_menu.swift)、[文档探针](../tests/macos_documents.swift)和[文件集成探针](../tests/macos_file_open.swift)，共享[临时应用启动器](../tests/macos_test_application.swift)。文件关联在独立安装测试包上检查，保留用户的默认关联。
+### macOS 候选包
 
-Windows 检查应用与系统外观不同步时的标题栏，Linux 分别在 X11 和 Wayland 上检查系统窗框。对受影响的缩放检查，覆盖 100% 至 200% 并和固定 2× 的复制结果比较。
+在可交互的 macOS 桌面用已有辅助功能权限的终端运行。让探针在测试期间独占会话前台。在 `--app-bundle` 中传入本地构建或从同一提交的 Desktop 产物解出的 `.app`。
+
+```sh
+mise exec -- node tools/verify.ts native --native-scenario all \
+  --app-bundle "target/release/知几.app"
+```
+
+`all` 依次运行辅助功能、系统菜单、文档流程和 LaunchServices 检查。可用 `accessibility`、`menu`、`documents` 或 `file-open` 单独复跑。省略场景默认为 `accessibility`。每个探针使用独立应用标识和临时配置。文件打开使用合成草稿，在用户的 Applications 目录临时注册一个备用处理程序，退出时清理测试副本。[原生探针入口](../tools/checks/native.ts)
+
+如果台前调度只显示测试应用的缩略图，窗口断言会超时。切回可显示完整测试窗口的桌面，再单独复跑该场景。
+
+### Windows 与 Linux 候选包
+
+使用测试账户或可恢复的虚拟机。记录 Desktop 运行、Git 提交、安装包名称和 SHA-256。将同一份合成草稿复制到测试目录，命名为 `冷启动 中文 #1.ziwei` 和 `另一份 命盘.ziwei`。[合成草稿](../tests/fixtures/draft/README.md)
+
+- Windows 用 `Get-FileHash -Algorithm SHA256` 核对候选 `*-setup.exe`，运行安装器后在资源管理器中选择「打开方式 → 知几」。同时核对应用与系统外观不同时的标题栏。
+- Linux 用 `sha256sum` 核对候选 `.deb` 或 AppImage。在 Ubuntu 24.04 的测试环境用 `apt install ./zhiji_0.1.0_amd64.deb` 安装对应版本的 DEB，确认 `xdg-mime query filetype` 对草稿返回 `application/vnd.matharts.zhiji+json`，再在文件管理器中选择知几。AppImage 可把草稿路径作为启动参数。分别在 X11 和 Wayland 登录桌面，记录 `XDG_SESSION_TYPE`。
+
+| 场景 | 真实桌面的通过条件 |
+| --- | --- |
+| 系统打开与单实例 | 冷启动载入第一份草稿。运行中从文件管理器或目标包的启动入口打开第二份草稿，原窗口显示第二份且只有一个实例。 |
+| 未保存保护 | 修改当前草稿后再次从系统打开另一份。验证取消保留当前修改、保存后打开另一份。 |
+| 剪贴板 | 复制命盘图片，粘贴到系统图像工具，核对内容和固定 2× 的 1320 × 1320 像素尺寸。 |
+| 窗口 | 最小化后从系统打开草稿，原窗口恢复并显示新文件。关闭窗口确认应用退出，再打开草稿应冷启动。 |
+
+可在目标系统自动运行 `mise exec -- cargo test --locked -p zhiji --test instance_process -- --test-threads=1`，检查进程间转发。Linux CI 在 Xvfb 中运行辅助功能探针。记录验收时分别标出打包检查、模拟环境和真实桌面，并为每项注明结果、系统版本、架构和会话类型。[Desktop CI](../.github/workflows/desktop.yml)
+
+涉及缩放时，覆盖 100% 至 200%，对照固定 2× 的复制结果。中文输入法和系统窗框也在目标桌面验收。
 
 ## 性能测量
 

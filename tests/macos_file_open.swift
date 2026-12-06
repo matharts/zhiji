@@ -1,6 +1,7 @@
 // 仅操作隔离应用包、临时配置及合成草稿；不改用户默认打开方式。
 import AppKit
 import ApplicationServices
+import CoreServices
 import UniformTypeIdentifiers
 
 @main
@@ -11,15 +12,15 @@ struct FileOpenCheck {
             throw Failure("需要辅助功能权限、应用可执行路径和合成草稿路径")
         }
         let executable = URL(fileURLWithPath: CommandLine.arguments[1])
-        let bundleURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let bundle = Bundle(url: bundleURL),
+        let candidateBundle = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let bundle = Bundle(url: candidateBundle),
               let declarations = bundle.infoDictionary?["UTExportedTypeDeclarations"] as? [[String: Any]],
               declarations.contains(where: { $0["UTTypeIdentifier"] as? String == "com.matharts.zhiji.draft" }),
               let types = bundle.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]],
               let type = types.first,
               type["CFBundleTypeRole"] as? String == "Editor",
               let icon = type["CFBundleTypeIconFile"] as? String,
-              FileManager.default.fileExists(atPath: bundleURL.appendingPathComponent("Contents/Resources/\(icon)").path)
+              FileManager.default.fileExists(atPath: candidateBundle.appendingPathComponent("Contents/Resources/\(icon)").path)
         else { throw Failure("安装包缺少文档类型或图标") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -31,25 +32,46 @@ struct FileOpenCheck {
         try FileManager.default.copyItem(atPath: CommandLine.arguments[2], toPath: first.path)
         try FileManager.default.copyItem(at: first, to: second)
         try Data("invalid".utf8).write(to: broken)
+        let defaultHandler = NSWorkspace.shared.urlForApplication(toOpen: first)?.resolvingSymlinksInPath()
         let process = NativeTestApplication()
+        process.isolateBundle = true
+        // LaunchServices 的候选列表需要位于用户应用目录的测试包。
+        process.isolationRoot = try FileManager.default.url(
+            for: .applicationDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
         process.executableURL = executable
         process.documents = [first]
         process.arguments = ["-ApplePersistenceIgnoreState", "YES"]
         process.environment = ["ZHIJI_CONFIG_DIR": directory.path]
         try process.run()
-        defer { if process.isRunning { process.terminate(); process.waitUntilExit() } }
+        defer {
+            if process.isRunning { process.terminate(); process.waitUntilExit() }
+            process.cleanup()
+        }
+        // 后续文件投递必须指向已启动的唯一测试副本。
+        guard let bundleURL = NSRunningApplication(processIdentifier: process.processIdentifier)?.bundleURL else {
+            throw Failure("无法定位隔离测试应用")
+        }
         let app = AXUIElementCreateApplication(process.processIdentifier)
         do {
             try wait("从文件冷启动") { titleContains(app, first.lastPathComponent) && find(app, "gender-0") != nil }
         } catch {
             throw Failure("冷启动失败，运行=\(process.isRunning)，界面=\(texts(app).joined(separator: " ").prefix(2000))")
         }
-        guard let registered = UTType(filenameExtension: "ziwei"), registered.identifier == "com.matharts.zhiji.draft" else {
-            throw Failure("LaunchServices 未注册 ziwei 类型")
+        // 临时目录中的备用处理程序需要显式注册后才可参与「打开方式」查询。
+        let registrationStatus = LSRegisterURL(bundleURL as CFURL, true)
+        guard registrationStatus == noErr else { throw Failure("注册隔离测试应用失败：\(registrationStatus)") }
+        try wait("LaunchServices 注册 ziwei 类型") {
+            UTType(filenameExtension: "ziwei")?.identifier == "com.matharts.zhiji.draft"
         }
-        let handlers = NSWorkspace.shared.urlsForApplications(toOpen: first)
-        guard handlers.contains(where: { $0.resolvingSymlinksInPath() == bundleURL.resolvingSymlinksInPath() }) else {
-            throw Failure("打开方式未列出测试应用：\(handlers.map(\.path))")
+        let registeredBundle = bundleURL.resolvingSymlinksInPath()
+        try wait("打开方式列出测试应用") {
+            NSWorkspace.shared.urlsForApplications(toOpen: first)
+                .contains { $0.resolvingSymlinksInPath() == registeredBundle }
+        }
+        if let defaultHandler,
+           NSWorkspace.shared.urlForApplication(toOpen: first)?.resolvingSymlinksInPath() != defaultHandler {
+            throw Failure("隔离测试应用替换了系统默认打开方式")
         }
         try open([second], bundleURL, process.processIdentifier)
         try wait("运行中打开") { titleContains(app, second.lastPathComponent) }

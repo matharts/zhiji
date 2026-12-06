@@ -60,6 +60,22 @@ test('检查参数只接受一个模式及完整的可选值', () => {
   }
 });
 
+test('原生检查按场景选择探针，其他模式拒绝该参数', () => {
+  for (const name of ['accessibility', 'menu', 'documents', 'file-open', 'all']) {
+    assert.deepEqual(parseArguments(['--native-scenario', name, 'native']), {
+      mode: 'native',
+      offline: false,
+      nativeScenario: name,
+    });
+  }
+  for (const args of [
+    ['native', '--native-scenario'],
+    ['native', '--native-scenario', 'unknown'],
+    ['native', '--native-scenario', 'menu', '--native-scenario', 'all'],
+    ['rust', '--native-scenario', 'menu'],
+  ]) assert.throws(() => parseArguments(args), /Usage:/);
+});
+
 test('测试路径失效时在执行前失败', () => {
   let calls = 0;
   assert.throws(() => selected(['cargo', 'test'], {}, true, () => {

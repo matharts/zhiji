@@ -9,9 +9,13 @@ struct MenuCheck {
     @MainActor static func main() throws {
         guard AXIsProcessTrusted() else { throw Failure("需要已有辅助功能权限") }
         guard CommandLine.arguments.count == 2 else { throw Failure("需要 .app 内可执行文件路径") }
+        let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+        let candidate = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let version = Bundle(url: candidate)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              !version.isEmpty else { throw Failure("应用包缺少版本号") }
         let process = NativeTestApplication()
         process.isolateBundle = true
-        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+        process.executableURL = executable
         process.arguments = ["-ApplePersistenceIgnoreState", "YES"]
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -39,7 +43,7 @@ struct MenuCheck {
         try wait("关于面板") { windows(app).count >= 2 }
         try wait("关于面板名称与版本") {
             let aboutText = windows(app).map { texts($0).joined(separator: " ") }.joined(separator: " ")
-            return aboutText.contains("0.1.0") && aboutText.contains("知几")
+            return aboutText.contains(version) && aboutText.contains("知几")
         }
         try key(app, 0x0d, flags: .maskCommand) // Cmd-W closes the native About panel.
         try wait("关闭关于面板") { windows(app).count == 1 }
@@ -57,7 +61,7 @@ struct MenuCheck {
         // NSRunningApplication 的退出请求走与 Dock 退出相同的 AppKit 委托路径。
         process.terminate()
         try wait("系统退出请求") { !process.isRunning }
-        try checkPreferenceRecovery(executable: CommandLine.arguments[1], directory: directory)
+        try checkPreferenceRecovery(executable: executable.path, directory: directory)
         print("PASS: 中文系统菜单、关于面板名称与版本、设置快捷键、关闭保留、Dock 重开事件、系统退出")
     }
 }
