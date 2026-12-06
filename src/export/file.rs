@@ -47,6 +47,17 @@ impl Pending {
         if !control.begin_commit() {
             return Err(ExportError::Cancelled);
         }
+        #[cfg(unix)]
+        match std::fs::symlink_metadata(&self.path) {
+            Ok(existing) if existing.is_file() => {
+                crate::platform::preserve_file_access(self.temporary.as_file(), &existing)
+                    .map_err(|error| ExportError::write(FileOperation::Replace, error))?;
+            }
+            // 导出替换路径本身；不从链接继承权限。目标已删除时沿用新图权限。
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(ExportError::write(FileOperation::Replace, error)),
+        }
         self.temporary
             .persist(&self.path)
             .map_err(|error| ExportError::write(FileOperation::Replace, error.error))?;
