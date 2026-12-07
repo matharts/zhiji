@@ -494,7 +494,7 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
     let combined = both
         .labels
         .iter()
-        .find(|label| label.value == "BA")
+        .find(|label| label.value == "AB")
         .unwrap();
     let position = label_ink_center(combined);
 
@@ -506,12 +506,12 @@ fn inward_codes_share_one_arrow_when_some_are_hidden() {
             .iter()
             .any(|label| label.value == "B" && label_ink_center(label) == position)
     );
-    assert!(!one.labels.iter().any(|label| label.value == "BA"));
+    assert!(!one.labels.iter().any(|label| label.value == "AB"));
 }
 
 #[test]
-/// 验证丁丑盘交友宫的向心标记与巨门、天同下的生年标记同序。
-fn ding_chou_inward_label_matches_the_birth_marks() {
+/// 验证丁丑盘交友宫的向心字母按星曜落位顺序从右往左排列。
+fn ding_chou_inward_label_follows_the_star_placement() {
     let input = zhiji_core::Input {
         gender: zhiji_core::Gender::Female,
         stem: Some("丁".parse().unwrap()),
@@ -549,7 +549,7 @@ fn ding_chou_inward_label_matches_the_birth_marks() {
                 .unwrap()
         };
         assert!(label("birth-巨門-D").x < label("birth-天同-B").x);
-        assert_eq!(label(&format!("inward-code-{index}-DB")).value, "DB");
+        assert_eq!(label(&format!("inward-code-{index}-BD")).value, "BD");
     }
 }
 

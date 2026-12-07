@@ -116,7 +116,7 @@ fn filtering_does_not_move_labels_and_narrows_the_inline_gap() {
         let after = marks(view(&filtered), position);
         let full = before[1].as_ref().unwrap();
         let one = after[1].as_ref().unwrap();
-        assert_eq!(full.codes, "DB");
+        assert_eq!(full.codes, "BD");
         assert_eq!(one.codes, "B");
         assert_eq!(full.center, one.center);
         assert_eq!(

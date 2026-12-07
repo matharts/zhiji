@@ -154,11 +154,10 @@ pub(super) fn marks(view: ChartView<'_>, position: InwardLabelPosition) -> [Opti
     std::array::from_fn(|index| {
         let mut full = String::new();
         let mut visible = String::new();
-        // 星曜从右往左绘制，组合字母从左往右读。
+        // 星曜从右往左落位，组合字母按落位顺序拼接，与参考模拟器一致。
         for value in view.chart.palaces[index]
             .stars
             .iter()
-            .rev()
             .filter_map(|star| star.inward)
         {
             full.push_str(value.code());
