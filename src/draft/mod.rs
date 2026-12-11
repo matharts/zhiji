@@ -71,6 +71,26 @@ pub(crate) enum SaveOutcome {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FeedbackKind {
+    Success,
+    Failure,
+    LocationFailure,
+}
+
+struct Feedback {
+    kind: FeedbackKind,
+    text: String,
+    until: Instant,
+    before_restart: bool,
+}
+
+impl Feedback {
+    fn is_restart_error(&self) -> bool {
+        self.before_restart && self.kind != FeedbackKind::Success
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct DraftState {
     pending: Option<Pending>,
@@ -78,7 +98,7 @@ pub(crate) struct DraftState {
     fingerprint: Option<blake3::Hash>,
     baseline: Option<DraftSnapshot>,
     save_outcome: Option<SaveOutcome>,
-    feedback: Option<(bool, String, Instant)>,
+    feedback: Option<Feedback>,
 }
 
 impl DraftState {
@@ -122,8 +142,7 @@ impl DraftState {
         let (Some(path), Some(expected)) = (self.path.clone(), self.fingerprint) else {
             return false;
         };
-        self.feedback = None;
-        self.save_outcome = None;
+        self.prepare_save_feedback();
         self.save_to(snapshot, path, Some(expected), wake);
         true
     }
@@ -149,7 +168,7 @@ impl DraftState {
         self.baseline = Some(baseline);
         self.path = Some(path);
         self.fingerprint = Some(fingerprint);
-        self.set_feedback(true, "草稿已打开".into());
+        self.set_feedback(FeedbackKind::Success, "草稿已打开".into(), false);
     }
 
     /// 空闲时直接启动指定路径的后台读取，不立即替换当前工作区。
@@ -166,7 +185,39 @@ impl DraftState {
     pub(crate) fn feedback(&self) -> Option<(bool, &str)> {
         self.feedback
             .as_ref()
-            .map(|(ok, text, _)| (*ok, text.as_str()))
+            .map(|f| (f.kind == FeedbackKind::Success, f.text.as_str()))
+    }
+
+    pub(crate) fn mark_feedback_before_restart(&mut self) {
+        if let Some(feedback) = &mut self.feedback {
+            feedback.before_restart = true;
+        }
+    }
+
+    pub(crate) fn restart_save_feedback(&self) -> Option<(FeedbackKind, &str)> {
+        self.feedback
+            .as_ref()
+            .filter(|f| f.before_restart)
+            .map(|f| (f.kind, f.text.as_str()))
+    }
+
+    /// 另存或重试期间保留错误，取消文件选择后还能继续处理同一份草稿。
+    fn prepare_save_feedback(&mut self) {
+        if !self
+            .feedback
+            .as_ref()
+            .is_some_and(Feedback::is_restart_error)
+        {
+            self.clear_feedback();
+        }
+        self.save_outcome = None;
+    }
+
+    /// 失败提示留出阅读时间；即使提示常驻，也不会无限期拦住后续打开请求。
+    pub(crate) fn holds_external_open(&self) -> bool {
+        self.feedback
+            .as_ref()
+            .is_some_and(|f| f.kind != FeedbackKind::Success && Instant::now() < f.until)
     }
     /// 清除草稿操作提示。
     pub(crate) fn clear_feedback(&mut self) {
@@ -174,14 +225,14 @@ impl DraftState {
     }
     /// 系统入口的参数错误沿用草稿反馈，不改变正在进行的读写任务。
     pub(crate) fn report_open_error(&mut self, message: &str) {
-        self.set_feedback(false, message.into());
+        self.set_feedback(FeedbackKind::Failure, message.into(), false);
     }
     /// 清除到期提示，返回是否发生界面可见变化。
     pub(crate) fn expire_feedback(&mut self) -> bool {
         if self
             .feedback
             .as_ref()
-            .is_some_and(|(_, _, until)| Instant::now() >= *until)
+            .is_some_and(|f| Instant::now() >= f.until && !f.is_restart_error())
         {
             self.feedback = None;
             true
@@ -191,20 +242,25 @@ impl DraftState {
     }
     /// 返回当前反馈剩余时间；保存失败保留更久，便于读取原因。
     pub(crate) fn feedback_remaining(&self) -> Option<Duration> {
-        self.feedback.as_ref().map(|(_, _, until)| {
-            until
+        self.feedback.as_ref().map(|f| {
+            f.until
                 .saturating_duration_since(Instant::now())
                 .max(Duration::from_millis(16))
         })
     }
     /// 设置带结果区分的反馈，不改变文件任务阶段。
-    fn set_feedback(&mut self, ok: bool, text: String) {
-        let duration = if ok {
+    fn set_feedback(&mut self, kind: FeedbackKind, text: String, before_restart: bool) {
+        let duration = if kind == FeedbackKind::Success {
             SUCCESS_FEEDBACK
         } else {
             FAILURE_FEEDBACK
         };
-        self.feedback = Some((ok, text, Instant::now() + duration));
+        self.feedback = Some(Feedback {
+            kind,
+            text,
+            until: Instant::now() + duration,
+            before_restart,
+        });
     }
     /// 对话框、后台任务及确认阶段均占用草稿流程。
     pub(crate) fn is_busy(&self) -> bool {
@@ -296,7 +352,11 @@ impl DraftState {
                 self.fingerprint = Some(fingerprint);
                 self.baseline = Some(snapshot);
                 self.save_outcome = Some(SaveOutcome::Saved);
-                self.set_feedback(true, "草稿已保存".into());
+                let recovering = self
+                    .feedback
+                    .as_ref()
+                    .is_some_and(Feedback::is_restart_error);
+                self.set_feedback(FeedbackKind::Success, "草稿已保存".into(), recovering);
             }
             Ok(SaveResult::Conflict(overwrite)) => {
                 self.pending = Some(Pending::ReplaceFile {
@@ -326,8 +386,7 @@ impl DraftState {
         if self.is_busy() {
             return false;
         }
-        self.feedback = None;
-        self.save_outcome = None;
+        self.prepare_save_feedback();
         self.pending = Some(Pending::SaveDialog(snapshot));
         true
     }
@@ -428,7 +487,17 @@ impl DraftState {
             operation,
             failure: error.diagnostic(),
         });
-        self.set_feedback(false, error.message(kind));
+        let feedback_kind = if kind == WorkKind::Save && error.can_choose_another_location() {
+            FeedbackKind::LocationFailure
+        } else {
+            FeedbackKind::Failure
+        };
+        let recovering = kind == WorkKind::Save
+            && self
+                .feedback
+                .as_ref()
+                .is_some_and(Feedback::is_restart_error);
+        self.set_feedback(feedback_kind, error.message(kind), recovering);
     }
 
     #[cfg(test)]

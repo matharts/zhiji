@@ -6,6 +6,15 @@ use super::AppState;
 
 /// 路由退出、开场、文件提示和常用命令；返回真表示按键已被消费。
 pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.updates.confirm_open || state.updates.installed_notes.is_some() {
+        if event.key == Key::Escape {
+            state.updates.confirm_open = false;
+            state.updates.installed_notes = None;
+            tx.instant();
+            return true;
+        }
+        return matches!(event.key, Key::Command(_));
+    }
     if state.preferences_prompt_active() {
         if event.key == Key::Escape {
             state.dismiss_preferences_prompt();
@@ -44,6 +53,14 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
             state.escape_file_operation(tx);
         }
         return true;
+    }
+    if state.restart_save_error().is_some() {
+        if event.key == Key::Escape {
+            state.document.clear_feedback();
+            tx.instant();
+            return true;
+        }
+        return matches!(event.key, Key::Command(_));
     }
     if state.workspace.input_editor_open() {
         return state.workspace.on_key(event, tx);

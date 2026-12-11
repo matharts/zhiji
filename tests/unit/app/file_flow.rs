@@ -5,9 +5,13 @@ use crate::workspace::Workspace;
 /// 更新等安装结果后才退出，失败时恢复原会话。
 fn an_update_waits_for_the_installation_result() {
     let workspace = Workspace::with_input(zhiji_core::Input::default());
-    for succeeded in [false, true] {
+    for (intent, succeeded) in [
+        (ExitIntent::Update, false),
+        (ExitIntent::Update, true),
+        (ExitIntent::AutomaticUpdate, true),
+    ] {
         let mut flow = FileFlow::default();
-        assert!(flow.request_exit(ExitIntent::Update));
+        assert!(flow.request_exit(intent));
         let Some(FileDecision::Apply(Intent::Exit(attempt))) =
             flow.advance_file(None, false, || false)
         else {
@@ -24,7 +28,9 @@ fn an_update_waits_for_the_installation_result() {
         let progress = flow
             .advance_close(now, work, |snapshot| workspace.matches_draft(snapshot))
             .unwrap();
-        assert!(matches!(progress.decision, CloseDecision::Install));
+        assert!(
+            matches!(progress.decision, CloseDecision::Install { automatic } if automatic == (intent == ExitIntent::AutomaticUpdate))
+        );
         assert!(flow.installation_started(true).is_none());
 
         let events = CloseEvents {

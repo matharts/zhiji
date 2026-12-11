@@ -102,6 +102,9 @@ fn window_spec() -> AppSpec<AppState> {
             ("update-checking", |state| {
                 scenes::update_state_preview(state, "checking")
             }),
+            ("update-checking-download", |state| {
+                scenes::update_state_preview(state, "checking-download")
+            }),
             ("update-current", |state| {
                 scenes::update_state_preview(state, "current")
             }),
@@ -114,8 +117,41 @@ fn window_spec() -> AppSpec<AppState> {
             ("update-downloading", |state| {
                 scenes::update_state_preview(state, "downloading")
             }),
+            ("update-speed", |state| {
+                scenes::update_state_preview(state, "speed")
+            }),
+            ("update-check-size", |s| {
+                scenes::update_state_preview(s, "size")
+            }),
+            ("update-reconnect", |s| {
+                scenes::update_state_preview(s, "reconnect")
+            }),
+            ("update-unpack", |s| {
+                scenes::update_state_preview(s, "unpack")
+            }),
+            ("update-confirm", |s| {
+                scenes::update_state_preview(s, "confirm")
+            }),
+            ("update-confirm-draft", |s| {
+                scenes::update_state_preview(s, "confirm-draft")
+            }),
+            ("update-background-wait", |s| {
+                scenes::update_state_preview(s, "background-wait")
+            }),
+            ("update-waiting", |s| {
+                scenes::update_state_preview(s, "waiting")
+            }),
+            ("update-verifying", |state| {
+                scenes::update_state_preview(state, "verifying")
+            }),
+            ("update-complete", |s| {
+                scenes::update_state_preview(s, "complete")
+            }),
             ("update-ready", |state| {
                 scenes::update_state_preview(state, "ready")
+            }),
+            ("update-unsaved", |state| {
+                scenes::update_state_preview(state, "unsaved")
             }),
             ("update-installing", |state| {
                 scenes::update_state_preview(state, "installing")
@@ -123,8 +159,17 @@ fn window_spec() -> AppSpec<AppState> {
             ("update-failed-network", |state| {
                 scenes::update_state_preview(state, "failed-network")
             }),
+            ("update-failed-download", |state| {
+                scenes::update_state_preview(state, "failed-download")
+            }),
+            ("update-failed-signature", |state| {
+                scenes::update_state_preview(state, "failed-signature")
+            }),
             ("update-failed-save", |state| {
                 scenes::update_state_preview(state, "failed-save")
+            }),
+            ("update-manual-download", |state| {
+                scenes::update_state_preview(state, "manual-download")
             }),
             ("update-unavailable", |state| {
                 scenes::update_state_preview(state, "unavailable")
@@ -191,6 +236,8 @@ fn main() {
     if platform::update_install::finish_restart() {
         return;
     }
+    let mut launch_args: Vec<_> = std::env::args_os().skip(1).collect();
+    let restart_window = platform::update_restart::take_window_arg(&mut launch_args);
     fonts::select_language(fonts::DEFAULT_LANGUAGE);
     #[cfg(feature = "perf-probe")]
     let started = std::time::Instant::now();
@@ -211,8 +258,8 @@ fn main() {
         }
     }
     #[cfg(any(target_os = "windows", target_os = "linux"))]
-    let (rune_args, request) = desktop_arguments(std::env::args_os().skip(1).collect())
-        .unwrap_or_else(|error| platform::startup_failed(&error));
+    let (rune_args, request) =
+        desktop_arguments(launch_args).unwrap_or_else(|error| platform::startup_failed(&error));
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     let headless = rune::tooling::Args::parse_from(rune_args.clone()).headless();
     #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -251,7 +298,10 @@ fn main() {
         }
     };
     #[cfg(target_os = "macos")]
-    let rune_args: Vec<String> = std::env::args().skip(1).collect();
+    let rune_args: Vec<String> = launch_args
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
     let restored_frame = restored_window_frame();
     let app = app
         .init(move || AppState::with_handle(handle, headless))
@@ -259,6 +309,18 @@ fn main() {
         .titlebar(rune::Titlebar::new(app::view::TITLEBAR_HEIGHT))
         .keep_running()
         .standard_menus()
+        .on_window_geometry(|state, geometry, _| {
+            std::mem::replace(&mut state.updates.full_screen, geometry.full_screen)
+                != geometry.full_screen
+        })
+        .on_frame_drawn(|runtime| {
+            runtime.state.restart_feedback_drawn();
+            if let Some(shown) = runtime.state.updates.installed_notes.as_ref()
+                && runtime.presented("update-complete").is_some()
+            {
+                runtime.state.updates.acknowledge_installed_notes(shown);
+            }
+        })
         .on_close(AppState::on_close)
         .on_reopen(AppState::on_reopen)
         // Rune 的桌面帧在视图构建后还要排版和编码，必须等整帧提交完再释放语言锁。
@@ -274,11 +336,27 @@ fn main() {
     #[cfg(feature = "perf-probe")]
     let app = perf_probe::attach(app, started);
     rune::tooling::run_windows_with_args(rune::RunOptions::default(), rune_args, move |displays| {
-        let options = restored_window_options(restored_frame, displays);
+        use platform::update_restart::WindowState;
+        let mut options = restored_window_options(restored_frame, displays);
+        let app = if let Some(state) = restart_window {
+            options.visible = matches!(state, WindowState::Visible | WindowState::Maximized);
+            app.open_inactive()
+                .maximized(state == WindowState::Maximized)
+        } else {
+            app
+        };
+        #[cfg(any(target_os = "macos", windows))]
+        let mut initial_state = restart_window;
         let mut position = options.position;
         let app = app::menu::install(app)
             .window_options(options)
             .on_window(move |window| {
+                #[cfg(any(target_os = "macos", windows))]
+                platform::update_restart::window_created(window);
+                #[cfg(any(target_os = "macos", windows))]
+                if let Some(state) = initial_state.take() {
+                    platform::update_restart::restore_window(window, state);
+                }
                 #[cfg(target_os = "macos")]
                 platform::documents::window_created(window);
                 // 系统创建与窗框初始化可能调整位置，只在首次创建后补正，不持续约束窗口。

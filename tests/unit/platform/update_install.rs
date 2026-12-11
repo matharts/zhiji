@@ -266,51 +266,140 @@ fn successful_installation_preserves_the_new_version() {
 #[test]
 /// 在隔离目录执行真实解包、原子替换与重启命令；合成程序只记录启动参数，不打开窗口。
 fn valid_mac_archive_replaces_and_restarts_an_isolated_bundle() {
-    use std::os::unix::fs::PermissionsExt;
+    use fs2::FileExt;
     let directory = tempfile::tempdir().unwrap();
     let installed = directory.path().join("知几 ' installed.app");
-    fs::create_dir_all(installed.join("Contents")).unwrap();
-    fs::write(installed.join("Contents/obsolete"), b"old resource").unwrap();
-    let info = br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.zhiji</string><key>CFBundleShortVersionString</key><string>2.0.0</string></dict></plist>"#;
-    fs::write(
-        installed.join("Contents/Info.plist"),
-        std::str::from_utf8(info).unwrap().replace("2.0.0", "1.0.0"),
-    )
-    .unwrap();
     let source = directory.path().join("source.app");
-    fs::create_dir_all(source.join("Contents/MacOS")).unwrap();
-    fs::write(source.join("Contents/Info.plist"), info).unwrap();
-    let executable = source.join("Contents/MacOS/zhiji");
-    fs::write(
-        &executable,
-        b"#!/bin/sh\n[ \"$1\" = '--zhiji-update-restart-parent' ] || exit 1\nprintf '%s' \"$2\" > \"$(dirname \"$0\")/../../../restarted\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let info=br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>zhiji</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleIdentifier</key><string>com.matharts.zhiji</string><key>CFBundleShortVersionString</key><string>2.0.0</string></dict></plist>"#;
+    let program = directory.path().join("main.c");
+    fs::write(&program,r#"#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+int main(int argc,char **argv){if(argc!=3 || strcmp(argv[1],"--zhiji-update-restart-parent"))return 1;
+char *p=strrchr(argv[0],'/'); if(!p)return 1;*p=0;
+char path[4096];snprintf(path,sizeof(path),"%s/../../../restarted",argv[0]);
+FILE *f=fopen(path,"w"); if(!f)return 1;fputs(argv[2],f);return fclose(f);}"#).unwrap();
+    for (dir, v) in [(&installed, "1.0.0"), (&source, "2.0.0")] {
+        fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+        fs::write(
+            dir.join("Contents/Info.plist"),
+            std::str::from_utf8(info).unwrap().replace("2.0.0", v),
+        )
+        .unwrap();
+        assert!(
+            Command::new("cc")
+                .arg(&program)
+                .arg("-o")
+                .arg(dir.join("Contents/MacOS/zhiji"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        if dir == &installed {
+            fs::create_dir_all(dir.join("Contents/Resources")).unwrap();
+            fs::write(dir.join("Contents/Resources/obsolete"), b"old resource").unwrap();
+        }
+        assert!(
+            Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(dir)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
         Vec::new(),
         flate2::Compression::default(),
     ));
     archive.append_dir_all("知几.app", source).unwrap();
     let bytes = archive.into_inner().unwrap().finish().unwrap();
-    let update = Update {
-        config: cargo_packager_updater::Config::default(),
-        current_version: "1.0.0".into(),
-        version: "2.0.0".into(),
-        body: None,
-        date: None,
-        target: cargo_packager_updater::target().unwrap(),
-        extract_path: installed.clone(),
-        download_url: "https://github.com/matharts/zhiji/releases/download/v2.0.0/test.tar.gz"
-            .parse()
-            .unwrap(),
-        signature: String::new(),
-        timeout: None,
-        headers: Default::default(),
-        format: UpdateFormat::App,
-    };
-    install(update, bytes).unwrap();
-    assert!(!installed.join("Contents/obsolete").exists());
+    let staged = stage_mac_archive(&bytes, "2.0.0", &installed).unwrap();
+    let candidate = staged.path().join("知几.app");
+    verify_mac_signer(&candidate, &installed).unwrap();
+    // 以普通用户运行同一事务体，验证签名归档、其他进程的锁和原件恢复。
+    // 实际产品的管理员授权入口固定为 /Applications/知几.app。
+    {
+        use std::os::unix::fs::MetadataExt;
+        let sandbox = tempfile::tempdir().unwrap();
+        let target = sandbox.path().join("知几.app");
+        copy_tree(&installed, &target).unwrap();
+        let executable = target.join("Contents/MacOS/zhiji");
+        let old = fs::metadata(&executable).unwrap();
+        let identity = MacBundle::read(&target).unwrap().identity();
+        let signals = tempfile::tempdir().unwrap();
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).unwrap();
+        let token = authorized::hex(&random);
+        let run = |hash: &str| {
+            Command::new("/bin/sh")
+                .args(["-c", authorized::TRANSACTION, "zhiji-install"])
+                .arg(sandbox.path())
+                .arg(staged.path().join("release.tar.gz"))
+                .arg(hash)
+                .args(["2.0.0", &identity, &token])
+                .arg(signals.path())
+                .output()
+                .unwrap()
+        };
+        let digest = authorized::hex(&staged.digest);
+        let failure = run(&"0".repeat(64));
+        assert!(!failure.status.success());
+        let lock = fs::File::open(sandbox.path().join(".zhiji-update.lock")).unwrap();
+        lock.try_lock_exclusive().unwrap();
+        assert!(!run(&digest).status.success());
+        drop(lock);
+        fs::write(signals.path().join("failed"), []).unwrap();
+        let failure = run(&digest);
+        assert_eq!(
+            failure.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&failure.stderr)
+        );
+        assert_eq!(fs::metadata(&executable).unwrap().ino(), old.ino());
+        fs::write(signals.path().join("started"), []).unwrap();
+        let success = run(&digest);
+        assert!(
+            success.status.success(),
+            "{}",
+            String::from_utf8_lossy(&success.stderr)
+        );
+        assert_eq!(fs::read(target.join("Contents/Info.plist")).unwrap(), info);
+        assert!(!run(&digest).status.success());
+    }
+    let locked = fs::File::create(directory.path().join(".zhiji-update.lock")).unwrap();
+    locked.try_lock_exclusive().unwrap();
+    assert_eq!(
+        install_staged_mac(&staged, &installed, "1.0.0", InstallMode::User),
+        Err(UpdateError::Install)
+    );
+    drop(locked);
+    assert_eq!(
+        install_staged_mac(&staged, &installed, "1.0.0", InstallMode::Quit),
+        Ok(Installed::Staged)
+    );
+    assert_eq!(
+        fs::read(installed.join("Contents/Info.plist")).unwrap(),
+        info
+    );
+    assert!(!directory.path().join("restarted").exists());
+    let staged_inode = std::os::unix::fs::MetadataExt::ino(&fs::metadata(&installed).unwrap());
+    assert_eq!(
+        install_staged_mac(&staged, &installed, "1.0.0", InstallMode::User),
+        Ok(Installed::External)
+    );
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::ino(&fs::metadata(&installed).unwrap()),
+        staged_inode,
+        "已更新的应用不能被再次交换"
+    );
+    fs::write(candidate.join("Contents/Info.plist"), b"tampered").unwrap();
+    assert_eq!(
+        verify_mac_signer(&candidate, &installed),
+        Err(UpdateError::Signature)
+    );
+    assert!(!installed.join("Contents/Resources/obsolete").exists());
     assert_eq!(
         fs::read(installed.join("Contents/Info.plist")).unwrap(),
         info
@@ -369,4 +458,82 @@ fn panic_recovery_respects_the_exchange_stage() {
         assert_eq!(fs::read(&app).unwrap(), b"old");
         assert_eq!(fs::metadata(&app).unwrap().ino(), inode);
     }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn manual_location_differentiates_translocation_and_unwritable_parent() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("知几.app/Contents/MacOS/zhiji");
+    fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    assert_eq!(mac_destination(&bin), Ok(dir.path().join("知几.app")));
+    assert_eq!(
+        mac_destination(
+            &dir.path()
+                .join("AppTranslocation/id/d/知几.app/Contents/MacOS/zhiji")
+        ),
+        Err(ManualReason::Translocated)
+    );
+    let mode = fs::metadata(dir.path()).unwrap().permissions();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let outcome = mac_destination(&bin);
+    fs::set_permissions(dir.path(), mode).unwrap();
+    // SAFETY: geteuid 无参数，只读取本进程的有效用户 ID。root 仍可能写入 0555 目录。
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(
+            outcome,
+            Err(ManualReason::Unwritable(dir.path().to_owned()))
+        );
+    }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "挂载本次生成的只读磁盘映像以验证原生卷类型"]
+fn manual_location_reads_real_disk_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let content = dir.path().join("source");
+    let rel = Path::new("知几.app/Contents/MacOS/zhiji");
+    fs::create_dir_all(content.join(rel.parent().unwrap())).unwrap();
+    fs::write(content.join(rel), b"fixture").unwrap();
+    let image = dir.path().join("zhiji.dmg");
+    let mount = dir.path().join("mount");
+    let hdiutil = || Command::new("/usr/bin/hdiutil");
+    assert!(
+        hdiutil()
+            .args([
+                "create",
+                "-quiet",
+                "-format",
+                "UDRO",
+                "-fs",
+                "HFS+",
+                "-srcfolder"
+            ])
+            .arg(&content)
+            .arg(&image)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        hdiutil()
+            .args(["attach", "-readonly", "-nobrowse", "-quiet", "-mountpoint"])
+            .arg(&mount)
+            .arg(&image)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let actual = mac_destination(&mount.join(rel));
+    assert!(
+        hdiutil()
+            .args(["detach", "-quiet"])
+            .arg(&mount)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(actual, Err(ManualReason::DiskImage));
 }

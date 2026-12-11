@@ -5,6 +5,7 @@ pub(crate) mod instance;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 pub(crate) mod update_install;
+pub(crate) mod update_restart;
 #[cfg(target_os = "windows")]
 pub(crate) mod window_icon;
 

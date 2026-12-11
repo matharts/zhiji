@@ -30,6 +30,17 @@ pub(super) enum DraftError {
 }
 
 impl DraftError {
+    pub(super) fn can_choose_another_location(&self) -> bool {
+        matches!(
+            self,
+            Self::Path(_)
+                | Self::UnavailableLink
+                | Self::UnverifiedSaveTarget
+                | Self::Read(_)
+                | Self::Write(_)
+        )
+    }
+
     /// 在操作反馈处说明失败原因，保留读写场景各自的处理提示。
     pub(super) fn message(&self, operation: WorkKind) -> String {
         let detail = match self {

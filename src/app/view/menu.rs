@@ -221,7 +221,10 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
 }
 
 /// 在文件名下方显示草稿保存或打开进度及结果，失败提示保留更久。
-pub(crate) fn document_feedback(state: &AppState) -> Option<El> {
+pub(super) fn document_feedback(state: &AppState, inline_status: bool) -> Option<El> {
+    if inline_status || state.document.restart_save_feedback().is_some() {
+        return None;
+    }
     let (success, message) = if state.document.is_saving() {
         (true, "正在保存草稿")
     } else if state.document.is_opening() {

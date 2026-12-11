@@ -1,7 +1,7 @@
 //! Rune 窗口根状态、后台任务组合和跨功能协调。
 
 use rune::{Image, Tx, Waker};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zhiji_core::Input;
 
 use crate::chart::{SealAppearance, SealImages, seal_images};
@@ -30,11 +30,13 @@ pub(crate) struct AppState {
     submitted_colors: Option<(crate::color::Palette, SealAppearance)>,
     pub(super) preference_writer: crate::preferences::persistence::PreferenceWriter,
     pub(crate) preferences_error: bool,
+    notice_before_save: Option<([u64; 3], u64)>,
     pub(super) preferences_recovery: super::preferences::Recovery,
     pub(crate) preferences_dialog: bool,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) help: Option<super::help::HelpPage>,
     pub(crate) updates: crate::updates::Updates,
+    pub(super) restart_feedback: Option<super::updates::RestartFeedback>,
     pub(crate) text_copy: super::text_copy::TextCopyFeedback,
     pub(super) waker: Option<Waker>,
     pub(super) app_handle: Option<rune::AppHandle<AppState>>,
@@ -88,8 +90,52 @@ impl crate::preferences::AboutHost for AppState {
         AppState::toggle_update_notes(self, tx);
     }
 
+    fn update_notice_dismissed(&self) -> bool {
+        self.updates.show_badge && self.updates.notice_dismissed()
+    }
+    fn confirming_update_snooze(&self) -> bool {
+        self.updates.snooze_confirmation()
+    }
+    fn restore_update_notice(&mut self, tx: &mut Tx) {
+        self.change_update_notice(false, tx);
+    }
+    fn update_settings_open(&self) -> bool {
+        self.updates.settings_open
+    }
+    fn toggle_update_settings(&mut self, tx: &mut Tx) {
+        self.updates.settings_open = !self.updates.settings_open;
+        tx.instant();
+    }
     fn update_notes_open(&self) -> bool {
         self.updates.notes_open()
+    }
+
+    fn can_reopen_update_notes(&self) -> bool {
+        self.updates.last_install.is_some()
+    }
+
+    fn reopen_update_notes(&mut self, tx: &mut Tx) {
+        self.updates.reopened_notes = true;
+        self.updates.installed_notes = self.updates.last_install.clone();
+        tx.instant();
+    }
+
+    fn update_waiting(&self) -> bool {
+        self.updates.waiting()
+    }
+
+    fn update_wait_expired(&self) -> bool {
+        self.updates.restart_wait_expired()
+    }
+
+    fn restart_update_now(&mut self, tx: &mut Tx) {
+        self.updates.disarm_restart();
+        self.request_update_restart(crate::updates::RestartTiming::Now, tx);
+    }
+
+    fn cancel_restart_wait(&mut self, tx: &mut Tx) {
+        self.updates.cancel_restart_wait();
+        tx.instant();
     }
 
     fn advance_update(&mut self, tx: &mut Tx) {
@@ -179,6 +225,18 @@ impl PreferencesHost for AppState {
     fn preferences(&self) -> PreferenceValues {
         PreferenceValues {
             automatic_updates: self.updates.automatic(),
+            auto_download: self.updates.auto_download,
+            update_interval_minutes: self.updates.schedule.interval_minutes(),
+            last_update_download: self.updates.schedule.last_download,
+            show_update_badge: self.updates.show_badge,
+            auto_restart: self.updates.auto_restart,
+            show_update_changes: self.updates.show_changes,
+            update_hidden_version: self.updates.hidden_version,
+            update_notice_base: (self.updates.hidden_until != 0
+                || self.updates.known_urgent.is_some())
+            .then(crate::preferences::settings::update_notice_base),
+            update_known_urgent: self.updates.known_urgent,
+            update_hidden_until: self.updates.hidden_until,
             workspace: self.workspace.preferences(),
             late_zi_next: self.workspace.late_zi_next(),
             pillar_day_start_zi: self.workspace.pillar_day_start_zi(),
@@ -216,6 +274,7 @@ impl PreferencesHost for AppState {
     fn reset_preferences(&mut self) {
         let mut defaults = Preferences::default();
         defaults.values.automatic_updates = self.updates.automatic();
+        defaults.values.last_update_download = self.updates.schedule.last_download;
         defaults.window.size = Some(crate::preferences::settings::DEFAULT_WINDOW_SIZE.into());
         self.workspace.finish_preferences_reset();
         self.apply_preferences(defaults);
@@ -237,6 +296,17 @@ impl AppState {
     fn apply_preference(&mut self, change: PreferenceChange) {
         match change {
             PreferenceChange::AutomaticUpdates(value) => self.updates.set_automatic(value),
+            PreferenceChange::AutoDownload(value) => self.updates.set_auto_download(value),
+            PreferenceChange::UpdateInterval(minutes) => self.updates.set_check_interval(minutes),
+            PreferenceChange::LastUpdateDownload(time) => {
+                self.updates.schedule.last_download = time
+            }
+            PreferenceChange::ShowUpdateBadge(value) => self.updates.show_badge = value,
+            PreferenceChange::UpdateHiddenUntil(value) => self.updates.hidden_until = value,
+            PreferenceChange::ShowUpdateChanges(v) => self.updates.show_changes = v,
+            PreferenceChange::UpdateHiddenVersion(v) => self.updates.hidden_version = v,
+            PreferenceChange::UpdateKnownUrgent(v) => self.updates.known_urgent = v,
+            PreferenceChange::AutoRestart(value) => self.updates.set_auto_restart(value),
             PreferenceChange::Appearance(value) => self.workspace.set_appearance(value),
             PreferenceChange::Motion(value) => self.workspace.set_motion(value),
             PreferenceChange::DateMode(value) => self.workspace.set_default_date_mode(value),
@@ -355,7 +425,16 @@ impl AppState {
     }
 
     /// 安装偏好并校验窗口恢复值，不直接移动尚未创建的原生窗口。
-    pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
+    pub(super) fn apply_preferences(&mut self, mut preferences: Preferences) {
+        let base = crate::preferences::settings::update_notice_base();
+        if preferences
+            .values
+            .update_notice_base
+            .is_some_and(|v| v != base)
+        {
+            preferences.values.update_hidden_until = 0;
+            preferences.values.update_known_urgent = None;
+        }
         for change in preferences.values.changes() {
             self.apply_preference(change);
         }
@@ -403,6 +482,42 @@ impl AppState {
         }
     }
 
+    pub(super) fn change_update_notice(&mut self, hide: bool, tx: &mut Tx) {
+        self.notice_before_save
+            .get_or_insert((self.updates.hidden_version, self.updates.hidden_until));
+        if hide {
+            self.updates.snooze();
+        } else {
+            self.updates.restore_notice();
+        }
+        self.persist_preferences();
+        if let Some(delay) = self.updates.next_wake() {
+            tx.wake_after(delay);
+        }
+        tx.instant();
+    }
+
+    /// 隐藏确认只在落盘后出现。若连续切换期间有一次写入成功，失败时回到实际落盘的选择。
+    fn finish_notice_save(&mut self) {
+        if self.preference_writer.is_busy() {
+            return;
+        }
+        let Some(previous) = self.notice_before_save.take() else {
+            return;
+        };
+        if self.preferences_error {
+            let saved = self
+                .preference_writer
+                .last_saved_values()
+                .map(|v| (v.update_hidden_version, v.update_hidden_until))
+                .unwrap_or(previous);
+            self.updates.restore_notice();
+            (self.updates.hidden_version, self.updates.hidden_until) = saved;
+        } else if self.updates.hidden_until != 0 {
+            self.updates.confirm_snooze();
+        }
+    }
+
     /// 冻结当前偏好并提交串行写入；已提交配色阻止失败后的逐帧重试。
     pub(super) fn persist_preferences(&mut self) {
         let preferences = self.current_preferences();
@@ -415,10 +530,12 @@ impl AppState {
             super::preferences::Recovery::Blocked(_)
         ) {
             self.preferences_error = true;
+            self.finish_notice_save();
             return;
         }
         let Some(path) = self.preferences_path.clone() else {
             self.preferences_error = self.app_handle.is_some();
+            self.finish_notice_save();
             return;
         };
         if matches!(
@@ -451,6 +568,7 @@ impl AppState {
                 self.preferences_recovery,
                 super::preferences::Recovery::Healthy
             );
+        self.finish_notice_save();
         if let Some(kind) = self.preference_writer.failure() {
             eprintln!("无法保存设置: {kind:?}");
             crate::diagnostics::record(DiagnosticEvent::PreferencesWriteFailed(kind));
@@ -499,11 +617,13 @@ impl AppState {
             submitted_colors: None,
             preference_writer: crate::preferences::persistence::PreferenceWriter::default(),
             preferences_error: false,
+            notice_before_save: None,
             preferences_recovery: super::preferences::Recovery::Healthy,
             preferences_dialog: false,
             diagnostics: crate::diagnostics::Diagnostics::default(),
             help: None,
             updates: crate::updates::Updates::default(),
+            restart_feedback: None,
             text_copy: super::text_copy::TextCopyFeedback::default(),
             waker: None,
             app_handle: None,
@@ -714,20 +834,77 @@ impl AppState {
             self.report_preferences_result();
         }
         let diagnostics_changed = self.diagnostics.poll();
+        let editing = self.workspace.input_editor_open()
+            || self.workspace.comment_dialog_open()
+            || self.file_prompt_active()
+            || self.preferences_prompt_active()
+            || self.updates.confirm_open
+            || self.updates.installed_notes.is_some()
+            || self.help.is_some();
+        self.updates.observe_input(rune::last_input(), editing);
+        self.updates.observe_work(
+            self.document.is_busy()
+                || self.tasks.export.is_busy()
+                || self.tasks.copy_image.is_busy(),
+        );
+        let previous_download = self.updates.schedule.last_download;
+        let previous_urgent = self.updates.known_urgent;
+        let other_dialog_open = !self.updates.confirm_open
+            && (editing
+                || self.is_closing()
+                || self.tasks.export.conflict().is_some()
+                || self.document.confirmation().is_some()
+                || self.launch.active());
         let updates_changed = self.updates.poll();
+        // 等待说明期间用户已转到别的对话框，迟到的确认不应盖上去或随后抢焦点。
+        if other_dialog_open && self.updates.confirm_open {
+            self.updates.close_confirm();
+        }
+        if previous_download != self.updates.schedule.last_download
+            || previous_urgent != self.updates.known_urgent
+        {
+            self.persist_preferences();
+        }
+        let review_wait = self.updates.review_restart_wait(Instant::now());
         if let Some(delay) = self.updates.next_wake() {
             tx.wake_after(delay);
         }
-        if self.updates.take_restart_request() {
-            self.request_update_restart(tx);
+        let idle_restart = review_wait && self.restart_blocker().is_none();
+        let requested = self.updates.requested_wait();
+        if let Some(timing) = self.updates.take_restart_request() {
+            self.updates.disarm_restart();
+            match timing {
+                crate::updates::RestartTiming::WhenSafe => self.restart_when_safe(tx),
+                crate::updates::RestartTiming::Now => {
+                    self.request_exit(super::file_flow::ExitIntent::Update, tx)
+                }
+            }
+        } else if idle_restart {
+            self.updates.disarm_restart();
+            if requested {
+                self.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx);
+            } else if !self
+                .updates
+                .refresh_ready(crate::updates::ReadyAction::WhenIdle)
+            {
+                self.request_exit(super::file_flow::ExitIntent::AutomaticUpdate, tx);
+            }
         }
         let text_copy_changed = self.text_copy.expire();
         let launch_changed = self.launch.poll(clock, tx);
         self.sync_menu();
         let files = self.poll_file_activity(tx);
+        let notes_changed = tx.window_visible()
+            && self.workspace_commands_available()
+            && self.tasks.export.conflict().is_none()
+            && self.document.confirmation().is_none()
+            && self.updates.present_installed_notes();
         let mut changed = preferences_changed
+            | self.finish_restart_feedback()
+            | notes_changed
             | files.changed
             | updates_changed
+            | review_wait
             | text_copy_changed
             | diagnostics_changed
             | launch_changed

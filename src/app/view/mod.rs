@@ -20,6 +20,7 @@ use crate::{
 
 pub(crate) const TOOLBAR_BUTTON_SIZE: f32 = 32.0;
 pub(crate) const TITLEBAR_HEIGHT: f32 = 44.0;
+const SUMMARY_HEIGHT: f32 = 30.0;
 const SIDEBAR_FRACTION: f32 = 0.44;
 const SIDEBAR_MAX_WIDTH: f32 = 600.0;
 const CHART_SIDE_CLEARANCE: f32 = 48.0;
@@ -116,7 +117,7 @@ fn chart_summary(state: &AppState) -> El {
     el().key("chart-summary")
         .motion(SIDEBAR_MOTION)
         .animate_layout()
-        .h(30.0)
+        .h(SUMMARY_HEIGHT)
         .px(14.0)
         .center()
         .radius(15.0)
@@ -292,10 +293,27 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 }),
         );
     }
+    let draft_status = state.restart_draft_status();
+    // 保存回执和文件名共用标题行。只在两行过近时下移摘要，保持命盘和 A 位原位。
+    let summary_gap = if draft_status.is_some() {
+        (chart_top + chart_shift - SUMMARY_HEIGHT - (TITLEBAR_HEIGHT - 8.0)).min(12.0)
+    } else {
+        12.0
+    };
     root = root
         .child(content)
-        .child(titlebar::render(state, cx.chrome_insets(), columns))
-        .child(chart_summary(state).anchored("chart-workspace", Side::Top, Align::Center, 12.0))
+        .child(titlebar::render(
+            state,
+            cx.chrome_insets(),
+            columns,
+            draft_status,
+        ))
+        .child(chart_summary(state).anchored(
+            "chart-workspace",
+            Side::Top,
+            Align::Center,
+            summary_gap,
+        ))
         .child(
             marking_toolbar::render(
                 state.workspace.marking(),
@@ -378,7 +396,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(feedback) = menu::marking_feedback(state) {
         root = root.child(feedback);
     }
-    if let Some(feedback) = menu::document_feedback(state) {
+    if let Some(feedback) = menu::document_feedback(state, draft_status.is_some()) {
         root = root.child(feedback);
     }
     if let Some(update) = crate::app::updates::overlay(state, [window_width, pane_height]) {
@@ -453,6 +471,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if let Some(confirmation) = draft_confirm::render(
         state.document.confirmation(),
+        state.file_flow.preparing_update_exit(),
         AppState::confirm_draft,
         AppState::cancel_draft_confirmation,
         AppState::save_conflict_as,
@@ -493,7 +512,25 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
             root = root.child(launch);
         }
     }
-    root
+    if matches!(
+        state.updates.status(),
+        crate::updates::UpdateStatus::Installing
+    ) {
+        // 安装已经提交，保留最后一帧并避免退出前再写入草稿。
+        el().w_full()
+            .h_full()
+            .role("status")
+            .local_label(if state.updates.installing_on_quit {
+                "正在退出"
+            } else if matches!(draft_status, Some(super::files::RestartDraftStatus::Saved)) {
+                "草稿已保存，正在重启"
+            } else {
+                "正在重启"
+            })
+            .child(root.inert())
+    } else {
+        root
+    }
 }
 
 #[cfg(test)]

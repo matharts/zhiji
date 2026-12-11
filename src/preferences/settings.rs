@@ -218,10 +218,29 @@ pub(crate) struct Preferences {
 #[serde(default)]
 pub(crate) struct PreferenceValues {
     pub(crate) automatic_updates: bool,
+    pub(crate) auto_download: bool,
+    pub(crate) update_interval_minutes: u16,
+    pub(crate) last_update_download: u64,
+    pub(crate) show_update_badge: bool,
+    pub(crate) auto_restart: bool,
+    pub(crate) show_update_changes: bool,
+    pub(crate) update_hidden_version: [u64; 3],
+    pub(crate) update_notice_base: Option<[u64; 3]>,
+    pub(crate) update_known_urgent: Option<[u64; 3]>,
+    pub(crate) update_hidden_until: u64,
     #[serde(flatten)]
     pub(crate) workspace: WorkspacePreferences,
     pub(crate) late_zi_next: bool,
     pub(crate) pillar_day_start_zi: bool,
+}
+
+pub(crate) fn update_notice_base() -> [u64; 3] {
+    static VERSION: std::sync::LazyLock<[u64; 3]> = std::sync::LazyLock::new(|| {
+        let version =
+            semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version");
+        [version.major, version.minor, version.patch]
+    });
+    *VERSION
 }
 
 impl Default for PreferenceValues {
@@ -229,6 +248,16 @@ impl Default for PreferenceValues {
     fn default() -> Self {
         Self {
             automatic_updates: true,
+            auto_download: true,
+            update_interval_minutes: 360,
+            last_update_download: 0,
+            show_update_badge: true,
+            auto_restart: false,
+            show_update_changes: true,
+            update_hidden_version: [0; 3],
+            update_notice_base: None,
+            update_known_urgent: None,
+            update_hidden_until: 0,
             workspace: WorkspacePreferences::default(),
             late_zi_next: false,
             pillar_day_start_zi: false,
@@ -252,6 +281,15 @@ impl Default for Preferences {
 #[derive(Clone, Copy)]
 pub(crate) enum PreferenceChange {
     AutomaticUpdates(bool),
+    AutoDownload(bool),
+    UpdateInterval(u16),
+    LastUpdateDownload(u64),
+    ShowUpdateBadge(bool),
+    AutoRestart(bool),
+    ShowUpdateChanges(bool),
+    UpdateHiddenVersion([u64; 3]),
+    UpdateKnownUrgent(Option<[u64; 3]>),
+    UpdateHiddenUntil(u64),
     Appearance(AppearanceMode),
     Motion(MotionMode),
     DateMode(DateModePreference),
@@ -269,9 +307,18 @@ pub(crate) enum PreferenceChange {
 
 impl PreferenceValues {
     /// 加载和恢复共用同一份字段到操作映射，新增设置只补这一处。
-    pub(crate) fn changes(self) -> [PreferenceChange; 14] {
+    pub(crate) fn changes(self) -> [PreferenceChange; 23] {
         [
             PreferenceChange::AutomaticUpdates(self.automatic_updates),
+            PreferenceChange::AutoDownload(self.auto_download),
+            PreferenceChange::UpdateInterval(self.update_interval_minutes),
+            PreferenceChange::LastUpdateDownload(self.last_update_download),
+            PreferenceChange::ShowUpdateBadge(self.show_update_badge),
+            PreferenceChange::AutoRestart(self.auto_restart),
+            PreferenceChange::ShowUpdateChanges(self.show_update_changes),
+            PreferenceChange::UpdateHiddenVersion(self.update_hidden_version),
+            PreferenceChange::UpdateKnownUrgent(self.update_known_urgent),
+            PreferenceChange::UpdateHiddenUntil(self.update_hidden_until),
             PreferenceChange::Appearance(self.workspace.appearance),
             PreferenceChange::Motion(self.workspace.motion),
             PreferenceChange::DateMode(self.workspace.date_mode),

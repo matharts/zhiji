@@ -33,6 +33,203 @@ fn document_label_follows_chinese_variant() {
 }
 
 #[test]
+fn dismissed_update_can_be_restored_from_settings_after_relaunch_and_expiry() {
+    use crate::updates::{ReleaseDetails, UpdateStatus, Updates};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let launch = |version: &str| {
+        let mut s = AppState {
+            updates: Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
+                version: version.into(),
+                notes: None,
+            })),
+            ..AppState::default()
+        };
+        s.workspace.set_settings_open(true);
+        s.workspace
+            .set_settings_category(crate::preferences::Category::About);
+        s.updates.settings_open = true;
+        s.preferences_path = Some(path.clone());
+        if path.exists() {
+            s.apply_preferences(crate::preferences::settings::read(&path).unwrap());
+        }
+        s
+    };
+    let mut old = launch("2.0.0");
+    old.snooze_update(&mut rune::Tx::default());
+    settle_preferences(&mut old);
+    assert!(launch("2.0.1").updates.quiet(), "三天内也暂不展示普通新版");
+    let mut stored = crate::preferences::settings::read(&path).unwrap();
+    stored.values.update_notice_base = Some([0, 0, 1]);
+    crate::preferences::settings::write(&path, &stored).unwrap();
+    assert!(
+        !launch("2.0.1").updates.quiet(),
+        "升级后的新进程重新发现普通新版"
+    );
+    stored.values.update_notice_base = Some(crate::preferences::settings::update_notice_base());
+    stored.values.update_hidden_until = 1;
+    crate::preferences::settings::write(&path, &stored).unwrap();
+    assert!(!launch("2.0.1").updates.quiet(), "期满后普通新版可以显示");
+    let mut rt = rune::Runtime::new(
+        launch("2.0.0"),
+        crate::app::view::render,
+        (1400.0, 1200.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(
+        rt.find("titlebar-update").is_none(),
+        "点过隐藏的同版仍被跳过"
+    );
+    let (x, y) = rt.find("settings-update-show-again").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(rt.find("titlebar-update").is_some());
+    assert!(rt.find("settings-update-show-again").is_none());
+    settle_preferences(&mut rt.state);
+    assert!(!launch("2.0.0").updates.quiet(), "恢复后重开仍能看到同版");
+}
+
+#[test]
+fn update_notice_reports_the_saved_choice_and_recovers_at_the_same_button() {
+    use crate::updates::{ReleaseDetails, UpdateStatus, Updates};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut s = AppState {
+        preferences_path: Some(path.clone()),
+        ..AppState::default()
+    };
+    s.workspace.set_settings_open(true);
+    s.workspace
+        .set_settings_category(crate::preferences::Category::About);
+    s.updates = Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
+        version: "2.0.0".into(),
+        notes: None,
+    }));
+    s.updates.settings_open = true;
+    let mut rt = rune::Runtime::new(
+        s,
+        crate::app::view::render,
+        (1400.0, 1200.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    let hide = |rt: &mut rune::Runtime<AppState>| {
+        let (x, y) = rt.find("titlebar-update").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.2);
+        let (x, y) = rt.find("titlebar-update-hide").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    };
+    let restore = |rt: &mut rune::Runtime<AppState>| {
+        let (x, y) = rt.find("settings-update-show-again").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    };
+    let finish = |rt: &mut rune::Runtime<AppState>| {
+        rt.update(|s, tx| {
+            settle_preferences(s);
+            tx.instant();
+        });
+        rt.frame(0.3);
+    };
+    std::fs::create_dir(&path).unwrap();
+    let hold = rt.state.preference_writer.hold_next_write_for_test();
+    hide(&mut rt);
+    assert!(rt.find("titlebar-update").is_none() && rt.find("update-snoozed").is_none());
+    hold.send(()).unwrap();
+    finish(&mut rt);
+    assert!(rt.find("titlebar-update").is_some() && rt.find("update-snoozed").is_none());
+    assert!(rt.find("preferences-error").is_some());
+    std::fs::remove_dir(&path).unwrap();
+
+    let hold_first = rt.state.preference_writer.hold_next_write_for_test();
+    hide(&mut rt);
+    let hold_second = rt.state.preference_writer.hold_next_write_for_test();
+    restore(&mut rt);
+    hold_first.send(()).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while !rt.state.preference_writer.poll() {
+        assert!(Instant::now() < end);
+        std::thread::yield_now();
+    }
+    let saved = dir.path().join("saved.json");
+    std::fs::rename(&path, &saved).unwrap();
+    assert_eq!(
+        crate::preferences::settings::read(&saved)
+            .unwrap()
+            .values
+            .update_hidden_version,
+        [2, 0, 0],
+        "先完成的隐藏已经写盘"
+    );
+    std::fs::create_dir(&path).unwrap();
+    hold_second.send(()).unwrap();
+    finish(&mut rt);
+    assert!(rt.find("titlebar-update").is_none() && rt.find("update-snoozed").is_none());
+    assert!(rt.find("preferences-error").is_some());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(saved, &path).unwrap();
+    restore(&mut rt);
+    finish(&mut rt);
+    assert!(rt.find("titlebar-update").is_some() && rt.find("preferences-error").is_none());
+    assert_eq!(
+        crate::preferences::settings::read(&path)
+            .unwrap()
+            .values
+            .update_hidden_version,
+        [0; 3]
+    );
+}
+
+#[test]
+fn automatic_check_preferences_stay_in_place_and_can_be_preselected() {
+    let mut s = AppState::default();
+    s.workspace.set_settings_open(true);
+    s.workspace
+        .set_settings_category(crate::preferences::Category::About);
+    s.updates.settings_open = true;
+    let mut rt = rune::Runtime::new(
+        s,
+        crate::app::view::render,
+        (1400.0, 1200.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    let click = |rt: &mut rune::Runtime<AppState>, key| {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.3);
+    };
+    let interval = rt.presented("settings-update-interval-1h").unwrap().0;
+    let restart = rt.presented("settings-update-auto-restart-on").unwrap().0;
+    click(&mut rt, "settings-automatic-updates-off");
+    assert!(!rt.state.updates.automatic());
+    assert_eq!(
+        rt.presented("settings-update-interval-1h").unwrap().0,
+        interval
+    );
+    assert_eq!(
+        rt.presented("settings-update-auto-restart-on").unwrap().0,
+        restart
+    );
+    click(&mut rt, "settings-update-interval-1h");
+    click(&mut rt, "settings-update-auto-restart-on");
+    assert_eq!(rt.state.updates.schedule.interval_minutes(), 60);
+    assert!(rt.state.updates.auto_restart && !rt.state.updates.waiting());
+    click(&mut rt, "settings-automatic-updates-on");
+    assert!(rt.state.updates.automatic());
+    assert_eq!(rt.state.updates.schedule.interval_minutes(), 60);
+    assert!(rt.state.updates.auto_restart);
+}
+
+#[test]
 /// 普通退出写入失败时保留窗口意图，修复路径后重试才退出。
 fn preferences_failure_blocks_regular_quit_until_retry_succeeds() {
     let directory = tempfile::tempdir().unwrap();
@@ -186,6 +383,16 @@ fn preference_changes_share_loading_saving_and_defaults() {
     seal_appearance.select_preset(crate::chart::SealPreset::Celadon);
     let values = PreferenceValues {
         automatic_updates: false,
+        auto_download: false,
+        update_interval_minutes: 60,
+        last_update_download: 123456,
+        auto_restart: true,
+        show_update_changes: false,
+        update_hidden_version: [1, 2, 3],
+        update_notice_base: Some(crate::preferences::settings::update_notice_base()),
+        update_known_urgent: Some([1, 1, 0]),
+        update_hidden_until: 123,
+        show_update_badge: false,
         workspace: WorkspacePreferences {
             appearance: AppearanceMode::Dark,
             motion: crate::preferences::settings::MotionMode::Off,
@@ -228,6 +435,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
         state.preferences(),
         PreferenceValues {
             automatic_updates: false,
+            last_update_download: 123456,
             ..PreferenceValues::default()
         }
     );
@@ -442,7 +650,7 @@ fn update_restart_can_be_cancelled_without_losing_the_document() {
         .state
         .workspace
         .apply(Action::Gender(Gender::Female));
-    runtime.update(AppState::request_update_restart);
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
     assert!(runtime.state.unsaved_prompt());
     assert!(runtime.shell_request.is_none());
     runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Cancel, tx));
@@ -453,6 +661,65 @@ fn update_restart_can_be_cancelled_without_losing_the_document() {
     runtime
         .update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Discard, tx));
     assert!(matches!(runtime.shell_request, Some(rune::Shell::Quit)));
+}
+
+#[test]
+fn restart_prompt_keeps_the_full_draft_name_accessible() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("{}.ziwei", "出生时间校订".repeat(10));
+    let mut runtime = document_runtime();
+    save_document_at(&mut runtime, dir.path().join(&name));
+    runtime
+        .state
+        .workspace
+        .apply(Action::Gender(Gender::Female));
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
+    runtime.frame(0.3);
+    let elements = runtime.elements();
+    let heading = elements
+        .iter()
+        .find(|el| el.help.as_deref().is_some_and(|help| help.contains(&name)))
+        .unwrap();
+    assert_eq!(heading.rect, heading.visible);
+    assert!(elements.iter().any(|el| {
+        el.key.as_deref() == Some("document-unsaved")
+            && el
+                .label
+                .as_deref()
+                .is_some_and(|title| title.contains(&name))
+    }));
+}
+
+#[test]
+fn saved_draft_status_stays_beside_a_long_filename() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = document_runtime();
+    runtime
+        .state
+        .reset_chart(crate::scenes::sample_input(false));
+    save_document_at(
+        &mut runtime,
+        dir.path().join("出生时间与命盘校订记录.ziwei"),
+    );
+    runtime.state.document.mark_feedback_before_restart();
+    runtime.state.updates =
+        crate::updates::Updates::with_status(crate::updates::UpdateStatus::Installing);
+    let mut chrome = rune::ChromeInsets::default();
+    chrome.leading = 16.0 + 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT;
+    runtime.set_chrome_insets(chrome);
+    for size in [(1300.0, 800.0), (650.0, 800.0), (600.0, 400.0)] {
+        runtime.set_viewport(size, 1.0);
+        runtime.update(|_, tx| tx.instant());
+        runtime.frame(0.016);
+        runtime.frame(0.4);
+        let (status, _) = runtime.presented("restart-draft-status").unwrap();
+        let (update, _) = runtime.presented("titlebar-update").unwrap();
+        let (summary, _) = runtime.presented("chart-summary").unwrap();
+        let (title, _) = runtime.presented("document-title").unwrap();
+        assert!((status[0] - title[0] - title[2] - 7.0).abs() < 1.0);
+        assert!(status[0] + status[2] <= update[0]);
+        assert!(status[1] + status[3] <= summary[1]);
+    }
 }
 
 #[test]
@@ -471,7 +738,10 @@ fn failed_document_save_cancels_update_restart() {
         .state
         .workspace
         .apply(Action::Gender(Gender::Female));
-    runtime.update(AppState::request_update_restart);
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
+    runtime.frame(0.3);
+    let protected_heading = runtime.presented("document-unsaved-heading").unwrap().0;
+    let protected_save = runtime.presented("document-save").unwrap().0;
     runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
     settle_document_work(&mut runtime);
     assert!(runtime.state.document.feedback().is_some_and(|(ok, _)| !ok));
@@ -481,6 +751,97 @@ fn failed_document_save_cancels_update_restart() {
     assert!(!runtime.state.is_closing());
     assert_eq!(runtime.state.document.path(), Some(path.as_path()));
     assert_eq!(runtime.state.session().input().gender, Gender::Female);
+    runtime.frame(0.3);
+    assert_eq!(
+        runtime.presented("restart-draft-error-heading").unwrap().0,
+        protected_heading
+    );
+    assert_eq!(
+        runtime.presented("restart-draft-save-as").unwrap().0,
+        protected_save
+    );
+
+    for (size, collapsed) in [
+        ((1300.0, 800.0), false),
+        ((600.0, 400.0), true),
+        ((650.0, 800.0), false),
+    ] {
+        runtime.set_viewport(size, 1.0);
+        runtime.update(|s, tx| {
+            if s.workspace.presentation().sidebar_collapsed() != collapsed {
+                s.workspace.toggle_sidebar();
+            }
+            tx.instant();
+        });
+        runtime.frame(0.016);
+        runtime.frame(0.4);
+        let (heading, _) = runtime.presented("restart-draft-error-heading").unwrap();
+        let (back, _) = runtime.presented("restart-draft-dismiss").unwrap();
+        let (save_as, _) = runtime.presented("restart-draft-save-as").unwrap();
+        let elements = runtime.elements();
+        let title = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some("未能保存「current.ziwei」"))
+            .unwrap();
+        let body = elements
+            .iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|s| s.contains("修改仍在当前窗口"))
+            })
+            .unwrap();
+        assert_eq!(title.rect[0], body.rect[0]);
+        assert_eq!(title.rect[0], back[0]);
+        assert!((heading[0] + heading[2] / 2.0 - size.0 / 2.0).abs() < 1.0);
+        assert!((heading[1] + save_as[1] + save_as[3] - size.1).abs() < 1.0);
+        assert!(back[0] + back[2] < save_as[0] && back[1] == save_as[1]);
+    }
+
+    assert!(!runtime.state.workspace_commands_available());
+    runtime.update(|s, tx| {
+        let escape = rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        };
+        assert!(crate::app::keyboard::on_key(s, &escape, tx));
+    });
+    runtime.frame(0.3);
+    assert!(runtime.find("restart-draft-error").is_none());
+    assert!(runtime.state.workspace_commands_available() && runtime.state.document_modified());
+    assert!(runtime.shell_request.is_none());
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
+    runtime.update(|s, tx| s.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
+    settle_document_work(&mut runtime);
+
+    // 取消选址、再次写入失败、最终另存成功，都由同一处恢复操作处理。
+    let alternate = directory.path().join("另存草稿.ziwei");
+    for selected in [None, Some(path), Some(alternate.clone())] {
+        runtime.frame(0.016);
+        runtime.frame(0.3);
+        assert!(runtime.find("restart-draft-error").is_some());
+        assert!(runtime.find("document-feedback").is_none());
+        let (x, y) = runtime.find("restart-draft-save-as").unwrap();
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.016);
+        assert!(runtime.file_dialog().is_some());
+        runtime.resolve_file_dialog(selected).unwrap();
+        runtime.frame(0.0);
+        settle_document_work(&mut runtime);
+        assert!(runtime.shell_request.is_none());
+    }
+    runtime.frame(0.016);
+    assert!(runtime.find("restart-draft-error").is_none());
+    assert!(runtime.find("restart-draft-status").is_some());
+    assert!(runtime.find("document-feedback").is_none());
+    assert!(!runtime.state.document_modified());
+    assert_eq!(runtime.state.document.path(), Some(alternate.as_path()));
+    assert!(!runtime.state.is_closing());
+    let mut reopened = document_runtime();
+    reopened.update(|s, tx| s.open_external_files(Ok(vec![alternate]), tx));
+    settle_document_work(&mut reopened);
+    assert_eq!(reopened.state.session().input().gender, Gender::Female);
 }
 
 #[test]
@@ -489,7 +850,7 @@ fn failed_preferences_save_blocks_update_restart() {
     let directory = tempfile::tempdir().unwrap();
     let mut runtime = document_runtime();
     runtime.state.preferences_path = Some(directory.path().to_path_buf());
-    runtime.update(AppState::request_update_restart);
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
     assert!(runtime.state.preferences_error);
@@ -511,7 +872,7 @@ fn edits_during_update_save_require_another_decision() {
         .state
         .workspace
         .apply(Action::Gender(Gender::Female));
-    runtime.update(AppState::request_update_restart);
+    runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
     runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
     runtime
         .state

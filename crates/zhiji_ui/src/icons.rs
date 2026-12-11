@@ -1,6 +1,6 @@
 //! 在统一 20 点网格上绘制的界面图标。
 use crate::{ColorToken, color};
-use rune::{El, LineCap, Shape, canvas};
+use rune::{El, LineCap, Shape, canvas, el};
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -22,6 +22,18 @@ pub enum Icon {
     Search,
     Globe,
     Check,
+    Update,
+    UpdateAvailable,
+    UpdateDownloadStart,
+    UpdateDownload,
+    UpdateProgress(u8),
+    UpdateCheckSize,
+    UpdateUnpack,
+    UpdateWaiting,
+    UpdateRestart,
+    UpdateReady,
+    UpdateVerify,
+    UpdateFailed,
     Select,
     Rectangle,
     Ellipse,
@@ -34,6 +46,20 @@ pub enum Icon {
     Redo,
     Delete,
     More,
+}
+
+const UPDATE_PROGRESS_RADIUS: f32 = 4.85;
+
+/// 下载进度从圆环顶部顺时针绘制。
+fn update_arc(radius: f32, start_degrees: f32, sweep_degrees: f32) -> Vec<[f32; 2]> {
+    let segments = (sweep_degrees / 9.0).ceil().max(1.0) as usize;
+    (0..=segments)
+        .map(|step| {
+            let angle =
+                (start_degrees + sweep_degrees * step as f32 / segments as f32).to_radians();
+            [10.0 + radius * angle.cos(), 10.0 + radius * angle.sin()]
+        })
+        .collect()
 }
 
 /// 返回图标的折线路径，坐标使用统一设计网格。
@@ -155,6 +181,94 @@ fn icon_paths(kind: Icon) -> Vec<Vec<[f32; 2]>> {
             vec![[10., 3.5], [10., 12.]],
             vec![[6.8, 8.8], [10., 12.], [13.2, 8.8]],
             vec![[4., 12.], [4., 16.5], [16., 16.5], [16., 12.]],
+        ]),
+        // Magpie 的 16 × 16 箭头以 11 点绘制，居中于知几的 16 点图标槽。
+        Icon::UpdateAvailable | Icon::UpdateReady | Icon::UpdateDownloadStart => {
+            let point = |x: f32, y: f32| {
+                let scale = 20.0 / 16.0 * 11.0 / 16.0;
+                let y = if matches!(kind, Icon::UpdateDownloadStart) {
+                    16. - y
+                } else {
+                    y
+                };
+                [10.0 + (x - 8.0) * scale, 10.0 + (y - 8.0) * scale]
+            };
+            paths.push(vec![point(8., 13.), point(8., 3.5)]);
+            paths.push(vec![point(3.75, 7.5), point(8., 3.25), point(12.25, 7.5)]);
+        }
+        // 下载、传输、就绪共用托盘基线，窄窗只显示图标时仍能辨认。
+        Icon::Update => paths.extend([
+            vec![
+                [4., 12.5],
+                [4., 15.5],
+                [5., 16.5],
+                [15., 16.5],
+                [16., 15.5],
+                [16., 12.5],
+            ],
+            vec![[6.5, 7.4], [10., 3.9], [13.5, 7.4]],
+            vec![[10., 4.3], [10., 12.0]],
+        ]),
+        Icon::UpdateDownload => paths.extend([
+            vec![
+                [4., 14.],
+                [4., 15.5],
+                [5., 16.5],
+                [15., 16.5],
+                [16., 15.5],
+                [16., 14.],
+            ],
+            vec![[10., 3.2], [10., 12.]],
+            vec![[6.4, 8.7], [10., 12.3], [13.6, 8.7]],
+        ]),
+        Icon::UpdateProgress(percent) => {
+            if percent > 0 {
+                paths.push(update_arc(
+                    UPDATE_PROGRESS_RADIUS,
+                    -90.,
+                    3.6 * f32::from(percent.min(100)),
+                ));
+            }
+        }
+        Icon::UpdateCheckSize => paths.push(vec![[5.9, 10.], [8.8, 12.9], [14.1, 7.6]]),
+        Icon::UpdateUnpack => paths.extend([
+            vec![
+                [5.06, 7.93],
+                [10., 5.4],
+                [14.95, 7.93],
+                [10., 10.46],
+                [5.06, 7.93],
+            ],
+            vec![
+                [5.06, 7.93],
+                [5.06, 12.3],
+                [10., 14.83],
+                [14.95, 12.3],
+                [14.95, 7.93],
+            ],
+        ]),
+        Icon::UpdateVerify => paths.push(vec![
+            [10., 5.07],
+            [14.48, 6.64],
+            [14.14, 10.56],
+            [12.91, 12.69],
+            [10., 15.15],
+            [7.09, 12.69],
+            [5.86, 10.56],
+            [5.52, 6.64],
+            [10., 5.07],
+        ]),
+        Icon::UpdateWaiting => paths.extend([
+            circle(10., 10., 4.82, 4.82),
+            vec![[10., 7.33], [10., 10.], [11.86, 11.16]],
+        ]),
+        Icon::UpdateRestart => paths.extend([
+            update_arc(4.15, -45., 305.),
+            vec![[7., 4.2], [9.28, 5.91], [7.65, 7.95]],
+        ]),
+        Icon::UpdateFailed => paths.extend([
+            vec![[10., 4.2], [10., 10.7]],
+            vec![[10., 15.2], [10., 15.5]],
         ]),
         Icon::Copy => paths.extend([
             rounded_box(7., 7., 17., 17., 1.5),
@@ -285,17 +399,41 @@ fn icon_paths(kind: Icon) -> Vec<Vec<[f32; 2]>> {
 /// 绘制装饰性图标；可访问名称由包含它的控件提供。
 pub fn icon(kind: Icon, size: f32, ink: ColorToken) -> El {
     let scale = size / 20.;
+    let stroke = scale
+        * match kind {
+            Icon::UpdateAvailable
+            | Icon::UpdateReady
+            | Icon::UpdateDownloadStart
+            | Icon::UpdateCheckSize => 1.8 * (20.0 / 16.0) * (11.0 / 16.0),
+            Icon::UpdateProgress(_) | Icon::UpdateRestart => 1.45,
+            Icon::UpdateWaiting | Icon::UpdateVerify => 1.33,
+            Icon::UpdateUnpack => 1.24,
+
+            Icon::Update | Icon::UpdateDownload => 1.9,
+            Icon::UpdateFailed => 2.0,
+            _ => 1.45,
+        };
     let mut shape = Shape::default();
     for path in icon_paths(kind) {
-        shape = shape.stroke_with(
-            path.into_iter()
-                .map(|[x, y]| [x * scale, y * scale])
-                .collect::<Vec<_>>(),
-            false,
-            1.45 * scale,
-            LineCap::Round,
-            color(ink),
-        );
+        let points = path
+            .into_iter()
+            .map(|[x, y]| [x * scale, y * scale])
+            .collect::<Vec<_>>();
+        shape = shape.stroke_with(points, false, stroke, LineCap::Round, color(ink));
     }
-    canvas(shape).size(size, size).a11y_hidden()
+    let glyph = canvas(shape).size(size, size).a11y_hidden();
+    if matches!(kind, Icon::UpdateProgress(_)) {
+        let diameter = 2. * UPDATE_PROGRESS_RADIUS * scale + stroke;
+        return el()
+            .size(size, size)
+            .center()
+            .child(
+                el().size(diameter, diameter)
+                    .radius(diameter / 2.0)
+                    .border(stroke, color(ink).alpha(0.32)),
+            )
+            .child(glyph.absolute(0.0, 0.0))
+            .a11y_hidden();
+    }
+    glyph
 }

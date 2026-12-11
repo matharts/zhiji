@@ -2,7 +2,7 @@
 
 use std::{io, path::PathBuf, sync::mpsc};
 
-use super::settings::Preferences;
+use super::settings::{PreferenceValues, Preferences};
 use crate::task::{poll_detached, spawn_detached};
 
 #[derive(Clone, PartialEq)]
@@ -33,6 +33,7 @@ impl WriteFailure {
 }
 
 struct PendingWrite {
+    values: Option<PreferenceValues>,
     revision: u64,
     backup_required: bool,
     receiver: mpsc::Receiver<Result<(), WriteFailure>>,
@@ -45,6 +46,7 @@ pub(crate) struct PreferenceWriter {
     pending: Option<PendingWrite>,
     queued: Option<SaveRequest>,
     failure: Option<io::ErrorKind>,
+    last_saved: Option<PreferenceValues>,
     wake: Option<rune::Waker>,
     recovery: RecoveryState,
     #[cfg(test)]
@@ -110,6 +112,7 @@ impl PreferenceWriter {
             return;
         };
         let backup_required = self.recovery == RecoveryState::BackupPending;
+        let values = request.preferences.values;
         #[cfg(test)]
         let hold = self.hold_next.take();
         let work = move || {
@@ -144,6 +147,7 @@ impl PreferenceWriter {
         }) {
             Ok(receiver) => {
                 self.pending = Some(PendingWrite {
+                    values: Some(values),
                     revision: self.revision,
                     backup_required,
                     receiver,
@@ -161,6 +165,11 @@ impl PreferenceWriter {
         let Some(result) = poll_detached(&pending.receiver, || WriteFailure::WORKER) else {
             return false;
         };
+        if result.is_ok()
+            && let Some(values) = pending.values
+        {
+            self.last_saved = Some(values);
+        }
         if pending.backup_required {
             let backup_completed = match &result {
                 Ok(()) => true,
@@ -183,6 +192,10 @@ impl PreferenceWriter {
         self.pending.is_some() || self.queued.is_some()
     }
 
+    pub(crate) fn last_saved_values(&self) -> Option<&PreferenceValues> {
+        self.last_saved.as_ref()
+    }
+
     /// 仅暴露最新请求的错误类别，不携带用户路径或设置内容。
     pub(crate) fn failure(&self) -> Option<io::ErrorKind> {
         self.failure
@@ -193,6 +206,7 @@ impl PreferenceWriter {
     pub(crate) fn hold_write_for_test(&mut self) -> std::sync::mpsc::Sender<()> {
         let (release, wait) = std::sync::mpsc::channel();
         self.pending = Some(PendingWrite {
+            values: None,
             revision: self.revision,
             backup_required: false,
             receiver: spawn_detached(

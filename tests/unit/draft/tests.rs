@@ -9,6 +9,24 @@ use rune::Phase;
 use std::sync::{Arc, Mutex};
 use zhiji_core::{Branch, Gender, Month, StarId, Stem, Transformation};
 
+#[test]
+fn restart_save_error_survives_timeout_without_blocking_external_files() {
+    let mut store = DraftState::default();
+    store.fail(WorkKind::Save, DraftError::TooLarge);
+    assert!(store.restart_save_feedback().is_none());
+    store.mark_feedback_before_restart();
+    assert!(matches!(
+        store.restart_save_feedback(),
+        Some((FeedbackKind::Failure, reason)) if reason.contains("删减")
+    ));
+    store.feedback.as_mut().unwrap().until = Instant::now() - Duration::from_secs(1);
+    assert!(!store.expire_feedback());
+    assert!(!store.holds_external_open());
+    assert!(store.restart_save_feedback().is_some());
+    store.clear_feedback();
+    assert!(store.restart_save_feedback().is_none());
+}
+
 /// 有界等待草稿后台操作结束。
 fn wait(store: &mut DraftState) {
     let deadline = Instant::now() + Duration::from_secs(10);
