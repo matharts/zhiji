@@ -133,6 +133,17 @@ export function renameFont(
   if (name.format === 1) { const p=6+name.records.length*12; nameHeader.writeUInt16BE(name.tags.length,p); tagOffsets.forEach(([off,len],i)=>{nameHeader.writeUInt16BE(len,p+2+i*4);nameHeader.writeUInt16BE(off,p+4+i*4);}); }
   entries.set('name', Buffer.concat([nameHeader,...strings]));
   entries.delete('DSIG'); // 字体内容改变后原数字签名不再有效。
+  return buildFont(data, entries);
+}
+
+export function replaceCff2(data: Buffer, cff2: Buffer): Buffer {
+  const entries = tables(data);
+  if (!entries.has('CFF2') || cff2[0] !== 2) throw Error('Expected CFF2 outlines');
+  entries.set('CFF2', cff2);
+  return buildFont(data, entries);
+}
+
+function buildFont(data: Buffer, entries: FontTables): Buffer {
   const head = entries.get('head'); if (!head || head.length < 12) throw Error('Missing head table'); head.writeUInt32BE(0,8);
   const tags = [...entries.keys()].sort(), n=tags.length, maxPower=2**Math.floor(Math.log2(n));
   const directory = Buffer.alloc(12+n*16); data.copy(directory,0,0,4); directory.writeUInt16BE(n,4); directory.writeUInt16BE(maxPower*16,6); directory.writeUInt16BE(Math.log2(maxPower),8); directory.writeUInt16BE(n*16-maxPower*16,10);

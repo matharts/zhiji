@@ -11,7 +11,8 @@ for the font files, family stack and language.
   2.003. The subset keeps CJK Unified Ideographs, Extension A, compatibility
   ideographs, CJK punctuation, ASCII, Latin-1, general punctuation and the
   `ZHS`, `ZHT`, `ZHH` language systems with their `locl` variants. It is
-  variable across the original `wght` axis.
+  variable across the original `wght` axis. Repeated outline instructions
+  share CFF2 subroutines, which the font engine reads directly.
 - `ZhijiHanSupplement.ttf` is a renamed subset of Hanazono Mincho B (20170904)
   with four Extension B characters retained from the former location catalog:
   U+20BCF, U+20BEB, U+25464 and U+26B99. It is a small fallback for annotations
@@ -32,8 +33,11 @@ converted.
 
 ## Regeneration
 
-Generate the subset in a separate, empty output directory using HarfBuzz
-`hb-subset`:
+Generate the subset in a separate, empty output directory. The checked-in
+Chinese font was generated with HarfBuzz `hb-subset` 15.1.0 and Adobe
+`tx` 1.3.0 (the native executable distributed with `cffsubr` 0.4.0).
+Install them on the path or set `HB_SUBSET` and `AFDKO_TX` to their
+executable paths. These tools are needed only to regenerate the font.
 
 ```sh
 mise exec -- node tools/fonts/generate-subsets.ts tc /path/to/SourceHanSerifTC-VF.otf --output /path/to/generated/tc

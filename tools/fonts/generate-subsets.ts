@@ -5,13 +5,13 @@ import { closeSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { renameFont } from './sfnt.ts';
+import { renameFont, replaceCff2 } from './sfnt.ts';
 import { runCli } from '../cli.ts';
 
 const usage = `Usage:
   node tools/fonts/generate-subsets.ts tc SOURCE_TC_VF.otf --output DIRECTORY
   node tools/fonts/generate-subsets.ts supplemental HANAMIN_B.ttf --output DIRECTORY
-Requires hb-subset. Existing output files are never overwritten.`;
+Requires hb-subset, and Adobe tx for tc. Existing output files are never overwritten.`;
 const sourceHashes = {
   tc: '8b71377f002adbe22387a780b0a09b5e263e9404196df5411c0ff5d682dd2703',
   han: '829543436cdf7b4c6730e2af5806fa406f8ddf0d4b656e0cd49c58d4db1c8d3c',
@@ -51,6 +51,19 @@ function subsetFont(source: string, unicode: string, extra: string[] = []): Buff
   }
 }
 
+function compactOutlines(font: Buffer): Buffer {
+  const directory = mkdtempSync(join(tmpdir(), 'zhiji-outlines-'));
+  try {
+    const input = join(directory, 'subset.otf');
+    const output = join(directory, 'outlines.cff2');
+    writeFileSync(input, font);
+    run(process.env.AFDKO_TX || 'tx', ['-cff2', '+S', '+b', '-o', output, input]);
+    return replaceCff2(font, readFileSync(output));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** 校验来源并生成单个目标字体，独占创建输出，写入失败时移除本次产物。 */
 export function generateFont(
   mode: 'tc' | 'supplemental',
@@ -65,10 +78,10 @@ export function generateFont(
   if (existsSync(destination)) throw Error('Output font already exists; choose an empty output directory');
   checked(source, expectedSourceHash);
   const font = mode === 'tc'
-    ? renameFont(
+    ? compactOutlines(renameFont(
       subset(source, chinese, ['--layout-features=*']),
       'Zhiji Chinese Serif', 'ZhijiChineseSerif', null, true, 'ZhijiChineseSerif-ExtraLight',
-    )
+    ))
     : renameFont(subset(source, '20bcf,20beb,25464,26b99'), 'Zhiji Han Supplement', 'ZhijiHanSupplement');
 
   mkdirSync(out, { recursive: true });
