@@ -6,7 +6,7 @@
 
 ## 2026-12-11 关于页更新入口
 
-关于页内显示检查和下载操作，标题栏提示待处理的更新。对照旧版弹窗和新版行内操作后更新 `settings-about-1x.png` 和 `update-available-1x.png`。
+关于页内显示检查和下载操作，标题栏提示待处理的更新。对照旧版弹窗和新版行内操作后更新 `settings-about-1x.png`、`update-available-1x.png`，以及帮助面板后方可见关于页的 `help-guide-1x.png`。
 
 ## 2026-12-08 向心字母按星曜落位顺序
 
