@@ -39,13 +39,15 @@ jobs:
         with:
           cache-on-failure: true
       - name: Install TypeScript tooling
+        if: runner.os == 'Linux'
         run: mise exec -- pnpm --dir tools install --frozen-lockfile
       - name: Check TypeScript tooling
+        if: runner.os == 'Linux'
         run: mise exec -- node tools/verify.ts types
       - name: Install Rust check components
         run: mise exec -- rustup component add rustfmt clippy
-      - name: Check resources, tooling tests, formatting, Clippy and Rust tests
-        run: mise exec -- node tools/verify.ts rust
+      - name: Check desktop resources, tooling and Rust
+        run: mise exec -- node tools/verify.ts ${{ runner.os == 'Linux' && 'rust' || 'rust-platform' }}
       - name: Build release binary
         if: github.event_name != 'pull_request'
         run: mise exec -- cargo build --locked --release -p zhiji

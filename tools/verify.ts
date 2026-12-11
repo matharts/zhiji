@@ -28,7 +28,7 @@ function main(): void {
   const directory = mkdtempSync(join(tmpdir(), 'zhiji-check-'));
   const env = { ...process.env, ZHIJI_CONFIG_DIR: directory };
   try {
-    if (mode === 'rust') verifyRust(env, offline);
+    if (mode === 'rust' || mode === 'rust-platform') verifyRust(env, offline, mode === 'rust');
     else if (mode === 'gpu') verifyGpu(env, offline);
     else if (mode === 'updates') verifyUpdates(env, offline);
     else verifyNative(env, directory, appBundle, nativeScenario);
