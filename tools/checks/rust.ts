@@ -3,6 +3,7 @@ import { run } from './context.ts';
 /** 运行 Node、格式、严格 Clippy 和全工作区测试，核对实际测试数量。 */
 export function verifyRust(env: NodeJS.ProcessEnv, offline: boolean, includeShared: boolean): void {
   const locked = ['--locked', ...(offline ? ['--offline'] : [])];
+  if (includeShared) run([process.execPath, 'tests/fixtures/verify-simulator-fixtures.ts'], env);
   run([process.execPath, '--test',
     'tests/font_tools.test.ts',
     'tests/updates.test.ts',

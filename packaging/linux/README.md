@@ -4,4 +4,4 @@ AppImage 是支持应用内自动更新的发行格式，网站下载优先选�
 
 DEB 将 `zhiji.xml` 安装到 `/usr/share/mime/packages/`，桌面入口注册 `application/vnd.matharts.zhiji+json` 并用 `%F` 传入路径。图标名与安装的 `zhiji` 图标一致；不调用 `xdg-mime default` 或修改用户的 `mimeapps.list`。
 
-包依赖 `shared-mime-info`、`desktop-file-utils` 和用于启动失败提示的 `zenity`。安装与卸载验收须检查 MIME、桌面数据库的更新结果及原默认应用保持；不能仅凭 XML 与 desktop 文件存在认定完成。具体结果见 `.scratch/file-integration/issues/03-windows-linux.md`。
+包依赖 `shared-mime-info`、`desktop-file-utils` 和用于启动失败提示的 `zenity`。安装与卸载验收须检查 MIME、桌面数据库的更新结果及原默认应用保持；不能仅凭 XML 与 desktop 文件存在认定完成。[历史安装验收](https://github.com/matharts/zhiji/blob/6efb1998c1727d219e2608e8d50f07a13e55918a/.scratch/file-integration/issues/03-windows-linux.md)

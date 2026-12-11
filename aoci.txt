@@ -1,7 +1,0 @@
-#AOCI-ROOT-MANIFEST: 1
-#Format-Version: cognition-volumes/v1
-#Locale: zh-CN
-#Project: 知几是以 Rust 和 Rune 构建的紫微斗数排盘与研习桌面应用，支持手动排盘、日期取数、飞宫与自化、分组批注、草稿和图片输出。Astro 官网提供固定参考盘体验、使用指南与三平台下载入口。
-#Global-Invariants: 排盘核心计算与历法计算独立于桌面状态和绘制；Rune 通用控件由宿主传入状态及动作。日期取数只在确认后一次性写入会话，草稿不存原始出生资料；外部草稿校验通过后才替换工作区。保存、导出与复制使用独立快照；屏幕和图片共享基准盘面坐标，输出绘制终态。固定参考样例和视觉基准只随经审阅的行为变化更新。
-#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
-#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

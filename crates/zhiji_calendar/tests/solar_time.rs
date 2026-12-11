@@ -73,6 +73,22 @@ fn corrections_cross_midnight_and_leap_day() {
 }
 
 #[test]
+fn date_line_keeps_half_turn_direction_and_uses_offset_seconds() {
+    let noon = clock(2024, 7, 15, 12, 0, 0);
+    // 东西经 180° 恰好半圈时保留原方向；实际偏移再差一秒才换侧。
+    for (longitude, offset, expected_mean_seconds) in [
+        (180.0, 0, 43_200.0),
+        (-180.0, 0, -43_200.0),
+        (180.0, -1, -43_199.0),
+        (-180.0, 1, 43_199.0),
+    ] {
+        let solar = calculate(noon, longitude, offset);
+        let mean_seconds = solar.correction_seconds - solar.equation_of_time_seconds;
+        assert!((mean_seconds - expected_mean_seconds).abs() < 1e-6);
+    }
+}
+
+#[test]
 /// 验证模型范围按 UTC 瞬间检查，不按当地日期误判端点。
 fn model_range_is_checked_on_utc_instant_not_local_date() {
     let lon = Longitude::new(0.0).unwrap();

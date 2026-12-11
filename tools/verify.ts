@@ -19,7 +19,8 @@ function main(): void {
     console.log(HELP);
     return;
   }
-  const { mode, offline, appBundle, nativeScenario } = parseArguments(args);
+  const options = parseArguments(args);
+  const { mode, offline } = options;
   if (mode === 'types') return verifyTypes();
   if (mode === 'website') return verifyWebsite(offline);
   if (mode === 'website-browser') return verifyWebsiteBrowser(offline);
@@ -28,10 +29,10 @@ function main(): void {
   const directory = mkdtempSync(join(tmpdir(), 'zhiji-check-'));
   const env = { ...process.env, ZHIJI_CONFIG_DIR: directory };
   try {
-    if (mode === 'rust' || mode === 'rust-platform') verifyRust(env, offline, mode === 'rust');
+    if (options.mode === 'native') verifyNative(env, directory, options.appBundle, options.nativeScenario);
+    else if (mode === 'rust' || mode === 'rust-platform') verifyRust(env, offline, mode === 'rust');
     else if (mode === 'gpu') verifyGpu(env, offline);
-    else if (mode === 'updates') verifyUpdates(env, offline);
-    else verifyNative(env, directory, appBundle, nativeScenario);
+    else verifyUpdates(env, offline);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

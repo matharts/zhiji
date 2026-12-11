@@ -1,6 +1,6 @@
 # tyme4rs 历法验证
 
-独立开发工具，固定 `tyme4rs =1.5.1`，使用自己的 Cargo 工作区和锁文件。应用工作区独立运行。真太阳时与干支反推由 [历法包](../../crates/zhiji_calendar/README.md) 提供。
+真太阳时与干支反推的接口见[历法包](../../crates/zhiji_calendar/README.md)。
 
 从仓库根目录运行：
 

@@ -9,7 +9,8 @@
 ## 专项参考
 
 - [历法接口与模型边界](../crates/zhiji_calendar/README.md) · [历法验证](research/tyme4rs-calendar-validation.md)
-- [草稿格式 v4](draft-format.md)
-- [数据与工具](../tools/README.md) · [官网开发](../website/README.md)
+- [草稿 v4 磁盘类型](../src/draft/document.rs) · [字段与枚举](../src/draft/format.rs) · [读写样例](../tests/fixtures/draft/README.md)
+- [地点数据与重建](../tools/birthplaces/sources/README.md) · [官网开发](../website/README.md)
 - [分发许可](../assets/fonts/README.md) · [图标](../assets/icons/README.md) · [地区数据](../assets/data/README.md) · [Rune 补丁许可证](../packaging/licenses/rune-patches/README.md)
 - [独立回归基准](testing.md#基准与样例) · [历史验收记录](../.scratch/testing-history/README.md) · [历史研究记录](../.scratch/research/)
+- [旧任务规格与当时的验收缺口](https://github.com/matharts/zhiji/tree/6efb1998c1727d219e2608e8d50f07a13e55918a/.scratch)

@@ -13,8 +13,6 @@ mise exec -- cargo packager --release --formats appimage,deb # Linux
 
 Linux 使用 [Desktop 工作流](../.github/workflows/desktop.yml) 中已校验的 AppRun。macOS 正式分发需配置 Developer ID 签名与公证。上传的 CI 产物须经发布者审阅后公开。
 
-工作流以提交 SHA 固定外部 Actions，行末标出对应发布版本。Renovate 继续提出升级 PR。更新 Rune 时，将主依赖、同源 Cargo 补丁及成员依赖一起固定到同一提交，并更新锁文件。桌面架构检查会指出有差异的清单条目。
-
 ## 发布检查
 
 在三平台的真实安装包上检查安装、启动、草稿双击与保存、盘面复制或导出、卸载及系统默认文件关联。Linux 检查 MIME 缓存更新。公开更新源可用后，用发布过的客户端完成一次真正升级，并检查草稿与设置保持、取消和失败恢复。
@@ -27,7 +25,7 @@ Linux 使用 [Desktop 工作流](../.github/workflows/desktop.yml) 中已校验�
 
 在 `main` 手动运行 [Desktop 工作流](https://github.com/matharts/zhiji/actions/workflows/desktop.yml) 的 `verify_update_signing` 演练完整签名和客户端验签。正式版本使用与 Cargo 版本一致的正式标签，聚合四个构建目标的更新清单、包和签名，再发布同一次 Release。
 
-打标签前，将面向用户的更新说明写入 `packaging/updates/notes/<版本号>.txt`，例如 `packaging/updates/notes/0.2.0.txt`。使用 UTF-8 纯文本，总长度最多 4 KiB。打包时会把同版本的说明写入签名清单。应用在更新弹窗显示说明，用户也可以从「设置 → 关于」打开这个弹窗。GitHub 发布页可沿用这份说明。
+打标签前，将面向用户的更新说明写入 `packaging/updates/notes/<版本号>.txt`。用户可在「设置 → 关于」阅读，GitHub 发布页可沿用同一份说明。[示例](../packaging/updates/notes/0.2.0.txt)
 
 少量改动可以逐行写。较长的说明用 `##` 分组、`-` 引出改动标题，需要补充时另起一行并缩进两个空格。应用按文件顺序显示说明，内容较长时可以在更新提醒内滚动阅读。
 
