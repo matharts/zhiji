@@ -51,6 +51,7 @@ fn coalesces_changes_and_serializes_file_replacement() {
     let mut writer = PreferenceWriter {
         revision: 1,
         pending: Some(PendingWrite {
+            values: None,
             revision: 1,
             backup_required: false,
             receiver: spawn_detached(
@@ -139,6 +140,7 @@ fn queued_snapshot_survives_a_worker_panic() {
     let (release, wait) = mpsc::channel();
     let mut writer = PreferenceWriter {
         pending: Some(PendingWrite {
+            values: None,
             revision: 0,
             backup_required: false,
             receiver: spawn_detached(
@@ -232,6 +234,7 @@ fn retry_after_backup_failure_repeats_the_protected_recovery() {
     let mut writer = PreferenceWriter {
         recovery: RecoveryState::BackupPending,
         pending: Some(PendingWrite {
+            values: None,
             revision: 0,
             backup_required: true,
             receiver: spawn_detached(
@@ -287,6 +290,7 @@ fn retry_after_replacement_failure_reuses_the_existing_backup() {
     let mut writer = PreferenceWriter {
         recovery: RecoveryState::BackupPending,
         pending: Some(PendingWrite {
+            values: None,
             revision: 0,
             backup_required: true,
             receiver: spawn_detached(

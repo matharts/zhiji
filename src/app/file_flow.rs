@@ -17,6 +17,7 @@ const CLOSE_POLL: Duration = Duration::from_millis(100);
 pub(super) enum ExitIntent {
     Quit,
     Update,
+    AutomaticUpdate,
 }
 
 /// 退出等待草稿时记住自己的复制反馈，避免完成结果被退出吞掉。
@@ -129,7 +130,10 @@ impl Closing {
             return CloseDecision::Reopen;
         }
         if preferences_error && !matches!(self.stage, CloseStage::DiscardingPreferences) {
-            if self.purpose.exit_intent() == Some(ExitIntent::Update) {
+            if matches!(
+                self.purpose.exit_intent(),
+                Some(ExitIntent::Update | ExitIntent::AutomaticUpdate)
+            ) {
                 return CloseDecision::RejectUpdate;
             }
             self.stage = CloseStage::WaitingPreferences;
@@ -142,7 +146,11 @@ impl Closing {
             ClosePurpose::Exit {
                 intent: ExitIntent::Update,
                 ..
-            } => CloseDecision::Install,
+            } => CloseDecision::Install { automatic: false },
+            ClosePurpose::Exit {
+                intent: ExitIntent::AutomaticUpdate,
+                ..
+            } => CloseDecision::Install { automatic: true },
             ClosePurpose::Exit { .. } => CloseDecision::Quit,
             ClosePurpose::Hide => CloseDecision::Hide,
         }
@@ -173,7 +181,7 @@ pub(super) enum CloseDecision {
     RecoverPreferences,
     RejectUpdate,
     RetryExit(ExitIntent),
-    Install,
+    Install { automatic: bool },
     Quit,
     Hide,
 }
@@ -377,6 +385,15 @@ impl FileFlow {
         } else {
             FileDecision::Apply(intent)
         }
+    }
+
+    /// 更新确认或等待中的手动重启，可因放弃草稿保存或安装失败撤销。
+    pub(super) fn preparing_update_exit(&self) -> bool {
+        matches!(&self.pending, Some((Intent::Exit(attempt), _)) if attempt.intent == ExitIntent::Update)
+            || self.closing.as_ref().is_some_and(|closing| {
+                closing.purpose.exit_intent() == Some(ExitIntent::Update)
+                    && !matches!(closing.stage, CloseStage::Installing)
+            })
     }
 
     /// 判断窗口或应用是否已经进入关闭收尾。

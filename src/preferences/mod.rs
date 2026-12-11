@@ -40,6 +40,17 @@ pub(crate) trait AboutHost: 'static {
     fn toggle_update_notes(&mut self, tx: &mut rune::Tx);
     /// 查询更新说明是否展开。
     fn update_notes_open(&self) -> bool;
+    fn can_reopen_update_notes(&self) -> bool;
+    fn reopen_update_notes(&mut self, tx: &mut rune::Tx);
+    fn update_waiting(&self) -> bool;
+    fn update_wait_expired(&self) -> bool;
+    fn cancel_restart_wait(&mut self, tx: &mut rune::Tx);
+    fn restart_update_now(&mut self, tx: &mut rune::Tx);
+    fn update_notice_dismissed(&self) -> bool;
+    fn confirming_update_snooze(&self) -> bool;
+    fn restore_update_notice(&mut self, tx: &mut rune::Tx);
+    fn update_settings_open(&self) -> bool;
+    fn toggle_update_settings(&mut self, tx: &mut rune::Tx);
     /// 下载更新或重启安装。
     fn advance_update(&mut self, tx: &mut rune::Tx);
     /// 取消检查或下载。

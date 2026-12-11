@@ -570,7 +570,15 @@ Function .onInstSuccess
   check_r_flag:
     ${GetOptions} $CMDLINE "/R" $R0
     IfErrors run_done 0
-      Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
+      ReadEnvStr $R1 "ZHIJI_UPDATE_WINDOW"
+      ${If} $R1 == "hidden"
+      ${OrIf} $R1 == "visible"
+      ${OrIf} $R1 == "maximized"
+      ${OrIf} $R1 == "minimized"
+        Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --zhiji-update-window=$R1'
+      ${Else}
+        Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
+      ${EndIf}
   run_done:
 FunctionEnd
 

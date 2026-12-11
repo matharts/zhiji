@@ -6,29 +6,16 @@ use crate::draft::Confirmation;
 use crate::i18n::{regular_label, t};
 use zhiji_ui::{ConfirmationDialog, dialog_button};
 
-/// 将共享对话框按钮绑定到当前草稿确认动作。
-fn button<S: 'static>(title: &'static str, accept: bool, confirm: fn(&mut S, bool, &mut Tx)) -> El {
-    dialog_button(
-        if accept {
-            "draft-confirm"
-        } else {
-            "draft-cancel"
-        },
-        t(title),
-        accept,
-    )
-    .on_press_tx(move |state: &mut S, tx| confirm(state, accept, tx))
-}
-
 /// 按冲突类型展示覆盖或替换后果，外部修改冲突另提供另存为。
 pub(crate) fn render<S: 'static>(
     confirmation: Option<Confirmation<'_>>,
+    updating: bool,
     confirm: fn(&mut S, bool, &mut Tx),
     cancel: fn(&mut S),
     save_as: fn(&mut S, &mut Tx),
 ) -> Option<El> {
     let confirmation = confirmation?;
-    let (title, detail, path, action) = match confirmation {
+    let (title, detail, path, action_title) = match confirmation {
         Confirmation::ReplaceFile(path) => (
             "替换已有草稿？",
             "目标文件已存在，是否替换？",
@@ -48,23 +35,149 @@ pub(crate) fn render<S: 'static>(
             "打开",
         ),
     };
+    if updating && let Some(path) = path.as_deref() {
+        use zhiji_ui::{ColorToken, dialog_title, update_dialog_button as button};
+        let file = std::path::Path::new(path);
+        let name = file.file_name().and_then(|s| s.to_str()).unwrap_or(path);
+        let external = matches!(confirmation, Confirmation::ExternalChange(_));
+        let heading = if external {
+            "草稿在磁盘上有变动"
+        } else {
+            "已有同名草稿"
+        };
+        let body = rune::col()
+            .w_full()
+            .gap(10.0)
+            .child(
+                rune::col()
+                    .w_full()
+                    .gap(4.0)
+                    .padding(12.0)
+                    .radius(8.0)
+                    .fill(zhiji_ui::color(ColorToken::SurfaceCool))
+                    .child(
+                        rune::text(name)
+                            .font(zhiji_ui::font(15.0, 600.0))
+                            .w_full()
+                            .truncate_middle()
+                            .color(zhiji_ui::color(ColorToken::InkHeading)),
+                    )
+                    .child(
+                        rune::text(path)
+                            .font(zhiji_ui::font(12.0, 400.0))
+                            .w_full()
+                            .truncate_middle()
+                            .help(path)
+                            .color(zhiji_ui::color(ColorToken::InkSecondary)),
+                    ),
+            )
+            .child(
+                regular_label(
+                    if external {
+                        "另存为可保留当前修改。覆盖会用当前草稿替换磁盘上的内容。"
+                    } else {
+                        "替换会用当前草稿覆盖该文件。"
+                    },
+                    14.0,
+                    ColorToken::InkBody,
+                )
+                .w_full()
+                .wrap(),
+            );
+        let overwrite = button("draft-confirm", t(action_title), false)
+            .on_press_tx(move |s: &mut S, tx| confirm(s, true, tx));
+        let cancel_button = button("draft-cancel", t("取消"), !external)
+            .on_press_tx(move |s: &mut S, tx| confirm(s, false, tx));
+        let (secondary, default) = if external {
+            (
+                cancel_button,
+                button("draft-save-as", t("另存为…"), true).on_press_tx(save_as),
+            )
+        } else {
+            (rune::el(), cancel_button)
+        };
+        return Some(
+            ConfirmationDialog::new(
+                "draft-confirmation",
+                t(heading),
+                t(heading),
+                body,
+                secondary,
+                default.autofocus(),
+            )
+            .update_header(dialog_title(t(heading), ColorToken::InkHeading))
+            .leading_action(overwrite)
+            .modal("mark-more", cancel),
+        );
+    }
+    let cancel_button = dialog_button("draft-cancel", t("取消"), false)
+        .on_press_tx(move |s: &mut S, tx| confirm(s, false, tx));
+    let secondary = if matches!(confirmation, Confirmation::ExternalChange(_)) {
+        row()
+            .gap(12.0)
+            .child(dialog_button("draft-save-as", t("另存为…"), false).on_press_tx(save_as))
+            .child(cancel_button)
+    } else {
+        cancel_button
+    };
     Some(
         ConfirmationDialog::new(
             "draft-confirmation",
             t(title),
             t(title),
             regular_label(detail, 14.0, zhiji_ui::ColorToken::InkBody).w(392.0),
-            if matches!(confirmation, Confirmation::ExternalChange(_)) {
-                row()
-                    .gap(12.0)
-                    .child(dialog_button("draft-save-as", t("另存为…"), false).on_press_tx(save_as))
-                    .child(button("取消", false, confirm))
-            } else {
-                button("取消", false, confirm)
-            },
-            button(action, true, confirm),
+            secondary,
+            dialog_button("draft-confirm", t(action_title), true)
+                .on_press_tx(move |s: &mut S, tx| confirm(s, true, tx)),
         )
         .path(path)
         .modal("mark-more", cancel),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    #[test]
+    fn enter_preserves_the_disk_file_in_both_update_conflicts() {
+        for (external, default_key) in [(false, "draft-cancel"), (true, "draft-save-as")] {
+            let mut rt = Runtime::new(
+                (external, ""),
+                |s, _| {
+                    let path = std::path::Path::new("草稿.zhiji");
+                    let kind = if s.0 {
+                        Confirmation::ExternalChange(path)
+                    } else {
+                        Confirmation::ReplaceFile(path)
+                    };
+                    render(
+                        Some(kind),
+                        true,
+                        |s: &mut (bool, &'static str), yes, _| {
+                            s.1 = if yes { "overwrite" } else { "cancel" }
+                        },
+                        |s| s.1 = "cancel",
+                        |s, _| s.1 = "save-as",
+                    )
+                    .unwrap()
+                },
+                (650.0, 600.0),
+                Env::new(false, 1.0),
+            );
+            rt.frame(0.0);
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some(default_key) && e.focused)
+            );
+            rt.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
+            rt.frame(0.0);
+            assert_eq!(rt.state.1, if external { "save-as" } else { "cancel" });
+        }
+    }
 }

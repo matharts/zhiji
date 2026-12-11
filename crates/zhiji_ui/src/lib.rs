@@ -14,7 +14,9 @@ mod text;
 mod tokens;
 
 pub use color_picker::{ColorPickerPixels, ColorPlane, HueSlider, OpacitySlider, color_preview};
-pub use dialog::{ConfirmationDialog, dialog_button};
+pub use dialog::{
+    ConfirmationDialog, about_update_button, dialog_button, dialog_title, update_dialog_button,
+};
 pub use icon_button::IconButton;
 pub use icons::{Icon, icon};
 pub use menu::{menu_item, menu_panel};

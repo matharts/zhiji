@@ -354,16 +354,20 @@ fn about_shows_each_update_step_inline() {
         notes: None,
     };
     for (status, action) in [
-        (UpdateStatus::Checking, "update-cancel"),
+        (UpdateStatus::Checking, "settings-releases"),
         (UpdateStatus::Current, "settings-releases"),
         (UpdateStatus::Unpublished, "settings-releases"),
-        (UpdateStatus::Failed(UpdateError::Install), "update-retry"),
+        (
+            UpdateStatus::Failed(UpdateError::Install),
+            "settings-releases",
+        ),
         (UpdateStatus::Ready(release()), "update-restart"),
         (UpdateStatus::Available(release()), "update-download"),
         (
             UpdateStatus::Downloading {
                 release: release(),
-                percent: 48,
+                percent: Some(48),
+                activity: crate::updates::DownloadActivity::Receiving(750_000),
             },
             "update-cancel",
         ),

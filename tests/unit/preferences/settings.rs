@@ -10,6 +10,16 @@ fn preferences_round_trip_and_fill_new_fields() {
     let preferences = Preferences {
         values: PreferenceValues {
             automatic_updates: false,
+            auto_download: false,
+            update_interval_minutes: 60,
+            last_update_download: 123456,
+            auto_restart: true,
+            show_update_changes: false,
+            update_hidden_version: [1, 2, 3],
+            update_notice_base: Some(crate::preferences::settings::update_notice_base()),
+            update_known_urgent: Some([1, 1, 0]),
+            update_hidden_until: 123,
+            show_update_badge: false,
             workspace: WorkspacePreferences {
                 appearance: AppearanceMode::Dark,
                 motion: MotionMode::Off,

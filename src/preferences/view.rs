@@ -453,7 +453,11 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
     use crate::updates::UpdateError;
 
     let update = state.update_status();
-    let message = t(update.message().unwrap_or_default());
+    let message = if state.update_wait_expired() {
+        t("已等待一小时，可手动重启或在退出时更新")
+    } else {
+        t(update.message().unwrap_or_default())
+    };
     let failed = matches!(update, UpdateStatus::Failed(_));
     let title = update.release().map_or_else(
         || "更新".into(),
@@ -462,11 +466,15 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
     type UpdateAction<S> = (&'static str, String, fn(&mut S, &mut Tx));
     let action: Option<UpdateAction<S>> = match update {
         UpdateStatus::Checking => Some((
-            "update-cancel",
-            t("取消"),
-            S::cancel_update as fn(&mut S, &mut Tx),
+            "settings-releases",
+            t("检查"),
+            S::check_updates as fn(&mut S, &mut Tx),
         )),
+        UpdateStatus::ManualDownload { .. } => None,
         UpdateStatus::Available(_) => Some(("update-download", t("下载更新"), S::advance_update)),
+        UpdateStatus::Ready(_) if state.update_waiting() => {
+            Some(("update-restart-now", t("立即重启"), S::restart_update_now))
+        }
         UpdateStatus::Ready(_) => Some(("update-restart", t("重启并更新"), S::advance_update)),
         UpdateStatus::Downloading { .. } => {
             Some(("update-cancel", t("取消下载"), S::cancel_update))
@@ -477,26 +485,26 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
             S::copy_update_backup_path,
         )),
         UpdateStatus::Failed(error) if *error != UpdateError::Unavailable => {
-            Some(("update-retry", t("重试"), S::retry_update))
+            Some(("settings-releases", t("检查"), S::retry_update))
         }
         UpdateStatus::Idle | UpdateStatus::Current | UpdateStatus::Unpublished => {
-            Some(("settings-releases", t("检查更新"), S::check_updates))
+            Some(("settings-releases", t("检查"), S::check_updates))
         }
         _ => None,
     };
     let mut header = row()
         .key("settings-update")
         .w_full()
-        .min_h(64.0)
+        .min_h(56.0)
         .px(10.0)
-        .py(8.0)
-        .gap(10.0)
+        .py(10.0)
+        .gap(16.0)
         .center_y()
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(3.0)
+                .gap(5.0)
                 .child(
                     label(&title, 13.0, ColorToken::InkHeading)
                         .w_full()
@@ -514,24 +522,60 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
                     )
                     .w_full()
                     .wrap()
-                    .role("status")
+                    .role(if failed { "alert" } else { "status" })
                     .local_label(message),
                 ),
         );
     if let Some((key, title, action)) = action {
-        let primary = matches!(
-            update,
-            UpdateStatus::Available(_) | UpdateStatus::Ready(_) | UpdateStatus::Downloading { .. }
+        let disabled = matches!(update, UpdateStatus::Checking);
+        let button = zhiji_ui::about_update_button(key, title, disabled);
+        header = header.child(if disabled {
+            button
+        } else {
+            button.on_press_tx(action)
+        });
+    }
+    if let UpdateStatus::ManualDownload { download_url, .. } = update {
+        let mut links = row().gap(4.0).center_y();
+        if let Some(url) = download_url.clone() {
+            links = links.child(
+                zhiji_ui::about_update_button("update-manual-download", t("下载"), false)
+                    .on_press_tx(move |_: &mut S, tx| {
+                        let _ = tx.open_url(&url);
+                    }),
+            );
+        }
+        header = header.child(
+            links.child(
+                zhiji_ui::about_update_button("update-open-release", t("打开发行页"), false)
+                    .on_press_tx(S::advance_update),
+            ),
         );
-        let button = Button::new(key, title)
-            .size(104.0, 28.0)
-            .primary(primary)
-            .on_press_tx(action)
-            .build();
-        header = header.child(button);
     }
     let mut content = col().w_full().child(header);
-    if let UpdateStatus::Downloading { percent, .. } = update {
+    if state.can_reopen_update_notes() {
+        content = content.child(about_row_action(
+            "update-read-installed-notes",
+            "查看本次更新说明",
+            false,
+            zhiji_ui::icon(zhiji_ui::Icon::Right, 14.0, ColorToken::InkMuted),
+            S::reopen_update_notes,
+        ));
+    }
+    if state.update_waiting() && matches!(update, UpdateStatus::Ready(_)) {
+        content = content.child(about_row_action(
+            "update-cancel-wait",
+            "取消等待重启",
+            false,
+            zhiji_ui::icon(zhiji_ui::Icon::Close, 13.0, ColorToken::InkMuted),
+            S::cancel_restart_wait,
+        ));
+    }
+    if let UpdateStatus::Downloading {
+        percent: Some(percent),
+        ..
+    } = update
+    {
         let percent = *percent;
         content = content.child(
             col()
@@ -578,46 +622,35 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
     if let Some(notes) = notes {
         let open = state.update_notes_open();
         content = content.child(
-            row()
-                .key("update-notes-toggle")
-                .w_full()
-                .h(36.0)
-                .px(10.0)
-                .center_y()
-                .justify_between()
-                .radius(5.0)
-                .fill(color(if open {
-                    ColorToken::SurfaceHoverSoft
-                } else {
-                    ColorToken::Canvas
-                }))
-                .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-                .role("button")
-                .local_label(if open {
+            about_row_surface(
+                "update-notes-toggle",
+                if open {
                     "收起更新说明"
                 } else {
                     "展开更新说明"
-                })
-                .focusable(true)
-                .on_press_tx(S::toggle_update_notes)
-                .child(
-                    regular_label(NOTES_TITLE, 12.0, ColorToken::InkBody)
-                        .font(zhiji_ui::font(12.0, 600.0))
-                        .role("heading")
-                        .a11y_hidden(),
-                )
-                .child(
-                    zhiji_ui::icon(
-                        if open {
-                            zhiji_ui::Icon::Up
-                        } else {
-                            zhiji_ui::Icon::Down
-                        },
-                        14.0,
-                        ColorToken::InkMuted,
-                    )
+                },
+                false,
+            )
+            .expanded(open)
+            .on_press_tx(S::toggle_update_notes)
+            .child(
+                regular_label(NOTES_TITLE, 12.0, ColorToken::InkBody)
+                    .font(zhiji_ui::font(12.0, 600.0))
+                    .role("heading")
                     .a11y_hidden(),
-                ),
+            )
+            .child(
+                zhiji_ui::icon(
+                    if open {
+                        zhiji_ui::Icon::Up
+                    } else {
+                        zhiji_ui::Icon::Down
+                    },
+                    14.0,
+                    ColorToken::InkMuted,
+                )
+                .a11y_hidden(),
+            ),
         );
         if open {
             content = content.child(
@@ -627,7 +660,7 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
                     .pt(8.0)
                     .px(10.0)
                     .pb(10.0)
-                    .child(notes.full(13.0, 15.0)),
+                    .child(notes.full::<S>(13.0, 15.0)),
             );
         }
     }
@@ -688,21 +721,144 @@ fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool
             ),
     );
     let automatic = state.preferences().automatic_updates;
-    let app_info = app_info.child(option_row(
-        "自动更新",
-        "settings-automatic-updates",
-        &[("off", "关闭", false), ("on", "开启", true)],
-        automatic,
-        usize::from(automatic),
-        |state: &mut S, enabled| {
-            state.change_preference(PreferenceChange::AutomaticUpdates(enabled))
-        },
-    ));
-    col()
+    let app_info = app_info.child(
+        option_row(
+            "自动更新",
+            "settings-automatic-updates",
+            &[("off", "关闭", false), ("on", "开启", true)],
+            automatic,
+            usize::from(automatic),
+            |state: &mut S, enabled| {
+                state.change_preference(PreferenceChange::AutomaticUpdates(enabled))
+            },
+        )
+        .child(
+            zhiji_ui::IconButton::new(
+                "update-settings-toggle",
+                t("更新偏好"),
+                zhiji_ui::icon(
+                    if state.update_settings_open() {
+                        zhiji_ui::Icon::Up
+                    } else {
+                        zhiji_ui::Icon::Down
+                    },
+                    12.0,
+                    ColorToken::InkMuted,
+                ),
+            )
+            .size(22.0)
+            .on_press_tx(S::toggle_update_settings)
+            .build()
+            .expanded(state.update_settings_open())
+            .pin(Some(78.0), Some(8.0), None, None),
+        ),
+    );
+    let content = col()
         .w_full()
         .gap(12.0)
         .child(app_info)
-        .child(update_options::<S>(state))
+        .child(update_options::<S>(state));
+    let content = if state.update_settings_open() {
+        content.child(
+            col()
+                .w_full()
+                .radius(8.0)
+                .fill(color(ColorToken::SurfaceTint))
+                .child({
+                    let interval = state.preferences().update_interval_minutes;
+                    let options = [
+                        ("30m", "30 分钟", 30),
+                        ("1h", "1 小时", 60),
+                        ("6h", "6 小时", 360),
+                        ("24h", "24 小时", 1440),
+                    ];
+                    let index = options
+                        .iter()
+                        .position(|(_, _, v)| *v == interval)
+                        .unwrap_or(2);
+                    option_row(
+                        "检查间隔",
+                        "settings-update-interval",
+                        &options,
+                        interval,
+                        index,
+                        |s: &mut S, v| s.change_preference(PreferenceChange::UpdateInterval(v)),
+                    )
+                    .opacity(if automatic { 1.0 } else { 0.55 })
+                })
+                .child(option_row(
+                    "自动下载更新",
+                    "settings-update-download",
+                    &[("off", "关闭", false), ("on", "开启", true)],
+                    state.preferences().auto_download,
+                    usize::from(state.preferences().auto_download),
+                    |s: &mut S, v| s.change_preference(PreferenceChange::AutoDownload(v)),
+                ))
+                .child(option_row(
+                    "顶栏更新提示",
+                    "settings-update-badge",
+                    &[("off", "关闭", false), ("on", "开启", true)],
+                    state.preferences().show_update_badge,
+                    usize::from(state.preferences().show_update_badge),
+                    |s: &mut S, v| s.change_preference(PreferenceChange::ShowUpdateBadge(v)),
+                ))
+                .child(if state.update_notice_dismissed() {
+                    let status = if state.confirming_update_snooze() {
+                        "已隐藏，三天内暂停普通更新提醒"
+                    } else {
+                        "更新提示已隐藏"
+                    };
+                    row()
+                        .w_full()
+                        .min_h(36.0)
+                        .px(10.0)
+                        .py(4.0)
+                        .center_y()
+                        .gap(10.0)
+                        .child(
+                            regular_label(status, 12.0, ColorToken::InkSecondary)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .wrap()
+                                .role("status")
+                                .local_label(status),
+                        )
+                        .child(
+                            zhiji_ui::about_update_button(
+                                "settings-update-show-again",
+                                t("重新显示"),
+                                false,
+                            )
+                            .label(t("重新显示更新提示"))
+                            .on_press_tx(S::restore_update_notice),
+                        )
+                } else {
+                    el().key("settings-update-restore-placeholder")
+                })
+                .child(option_row(
+                    "更新后显示版本说明",
+                    "settings-update-show-changes",
+                    &[("off", "关闭", false), ("on", "开启", true)],
+                    state.preferences().show_update_changes,
+                    usize::from(state.preferences().show_update_changes),
+                    |s: &mut S, v| s.change_preference(PreferenceChange::ShowUpdateChanges(v)),
+                ))
+                .child(
+                    option_row(
+                        "空闲时自动重启",
+                        "settings-update-auto-restart",
+                        &[("off", "关闭", false), ("on", "开启", true)],
+                        state.preferences().auto_restart,
+                        usize::from(state.preferences().auto_restart),
+                        |s: &mut S, v| s.change_preference(PreferenceChange::AutoRestart(v)),
+                    )
+                    .opacity(if automatic { 1.0 } else { 0.55 }),
+                ),
+        )
+    } else {
+        content
+    };
+    content
         .child(
             col()
                 .w_full()
@@ -763,14 +919,8 @@ fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool
 }
 
 /// 以整行命中区域呈现导航或低频操作，不叠加按钮表面。
-fn about_row_action<S: AboutHost>(
-    key: &'static str,
-    title: &'static str,
-    disabled: bool,
-    trailing: El,
-    action: fn(&mut S, &mut Tx),
-) -> El {
-    let button = row()
+fn about_row_surface(key: &'static str, title: &str, disabled: bool) -> El {
+    let surface = row()
         .key(key)
         .w_full()
         .h(40.0)
@@ -782,7 +932,27 @@ fn about_row_action<S: AboutHost>(
         .role("button")
         .local_label(title)
         .focusable(!disabled)
-        .disabled(disabled)
+        .disabled(disabled);
+    if disabled {
+        surface
+    } else {
+        zhiji_ui::hover_feedback(
+            surface
+                .hover(color(ColorToken::SurfaceHoverStrong))
+                .press(color(ColorToken::SurfacePressed)),
+        )
+    }
+}
+
+/// 组装整行入口的标题、尾部图标和动作。
+fn about_row_action<S: AboutHost>(
+    key: &'static str,
+    title: &'static str,
+    disabled: bool,
+    trailing: El,
+    action: fn(&mut S, &mut Tx),
+) -> El {
+    let button = about_row_surface(key, title, disabled)
         .child(
             regular_label(
                 title,
@@ -799,12 +969,7 @@ fn about_row_action<S: AboutHost>(
     if disabled {
         button
     } else {
-        zhiji_ui::hover_feedback(
-            button
-                .hover(color(ColorToken::SurfaceHoverStrong))
-                .press(color(ColorToken::SurfacePressed))
-                .on_press_tx(action),
-        )
+        button.on_press_tx(action)
     }
 }
 

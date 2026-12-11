@@ -1,6 +1,6 @@
 // 三端共用的 cargo-packager 签名、更新资产和发布元数据工具；不自动发布。
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,9 @@ interface ReleaseInput {
   signature: string;
   size: number;
   notes?: string;
+  urgent?: boolean;
+  prior_urgent?: string;
+  history?: { version: string; notes: string }[];
 }
 
 interface ReleaseManifest {
@@ -31,6 +34,9 @@ interface ReleaseManifest {
   signature: string;
   url: string;
   notes?: string;
+  urgent?: boolean;
+  prior_urgent?: string;
+  history?: { version: string; notes: string }[];
 }
 
 interface RunOptions {
@@ -108,6 +114,9 @@ export function manifest(input: ReleaseInput): ReleaseManifest {
     version, target, format, size, signature,
     url: `https://github.com/matharts/zhiji/releases/download/v${version}/${filename}`,
     ...(notes ? { notes } : {}),
+    ...(input.urgent ? { urgent: true } : {}),
+    ...(input.prior_urgent ? { prior_urgent: input.prior_urgent } : {}),
+    ...(input.history?.length ? { history: input.history } : {}),
   };
 }
 
@@ -186,6 +195,21 @@ function prepare(packageDirectory: string): void {
   }
   const notesFile = join(root, 'packaging/updates/notes', `${version}.txt`);
   const notes = existsSync(notesFile) ? readFileSync(notesFile, 'utf8') : undefined;
+  const urgent = existsSync(join(dirname(notesFile), version + '.urgent'));
+  const history: {version: string; notes: string}[] = [];
+  const files=existsSync(dirname(notesFile)) ? readdirSync(dirname(notesFile)) : [];
+  const prior_urgent = files.filter(name => /^\d+\.\d+\.\d+\.urgent$/.test(name))
+    .map(name => name.slice(0, -7))
+    .filter(v => v.localeCompare(version, 'en', { numeric: true }) < 0)
+    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+  for (const name of files.filter(name => /^\d+\.\d+\.\d+\.txt$/.test(name)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))) {
+    const prior = name.slice(0,-4);
+    if (prior.localeCompare(version,'en',{numeric:true}) >= 0) continue;
+    const entry = readFileSync(join(dirname(notesFile),name),'utf8').trim();
+    if (!entry) continue;
+    history.push({version:prior,notes:entry});
+    if (Buffer.byteLength(JSON.stringify(history)) > 48 * 1024) {history.pop();break;}
+  }
   const output = join(root, 'target/updates');
   const key = readFileSync(publicKeyFile, 'utf8').trim();
   const suffix = isApp ? '.app.tar.gz' : format === 'nsis' ? '-setup.exe' : '.AppImage';
@@ -199,7 +223,7 @@ function prepare(packageDirectory: string): void {
   }
   const signature = sign(artifact, key);
   const bytes = readFileSync(artifact);
-  const payload = JSON.stringify(manifest({ version, target, format, filename, signature, size: bytes.length, notes }));
+  const payload = JSON.stringify(manifest({ version, target, format, filename, signature, size: bytes.length, notes, urgent, prior_urgent, history }));
   const temporary = mkdtempSync(join(tmpdir(), 'zhiji-manifest-'));
   try {
     const payloadFile = join(temporary, 'payload.json');

@@ -1,6 +1,6 @@
 //! 将草稿切换决策接到文件读写、系统请求及窗口交互。
 use crate::i18n::{regular_label, t};
-use rune::{El, Tx, col, row};
+use rune::{El, Tx, col, el, row};
 use std::path::PathBuf;
 use zhiji_ui::{ColorToken, ConfirmationDialog, dialog_button};
 
@@ -8,9 +8,15 @@ use super::AppState;
 use super::file_flow::{
     CloseEvents, ExitIntent, ExternalOpen, FileDecision, Intent, UnsavedDecision,
 };
-use crate::draft::{OpenedDraft, SaveOutcome};
+use crate::draft::{FeedbackKind, OpenedDraft, SaveOutcome};
 
 pub(crate) use super::file_flow::UnsavedChoice;
+
+#[derive(Clone, Copy)]
+pub(super) enum RestartDraftStatus {
+    Saving,
+    Saved,
+}
 
 /// 文件轮询的可见变化及本轮关闭需要的任务事件。
 pub(super) struct FileProgress {
@@ -63,7 +69,7 @@ impl AppState {
             || self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
             || self.tasks.export.is_busy()
-            || self.document.feedback().is_some_and(|(ok, _)| !ok);
+            || self.document.holds_external_open();
         match self
             .file_flow
             .next_external(self.document.path(), self.document.is_busy(), blocked)
@@ -110,12 +116,15 @@ impl AppState {
     /// 普通工作区命令等待当前窗口操作或模态结束。
     pub(super) fn workspace_commands_available(&self) -> bool {
         !self.is_closing()
+            && self.updates.installed_notes.is_none()
+            && !self.updates.confirm_open
             && !self.workspace.input_editor_open()
             && !self.workspace.comment_dialog_open()
             && !self.launch.active()
             && self.help.is_none()
             && !self.preferences_prompt_active()
             && !self.file_prompt_active()
+            && self.restart_save_error().is_none()
     }
 
     /// 普通文件命令同时受窗口交互与草稿读写状态约束。
@@ -139,8 +148,17 @@ impl AppState {
     }
 
     /// 更新重启拥有独立意图，取消不能影响下一次普通退出。
-    pub(crate) fn request_update_restart(&mut self, tx: &mut Tx) {
-        self.request_exit(ExitIntent::Update, tx);
+    pub(crate) fn request_update_restart(
+        &mut self,
+        timing: crate::updates::RestartTiming,
+        tx: &mut Tx,
+    ) {
+        if !self
+            .updates
+            .refresh_ready(crate::updates::ReadyAction::Restart(timing))
+        {
+            self.request_exit(ExitIntent::Update, tx);
+        }
     }
 
     /// 普通退出和更新重启共用未保存决策，再按意图执行完成动作。
@@ -160,6 +178,12 @@ impl AppState {
         self.launch.finish();
         if !self.file_flow.request_exit(intent) {
             return;
+        }
+        if intent == ExitIntent::Update
+            && !self.document.is_busy()
+            && self.document.restart_save_feedback().is_some()
+        {
+            self.document.clear_feedback();
         }
         self.workspace.finish_transient_edits();
         self.tasks.export.request_close(self.waker.clone());
@@ -202,6 +226,31 @@ impl AppState {
     /// 判断是否正在为待执行的打开或退出动作保存文档。
     pub(super) fn saving_before_action(&self) -> bool {
         self.file_flow.saving_before_action()
+    }
+
+    pub(super) fn restart_draft_status(&self) -> Option<RestartDraftStatus> {
+        let feedback = self.document.restart_save_feedback();
+        if self.document.is_saving()
+            && (self.file_flow.preparing_update_exit() || feedback.is_some())
+        {
+            Some(RestartDraftStatus::Saving)
+        } else if matches!(feedback, Some((crate::draft::FeedbackKind::Success, _)))
+            && !self.document_modified()
+        {
+            Some(RestartDraftStatus::Saved)
+        } else {
+            None
+        }
+    }
+
+    /// 写入失败已撤销重启；系统选址、覆盖确认和新文件意图优先于恢复提示。
+    pub(super) fn restart_save_error(&self) -> Option<(FeedbackKind, &str)> {
+        if self.document.is_busy() || self.file_prompt_active() {
+            return None;
+        }
+        self.document
+            .restart_save_feedback()
+            .filter(|(kind, _)| *kind != FeedbackKind::Success)
     }
 
     /// 草稿写入已启动时并行保存设置，最终退出前仍检查最新快照。
@@ -303,6 +352,12 @@ impl AppState {
             changed = true;
         }
         let outcome = self.document.take_save_outcome();
+        // 错误会撤销退出意图，在推进流程前记录这次保存的来源。
+        if matches!(outcome, Some(SaveOutcome::Saved | SaveOutcome::Failed))
+            && self.file_flow.preparing_update_exit()
+        {
+            self.document.mark_feedback_before_restart();
+        }
         if let Some(decision) =
             self.file_flow
                 .advance_file(outcome, self.document.is_busy(), || {
@@ -345,35 +400,155 @@ impl AppState {
     }
 }
 
+fn restart_draft_name(state: &AppState) -> std::borrow::Cow<'_, str> {
+    state
+        .document
+        .path()
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_else(|| t("未命名草稿").into())
+}
+
+fn restart_draft_heading(title: &str) -> El {
+    zhiji_ui::dialog_title(title, ColorToken::InkHeading)
+        .w_full()
+        .truncate_middle()
+        .help(title)
+}
+
 /// 呈现未保存保护，明确放弃会丢失尚未保存的修改。
 pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
     if !state.unsaved_prompt() {
-        return None;
+        return restart_save_error_dialog(state);
     }
-    let cancel = row()
-        .gap(12.0)
-        .child(
-            dialog_button("document-discard", t("不保存"), false)
-                .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Discard, tx)),
+    let updating = state.file_flow.preparing_update_exit();
+    let action = |key: &'static str, title: &str, primary: bool| {
+        if updating {
+            zhiji_ui::update_dialog_button(key, t(title), primary)
+        } else {
+            dialog_button(key, t(title), primary)
+        }
+    };
+    let discard = action(
+        "document-discard",
+        if updating {
+            "放弃修改"
+        } else {
+            "不保存"
+        },
+        false,
+    )
+    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Discard, tx));
+    let cancel = action(
+        "document-cancel",
+        if updating { "取消重启" } else { "取消" },
+        false,
+    )
+    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Cancel, tx));
+    let save = action(
+        "document-save",
+        if updating {
+            "保存并重启"
+        } else {
+            "保存"
+        },
+        true,
+    )
+    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Save, tx));
+
+    let panel = if updating {
+        let name = restart_draft_name(state);
+        let title = format!("{}「{name}」？", t("重启前保存"));
+        let consequence = regular_label(
+            "放弃修改后，知几将丢弃未保存的内容并重启。",
+            14.0,
+            ColorToken::InkBody,
         )
-        .child(
-            dialog_button("document-cancel", t("取消"), false)
-                .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Cancel, tx)),
-        );
-    Some(
+        .w_full()
+        .wrap();
         ConfirmationDialog::new(
             "document-unsaved",
-            t("保存对当前草稿的修改？"),
-            t("保存对当前草稿的修改？"),
+            &title,
+            &title,
+            consequence,
+            cancel,
+            save.w(112.0),
+        )
+        .update_header(restart_draft_heading(&title).key("document-unsaved-heading"))
+        .leading_action(discard)
+    } else {
+        let title = t("保存对当前草稿的修改？");
+        ConfirmationDialog::new(
+            "document-unsaved",
+            &title,
+            &title,
             col().child(regular_label(
                 "不保存将丢弃尚未保存的修改。",
                 14.0,
                 ColorToken::InkBody,
             )),
-            cancel,
-            dialog_button("document-save", t("保存"), true)
-                .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Save, tx)),
+            row().gap(12.0).child(discard).child(cancel),
+            save,
         )
-        .modal("app-identity", AppState::cancel_unsaved),
+    };
+    Some(panel.modal("app-identity", AppState::cancel_unsaved))
+}
+
+/// 写入失败后回到草稿决策的窗口中央，换位置保存与返回编辑都不会重新提交重启。
+fn restart_save_error_dialog(state: &AppState) -> Option<El> {
+    use zhiji_ui::update_dialog_button as button;
+    let (kind, reason) = state.restart_save_error()?;
+    let choose_location = kind == FeedbackKind::LocationFailure;
+    let title = format!("{}「{}」", t("未能保存"), restart_draft_name(state));
+    let summary = t("重启已取消，修改仍在当前窗口。");
+    let reason = crate::i18n::message(reason);
+    let paragraph = |text: &str| {
+        zhiji_ui::regular_label(text, 14.0, ColorToken::InkBody)
+            .w_full()
+            .wrap()
+    };
+    let detail = if choose_location {
+        paragraph(&format!("{}{summary}", t("当前位置不可用。"))).help(&reason)
+    } else {
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(paragraph(&reason))
+            .child(paragraph(&summary))
+    };
+    let back = button("restart-draft-dismiss", t("返回编辑"), !choose_location)
+        .on_press(|s: &mut AppState| s.document.clear_feedback());
+    let (left, right) = if choose_location {
+        let enabled = state.can_start_draft_save();
+        (
+            back,
+            button("restart-draft-save-as", t("另存为…"), true)
+                .w(112.0)
+                .disabled(!enabled)
+                .focusable(enabled)
+                .on_press_tx(|s: &mut AppState, tx| s.save_draft_with_path(true, tx)),
+        )
+    } else {
+        (el(), back)
+    };
+    let width = state
+        .window_size
+        .unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE)
+        .0;
+    Some(
+        ConfirmationDialog::new(
+            "restart-draft-error",
+            format!("{title}。{summary}"),
+            &title,
+            detail,
+            el(),
+            right.autofocus(),
+        )
+        .update_width((width - 48.0).clamp(240.0, 456.0))
+        .update_header(restart_draft_heading(&title).key("restart-draft-error-heading"))
+        .leading_action(left)
+        .modal("titlebar-update", |s: &mut AppState| {
+            s.document.clear_feedback()
+        }),
     )
 }

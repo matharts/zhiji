@@ -59,6 +59,14 @@ impl AppState {
             CloseStep::Idle => return false,
             CloseStep::CheckInstallation => {
                 let result = self.updates.take_install_result();
+                // 普通退出只静默尝试一次；失败时继续退出，人工恢复则留下备份位置。
+                if result.is_some()
+                    && self.updates.installing_on_quit
+                    && self.updates.status().recovery_path().is_none()
+                {
+                    tx.quit();
+                    return true;
+                }
                 let decision = self.file_flow.installation_result(result);
                 return self.apply_close_decision(decision, tx) || result.is_some();
             }
@@ -121,14 +129,28 @@ impl AppState {
                 self.show_close_feedback(tx);
                 self.request_exit(intent, tx);
             }
-            CloseDecision::Install => {
-                let started = self.updates.resume_install();
+            CloseDecision::Install { automatic } => {
+                use crate::platform::update_restart::{InstallMode, WindowState};
+                let mode = if automatic {
+                    InstallMode::Automatic(WindowState::capture())
+                } else {
+                    InstallMode::User
+                };
+                let started = self.updates.resume_install(mode);
                 return self
                     .file_flow
                     .installation_started(started)
                     .is_some_and(|decision| self.apply_close_decision(decision, tx));
             }
             CloseDecision::Quit => {
+                if self.updates.can_install_on_quit()
+                    && self
+                        .updates
+                        .resume_install(crate::platform::update_restart::InstallMode::Quit)
+                {
+                    self.file_flow.installation_started(true);
+                    return true;
+                }
                 tx.quit();
                 return false;
             }
