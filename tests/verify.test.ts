@@ -76,6 +76,19 @@ test('原生检查按场景选择探针，其他模式拒绝该参数', () => {
   ]) assert.throws(() => parseArguments(args), /Usage:/);
 });
 
+test('应用包路径仅供 native 指定一次，选项可位于模式前后', () => {
+  for (const args of [
+    ['--app-bundle', 'a', 'gpu'],
+    ['rust', '--app-bundle', 'b'],
+    ['--app-bundle', 'a', 'native', '--app-bundle', 'a'],
+    ['native', '--app-bundle', 'a', '--app-bundle', 'b'],
+  ]) assert.throws(() => parseArguments(args), /Usage:/);
+
+  assert.deepEqual(parseArguments(['--app-bundle', '包 A.app', '--offline', 'native', '--native-scenario', 'all']), {
+    mode: 'native', offline: true, appBundle: '包 A.app', nativeScenario: 'all',
+  });
+});
+
 test('测试路径失效时在执行前失败', () => {
   let calls = 0;
   assert.throws(() => selected(['cargo', 'test'], {}, true, () => {

@@ -15,12 +15,9 @@ export const NATIVE_SCENARIOS = ['accessibility', 'menu', 'documents', 'file-ope
 const NATIVE_CHOICES = [...NATIVE_SCENARIOS, 'all'] as const;
 export type NativeScenario = (typeof NATIVE_CHOICES)[number];
 
-export interface VerifyOptions {
-  mode: VerifyMode;
-  offline: boolean;
-  appBundle?: string;
-  nativeScenario?: NativeScenario;
-}
+export type VerifyOptions =
+  | { mode: Exclude<VerifyMode, 'native'>; offline: boolean }
+  | { mode: 'native'; offline: boolean; appBundle?: string; nativeScenario?: NativeScenario };
 
 export const USAGE = `Usage: node tools/verify.ts [--offline] [--app-bundle PATH] [--native-scenario SCENARIO] <${Object.keys(MODES).join('|')}>`;
 export const HELP = [
@@ -46,7 +43,7 @@ export function parseArguments(args: string[]): VerifyOptions {
       offline = true;
     } else if (arg === '--app-bundle') {
       const value = args[index + 1];
-      if (!value || value.startsWith('--')) throw Error(USAGE);
+      if (appBundle !== undefined || !value || value.startsWith('--')) throw Error(USAGE);
       appBundle = value;
       index++;
     } else if (arg === '--native-scenario') {
@@ -61,6 +58,9 @@ export function parseArguments(args: string[]): VerifyOptions {
       throw Error(USAGE);
     }
   }
-  if (!mode || (nativeScenario && mode !== 'native')) throw Error(USAGE);
-  return { mode, offline, ...(appBundle ? { appBundle } : {}), ...(nativeScenario ? { nativeScenario } : {}) };
+  if (mode === 'native') {
+    return { mode, offline, ...(appBundle && { appBundle }), ...(nativeScenario && { nativeScenario }) };
+  }
+  if (!mode || appBundle || nativeScenario) throw Error(USAGE);
+  return { mode, offline };
 }

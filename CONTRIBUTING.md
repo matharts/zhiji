@@ -14,7 +14,7 @@ macOS 需要 Xcode Command Line Tools。Windows 和 Linux 的原生依赖见 [De
 
 ## Git 提交规范
 
-使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。范围可省略，标题可用中文或英文，以动词概括这次变化。提交说明交代可观察的变化和验收结果。界面变化附前后截图，草稿变更说明兼容范围。
+提交说明交代可观察的变化和验收结果。界面变化附前后截图，草稿变更说明兼容范围。
 
 请在源码旁用中文解释安全前提、格式兼容、平台语义和关键操作顺序。短小且含义明确的实现可直接阅读代码。
 

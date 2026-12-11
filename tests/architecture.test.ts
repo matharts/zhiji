@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
@@ -8,6 +9,12 @@ import { verifyRuneRevisions } from '../tools/checks/rune-revisions.ts';
 import { serializeGuide } from '../tools/guide-structure.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+test('独立保存的历史 v4 草稿保持原始字节', () => {
+  const bytes = readFileSync(join(root, 'tests/fixtures/draft/v4-before-validation.ziwei'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),
+    '3c807b8970bd3ed5adf606f1490de008ca54ad00ec5246d2648822a4fef61ea6');
+});
 
 /** 枚举明确受约束的生产目录；模块外置的单元测试不在检查范围内。 */
 function* sources(directory: string): Generator<string> {
@@ -44,14 +51,22 @@ test('功能模块不直接引用应用根状态或应用模块路径', () => {
 });
 
 /** 读取 Cargo 解析的成员路径与直接依赖，离线时也能检查清单。 */
-function workspacePackages(): { name: string; manifest_path: string; dependencies: { name: string }[] }[] {
-  const result = spawnSync('cargo', ['metadata', '--locked', '--offline', '--no-deps', '--format-version', '1'], {
+function workspacePackages(manifest = 'Cargo.toml'): { name: string; manifest_path: string; dependencies: { name: string; req: string }[] }[] {
+  const result = spawnSync('cargo', ['metadata', '--manifest-path', manifest, '--locked', '--offline', '--no-deps', '--format-version', '1'], {
     cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout).packages;
 }
+
+test('应用和独立历法验证使用同一精确版本的历法引擎', () => {
+  const engine = (manifest: string) => workspacePackages(manifest)
+    .find(pkg => pkg.manifest_path === resolve(root, manifest))?.dependencies.find(dep => dep.name === 'tyme4rs')?.req;
+  const application = engine('crates/zhiji_calendar/Cargo.toml');
+  assert.match(application ?? '', /^=\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/u);
+  assert.equal(engine('tools/calendar-validation/Cargo.toml'), application);
+});
 
 test('内部计算包与控件包保持独立的直接依赖', () => {
   const packages = workspacePackages();

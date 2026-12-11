@@ -21,16 +21,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: blob:none
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: node pnpm
       - run: mise exec -- node --test tests/merge_scope.test.ts
-      - name: Check documentation links
+      - name: Check commit subjects
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PROPOSED: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          git log --no-merges --format=%s "$BASE..$PROPOSED" > "$RUNNER_TEMP/subjects"
+          if grep -qEv '^[^[:space:]()!:]+(\([^()]+\))?!?: [^[:space:]].*$' "$RUNNER_TEMP/subjects"; then
+            echo 'Expected commit subjects such as fix(chart): 修正盘面。' >&2
+            exit 1
+          fi
+      - name: Check documentation links and action revisions
         run: |
           mise exec -- pnpm --dir tools install --frozen-lockfile
-          mise exec -- node --test tests/docs_links.test.ts
+          mise exec -- node --test tests/docs_links.test.ts tools/checks/action-revisions.test.ts
       - name: Select checks from changed paths
         id: paths
         env:

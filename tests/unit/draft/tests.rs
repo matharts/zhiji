@@ -259,6 +259,32 @@ fn previously_saved_v4_draft_remains_readable_and_round_trips() {
 }
 
 #[test]
+fn v4_opens_omitted_nullable_fields_and_writes_explicit_nulls() {
+    let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
+    let mut expected: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+    expected["input"]["stem"] = serde_json::Value::Null;
+    let mut sparse = expected.clone();
+    sparse.as_object_mut().unwrap().remove("flying");
+    sparse["input"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|_, value| !value.is_null());
+
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("sparse.ziwei");
+    let output = directory.path().join("saved.ziwei");
+    std::fs::write(&input, serde_json::to_vec(&sparse).unwrap()).unwrap();
+    let mut workspace = install(open_file(input).unwrap().into_parts().0);
+    let draft = Draft::from_snapshot(workspace.capture_draft());
+    assert!(matches!(
+        save_checked(draft, output.clone(), None).unwrap(),
+        SaveResult::Saved { .. }
+    ));
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(saved, expected);
+}
+
+#[test]
 /// 历史命宫数值原样优先，重选月时后改用 v4 已支持的空值推算。
 fn v4_main_round_trips_until_month_or_hour_is_reselected() {
     let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
