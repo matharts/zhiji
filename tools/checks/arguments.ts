@@ -4,6 +4,7 @@ const MODES = {
   website: '安装锁定依赖，运行官网单测、类型检查和构建',
   'website-browser': '在 Chromium 中验证官网构建产物，先运行 website',
   rust: '校验桌面资源，运行脚本回归、格式检查、Clippy、默认功能场景和全功能工作区测试',
+  'rust-platform': '校验桌面资源，运行平台脚本、Clippy 和 Rust 测试',
   gpu: '使用图形适配器校验 PNG 输出和离屏视觉',
   native: '检查已打包的 macOS 应用，可选辅助功能、菜单、文档和文件打开场景',
   updates: '用客户端校验 target/updates 下生成的签名资产',
