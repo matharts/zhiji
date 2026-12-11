@@ -471,8 +471,7 @@ fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
         UpdateStatus::Downloading { .. } => {
             Some(("update-cancel", t("取消下载"), S::cancel_update))
         }
-        #[cfg(unix)]
-        UpdateStatus::Failed(UpdateError::InstallRecoveryFailed(_)) => Some((
+        UpdateStatus::Failed(_) if update.recovery_path().is_some() => Some((
             "update-copy-backup",
             t("复制备份路径"),
             S::copy_update_backup_path,
