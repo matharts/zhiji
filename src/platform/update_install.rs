@@ -272,7 +272,7 @@ pub(crate) fn install(
         if image_replaced(&path)? {
             return use_external_image(&path, mode);
         }
-        return install_windows(&update.extract_path, &bytes, mode).map(|()| Installed::Staged);
+        install_windows(&update.extract_path, &bytes, mode).map(|()| Installed::Staged)
     }
     #[cfg(unix)]
     protected_install(&update, bytes, mode)
