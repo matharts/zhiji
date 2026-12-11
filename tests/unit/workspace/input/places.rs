@@ -29,6 +29,19 @@ fn embedded_catalog_is_loaded_once_and_shared() {
     assert!(std::ptr::eq(first, second));
 }
 
+#[test]
+fn embedded_timezone_index_preserves_every_id_and_choice_order() {
+    let source: BTreeMap<String, Vec<String>> = serde_json::from_str(include_str!(
+        "../../../../assets/data/birthplace-timezones.json"
+    ))
+    .unwrap();
+    let index = TimezoneIndex::embedded().unwrap();
+    assert_eq!(index.places.len(), source.len());
+    for (id, choices) in &source {
+        assert_eq!(index.get(id), Some(choices), "{id}");
+    }
+}
+
 /// 创建固定国内选择路径供提交和取消测试复用。
 fn domestic_selection() -> PlaceSelection {
     let province = &catalog().provinces()[0];
