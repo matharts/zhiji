@@ -210,8 +210,7 @@ pub(crate) struct Updates {
     next_check: Option<Instant>,
     restart_requested: bool,
     install_result: Option<bool>,
-    dialog_open: bool,
-    notification_dismissed: bool,
+    notes_open: bool,
 }
 
 impl Default for Updates {
@@ -227,8 +226,7 @@ impl Default for Updates {
             next_check: None,
             restart_requested: false,
             install_result: None,
-            dialog_open: false,
-            notification_dismissed: false,
+            notes_open: false,
         }
     }
 }
@@ -237,8 +235,13 @@ impl Updates {
     #[cfg(any(test, feature = "visual-test"))]
     /// 固定界面状态不接触更新源或安装目录。
     pub(crate) fn with_status(status: UpdateStatus) -> Self {
+        let notes_open = status
+            .release()
+            .and_then(|release| release.notes.as_deref())
+            .is_some();
         Self {
             status,
+            notes_open,
             ..Self::default()
         }
     }
@@ -256,15 +259,21 @@ impl Updates {
         &self.status
     }
 
-    /// 主动打开时跟随当前更新状态，后台完成下载时显示就绪提示。
-    pub(crate) fn dialog_visible(&self) -> bool {
-        self.dialog_open
-            || (!self.notification_dismissed && matches!(self.status, UpdateStatus::Ready(_)))
+    /// 有新版、可安装或需要处理时，在标题栏提供更新入口。
+    pub(crate) fn needs_attention(&self) -> bool {
+        matches!(
+            self.status,
+            UpdateStatus::Available(_) | UpdateStatus::Ready(_) | UpdateStatus::Failed(_)
+        )
     }
 
-    /// 设置和菜单可随时回到同一份更新状态。
-    pub(crate) fn show_dialog(&mut self) {
-        self.dialog_open = true;
+    /// 更新说明只在关于页内展开，不创建阻断工作的弹窗。
+    pub(crate) fn notes_open(&self) -> bool {
+        self.notes_open
+    }
+
+    pub(crate) fn toggle_notes(&mut self) {
+        self.notes_open = !self.notes_open;
     }
 
     /// 三端使用同一持久化偏好。
@@ -429,6 +438,7 @@ impl Updates {
         let installing = self.status == UpdateStatus::Installing;
         match result {
             Ok(Outcome::Checked(Some(offer))) => {
+                self.notes_open = false;
                 self.status = UpdateStatus::Available(offer.details());
                 self.offer = Some(offer);
                 if self.automatic {
@@ -438,9 +448,9 @@ impl Updates {
             Ok(Outcome::Checked(None)) => self.status = UpdateStatus::Current,
             Ok(Outcome::Unpublished) => self.status = UpdateStatus::Unpublished,
             Ok(Outcome::Downloaded(prepared)) => {
+                self.notes_open = false;
                 self.status = UpdateStatus::Ready(prepared.offer.details());
                 self.prepared = Some(prepared);
-                self.notification_dismissed = false;
             }
             Ok(Outcome::Installed) => self.install_result = Some(true),
             Err(error) => {
@@ -499,14 +509,6 @@ impl Updates {
     /// 保存失败保留已验证的下载包，允许用户修复后再次重启。
     pub(crate) fn save_failed(&mut self) {
         self.status = UpdateStatus::Failed(UpdateError::Save);
-    }
-
-    /// 关闭弹窗；已下载的版本可由设置入口重新打开。
-    pub(crate) fn dismiss_dialog(&mut self) {
-        self.dialog_open = false;
-        if matches!(self.status, UpdateStatus::Ready(_)) {
-            self.notification_dismissed = true;
-        }
     }
 }
 

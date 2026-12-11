@@ -247,7 +247,7 @@ fn settle(updates: &mut Updates) {
 }
 
 #[test]
-/// 签名说明只在共用弹窗显示，稍后仍可从关于页重新打开。
+/// 更新说明在关于页按需展开，重启前始终可以重新查看。
 fn signed_release_notes_are_visible_before_restart() {
     use crate::app::AppState;
     use crate::preferences::{Category, settings::UiScale};
@@ -313,14 +313,15 @@ fn signed_release_notes_are_visible_before_restart() {
         runtime.frame(0.0);
     };
     runtime.frame(0.0);
-    assert!(find_text(&runtime, "更新说明").is_none());
+    assert!(runtime.find("update-notes-toggle").is_some());
     assert!(runtime.find("update-dialog").is_none());
-    tap(&mut runtime, "settings-releases");
     assert!(find_text(&runtime, "更新说明").is_some());
+    assert!(find_text(&runtime, "新增").is_none());
+    assert!(runtime.find("update-notes").is_none());
+    tap(&mut runtime, "update-notes-toggle");
     assert!(find_text(&runtime, "新增").is_some());
     assert!(find_text(&runtime, "部分图片导出失败").is_some());
     assert!(runtime.find("update-download").is_some());
-    tap(&mut runtime, "update-later");
 
     let offer = runtime.state.updates.offer.take().unwrap();
     runtime.state.updates.spawn(None, move |_, _, _| {
@@ -335,25 +336,38 @@ fn signed_release_notes_are_visible_before_restart() {
         tx.instant();
     });
     runtime.frame(0.0);
-    let ([left, top, width, height], _) = runtime.presented("update-dialog").unwrap();
-    assert!(width >= 560.0, "提示应有足够的正文宽度");
-    assert!(left >= 24.0 && top >= 44.0);
+    assert!(runtime.find("titlebar-update").is_some());
+    tap(&mut runtime, "titlebar-update");
+    assert!(runtime.state.workspace.presentation().settings_open());
+    assert!(matches!(
+        runtime.state.workspace.settings_category(),
+        Category::About
+    ));
+    runtime.update(|state, tx| {
+        state.toggle_update_notes(tx);
+    });
+    runtime.frame(0.0);
     let elements = runtime.elements();
     let notice = elements
         .iter()
-        .find(|element| element.key.as_deref() == Some("update-dialog"))
+        .find(|element| element.key.as_deref() == Some("settings-update-card"))
         .unwrap();
-    assert!(notice.border_color.is_none(), "更新面板应采用无描边表面");
-    assert!((left + width / 2.0 - 450.0).abs() <= 0.5, "浮层应水平居中");
-    assert!((top + height / 2.0 - 300.0).abs() <= 0.5, "浮层应垂直居中");
+    assert!(notice.border_color.is_none());
+    assert_eq!(notice.fill, ColorToken::SurfaceTint.resolve(false));
     assert!(runtime.find("update-backdrop").is_none());
+    assert!(runtime.find("update-dialog").is_none());
     let interactive = Pick::new().interactive(true);
-    assert_eq!(
+    let card_rect = notice.rect;
+    assert_ne!(
         runtime
-            .element_at_with(left + 8.0, top + height / 2.0, interactive)
+            .element_at_with(
+                card_rect[0] + 4.0,
+                card_rect[1] + card_rect[3] / 2.0,
+                interactive
+            )
             .as_ref()
             .and_then(|element| element.key()),
-        Some("update-dialog")
+        Some("settings-update-card")
     );
     let (x, y) = runtime.find("open-settings").unwrap();
     assert_eq!(
@@ -367,26 +381,16 @@ fn signed_release_notes_are_visible_before_restart() {
         .iter()
         .find(|element| element.key.as_deref() == Some("update-restart"))
         .unwrap();
-    let later = elements
-        .iter()
-        .find(|element| element.key.as_deref() == Some("update-later"))
-        .unwrap();
-    assert_eq!(restart.rect[2..], [116.0, 36.0]);
-    assert_eq!(later.rect[2..], [64.0, 36.0]);
-    assert_eq!(restart.rect[0] - (later.rect[0] + later.rect[2]), 8.0);
-    assert_eq!(restart.rect[1], later.rect[1]);
-    assert_eq!([restart.radius, later.radius], [6.0, 6.0]);
+    assert_eq!(restart.rect[2..], [104.0, 28.0]);
+    assert_eq!(restart.radius, 5.0);
     assert_eq!(restart.visible, restart.rect);
-    assert_eq!(later.visible, later.rect);
     let version = find_text(&runtime, "知几 2.0.0").unwrap();
     let notes_title = find_text(&runtime, "更新说明").unwrap();
     let notes_surface = elements
         .iter()
-        .find(|element| element.key.as_deref() == Some("update-notes-surface"))
+        .find(|element| element.key.as_deref() == Some("update-notes"))
         .unwrap();
-    assert_eq!(notes_surface.fill, ColorToken::SurfaceTint.resolve(false));
-    assert_eq!(notes_title.rect[0], notes_surface.rect[0]);
-    assert!(notes_title.rect[1] + notes_title.rect[3] < notes_surface.rect[1]);
+    assert!(notes_title.rect[1] + notes_title.rect[3] <= notes_surface.rect[1]);
     let entry = find_text(&runtime, "调整向心标记的位置").unwrap();
     let detail = find_text(&runtime, "在设置的「外观」里选择箭尖旁或线身内。").unwrap();
     assert!(entry.visible[3] > 0.0 && detail.visible[3] > 0.0);
@@ -398,7 +402,7 @@ fn signed_release_notes_are_visible_before_restart() {
     for group in ["新增", "优化", "修复"] {
         let group = find_text(&runtime, group).unwrap();
         let group_style = group.text_style.unwrap();
-        assert!(title_style.size > group_style.size);
+        assert!(group_style.size > title_style.size);
         assert!(group_style.size > entry_style.size);
         assert!(group_style.weight > entry_style.weight);
         assert_eq!(group.rect[0], entry.rect[0]);
@@ -410,63 +414,40 @@ fn signed_release_notes_are_visible_before_restart() {
         before_group >= before_entry + 8.0,
         "分组标题应更靠近自己的正文"
     );
-    assert_eq!(
-        notes_title.rect[0],
-        left + 24.0,
-        "说明总标题应对齐弹窗的左侧内容线"
-    );
     assert!(entry.rect[0] > notes_title.rect[0], "条目正文应轻微缩进");
-    assert!(runtime.find("update-notes-toggle").is_none());
+    assert!(runtime.find("update-notes-toggle").is_some());
     assert!(runtime.find("update-reader-page").is_none());
-    let restart_before_scroll = runtime.presented("update-restart").unwrap().0;
     let last = find_text(&runtime, "部分图片导出失败").unwrap();
     assert!(last.visible[3] <= 0.0);
-    let (x, y) = runtime.find("update-notes").unwrap();
-    runtime.wheel(x, y, -2000.0);
+    let (x, y) = runtime.find("settings-panel").unwrap();
+    runtime.wheel(x, y, -3000.0);
     runtime.frame(0.3);
     assert!(
         find_text(&runtime, "部分图片导出失败").unwrap().visible[3] > 0.0,
         "最后一项可滚动到正文可见区"
     );
-    assert_eq!(
-        runtime.presented("update-restart").unwrap().0,
-        restart_before_scroll
-    );
-    assert_eq!(
-        find_text(&runtime, "知几 2.0.0").unwrap().rect,
-        version.rect
-    );
-    assert_eq!(
-        find_text(&runtime, "更新说明").unwrap().rect,
-        notes_title.rect
-    );
-    assert_eq!(
-        runtime.presented("update-dialog").unwrap().0,
-        [left, top, width, height]
-    );
-
-    tap(&mut runtime, "update-later");
-    assert!(runtime.find("update-dialog").is_none());
+    assert!(runtime.presented("settings-update-card").unwrap().0[1] < card_rect[1]);
 
     runtime.update(|state, tx| {
         state.workspace.set_settings_open(true);
         tx.instant();
     });
     runtime.frame(0.0);
-    assert!(find_text(&runtime, "更新说明").is_none());
-    tap(&mut runtime, "settings-releases");
     assert!(runtime.find("update-restart").is_some());
     assert!(
         find_text(&runtime, "部分图片导出失败").is_some(),
-        "关于页应重新打开同一弹窗和已下载版本的说明"
+        "回到关于页应保留已下载版本的说明"
     );
 }
 
 #[test]
-/// 小窗口保留更新按钮，兼容旧说明并让长条目完整换行。
+/// 设置滚动区保留更新操作，兼容旧说明并让长条目完整换行。
 fn plain_release_notes_fit_the_length_of_the_content() {
     use crate::app::AppState;
-    use crate::preferences::settings::{AppearanceMode, UiScale};
+    use crate::preferences::{
+        Category,
+        settings::{AppearanceMode, UiScale},
+    };
     use rune::{Env, Runtime};
     use zhiji_ui::ColorToken;
 
@@ -478,6 +459,8 @@ fn plain_release_notes_fit_the_length_of_the_content() {
         let mut state = AppState::default();
         state.workspace.set_ui_scale(UiScale::Large);
         state.workspace.set_appearance(AppearanceMode::System);
+        state.workspace.set_settings_open(true);
+        state.workspace.set_settings_category(Category::About);
         state.updates = Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
             version: "2.0.0".into(),
             notes: Some(notes.to_owned()),
@@ -490,35 +473,89 @@ fn plain_release_notes_fit_the_length_of_the_content() {
             crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
         );
         runtime.frame(0.0);
-        assert!(runtime.find("update-notes-toggle").is_none());
-        let ([_, top, _, height], _) = runtime.presented("update-dialog").unwrap();
-        assert!(top >= 44.0 && top + height <= 356.0);
+        assert!(runtime.find("update-notes-toggle").is_some());
+        let ([_, top, _, _], _) = runtime.presented("settings-update-card").unwrap();
+        assert!(top >= 44.0);
         let elements = runtime.elements();
         let action = elements
             .iter()
             .find(|el| el.key.as_deref() == Some("update-restart"))
             .unwrap();
         assert_eq!(action.rect, action.visible);
-        assert!(action.rect[1] + action.rect[3] <= 376.0);
-        assert_eq!(action.fill, ColorToken::AccentSurface.resolve(night));
+        assert!(action.rect[1] + action.rect[3] <= 400.0);
+        assert_eq!(action.fill, ColorToken::InkPrimary.resolve(night));
         let action_text = elements
             .iter()
             .find(|el| el.text.as_deref() == Some("重启并更新"))
             .unwrap();
         assert_eq!(
             action_text.text_color,
-            Some(ColorToken::InkBody.resolve(night))
+            Some(ColorToken::InkOnPrimary.resolve(night))
         );
         assert_eq!(action_text.rect, action_text.visible);
         assert!(!action_text.text_cut && action_text.rect[2] <= action.rect[2]);
+        let (x, y) = runtime.find("settings-panel").unwrap();
+        runtime.wheel(x, y, -4000.0);
+        runtime.frame(0.3);
+        let scrolled = runtime.elements();
         for item in notes.trim_start_matches("• ").lines() {
-            let text = elements
+            let text = scrolled
                 .iter()
                 .find(|el| el.text.as_deref() == Some(item))
                 .unwrap();
             assert!(!text.text_cut && text.visible[3] > 0.0);
         }
+        runtime.wheel(x, y, 4000.0);
+        runtime.frame(0.3);
+        let restart = runtime
+            .elements()
+            .into_iter()
+            .find(|el| el.key.as_deref() == Some("update-restart"))
+            .unwrap();
+        assert_eq!(restart.rect, restart.visible);
     }
+}
+
+#[test]
+/// 下载进度在关于页内更新，取消后保留入口且不打开弹窗。
+fn downloading_stays_inline_and_can_be_cancelled() {
+    use crate::app::AppState;
+    use crate::preferences::{Category, settings::UiScale};
+    use rune::{Env, Runtime};
+
+    let mut state = AppState::default();
+    state.workspace.set_ui_scale(UiScale::Large);
+    state.workspace.set_settings_open(true);
+    state.workspace.set_settings_category(Category::About);
+    state.updates = Updates::with_status(UpdateStatus::Downloading {
+        release: ReleaseDetails {
+            version: "2.0.0".into(),
+            notes: None,
+        },
+        percent: 48,
+    });
+    let mut runtime = Runtime::with_text(
+        state,
+        crate::app::view::render,
+        (900.0, 600.0),
+        Env::new(false, 1.0),
+        crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE),
+    );
+    runtime.frame(0.0);
+    assert!(runtime.find("update-dialog").is_none());
+    assert!(runtime.find("update-progress").is_some());
+    assert!(runtime.elements().iter().any(|element| {
+        element.text.as_deref() == Some("正在下载 · 48%") && element.visible == element.rect
+    }));
+    let (x, y) = runtime.find("update-cancel").unwrap();
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(runtime.state.updates.status(), &UpdateStatus::Idle);
+    assert!(runtime.find("update-progress").is_none());
+    assert!(runtime.find("settings-releases").is_some());
+    assert!(runtime.state.workspace.presentation().settings_open());
+    assert!(runtime.find("update-dialog").is_none());
 }
 
 #[test]
@@ -750,7 +787,7 @@ fn failed_rollback_keeps_recovery_info_until_application_exit() {
 #[cfg(unix)]
 #[test]
 /// 繁体界面显示并复制未经用字转换的备份路径，避免误点重试。
-fn update_recovery_dialog_copies_the_original_backup_path() {
+fn update_recovery_copies_the_original_backup_path() {
     use crate::{app::AppState, i18n::ChineseVariant};
     use rune::{Env, Runtime};
 
@@ -762,7 +799,10 @@ fn update_recovery_dialog_copies_the_original_backup_path() {
     state.updates = Updates::with_status(UpdateStatus::Failed(UpdateError::InstallRecoveryFailed(
         PathBuf::from(backup),
     )));
-    state.updates.show_dialog();
+    state.workspace.set_settings_open(true);
+    state
+        .workspace
+        .set_settings_category(crate::preferences::Category::About);
     let mut runtime = Runtime::with_text(
         state,
         crate::app::view::render,
@@ -775,7 +815,7 @@ fn update_recovery_dialog_copies_the_original_backup_path() {
     runtime.frame(0.0);
 
     assert!(runtime.find("update-retry").is_none());
-    assert!(runtime.find("update-close").is_some());
+    assert!(runtime.find("update-copy-backup").is_some());
     assert!(runtime.elements().iter().any(|element| {
         element.key.as_deref() == Some("update-backup-path")
             && element.label.as_deref() == Some(backup)

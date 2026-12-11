@@ -78,10 +78,6 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
             state.confirm_draft(false, tx);
             return true;
         }
-        if state.updates.dialog_visible() && state.workspace_commands_available() {
-            state.dismiss_update_dialog(tx);
-            return true;
-        }
     }
     state.workspace.on_key(event, tx)
 }

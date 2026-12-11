@@ -99,6 +99,40 @@ fn window_spec() -> AppSpec<AppState> {
                 scenes::update_preview(state, false)
             }),
             ("update-error", |state| scenes::update_preview(state, true)),
+            ("update-checking", |state| {
+                scenes::update_state_preview(state, "checking")
+            }),
+            ("update-current", |state| {
+                scenes::update_state_preview(state, "current")
+            }),
+            ("update-unpublished", |state| {
+                scenes::update_state_preview(state, "unpublished")
+            }),
+            ("update-notes", |state| {
+                scenes::update_state_preview(state, "available")
+            }),
+            ("update-downloading", |state| {
+                scenes::update_state_preview(state, "downloading")
+            }),
+            ("update-ready", |state| {
+                scenes::update_state_preview(state, "ready")
+            }),
+            ("update-installing", |state| {
+                scenes::update_state_preview(state, "installing")
+            }),
+            ("update-failed-network", |state| {
+                scenes::update_state_preview(state, "failed-network")
+            }),
+            ("update-failed-save", |state| {
+                scenes::update_state_preview(state, "failed-save")
+            }),
+            ("update-unavailable", |state| {
+                scenes::update_state_preview(state, "unavailable")
+            }),
+            #[cfg(unix)]
+            ("update-failed-recovery", |state| {
+                scenes::update_state_preview(state, "failed-recovery")
+            }),
             ("launch-stars", |s| {
                 s.launch = app::launch::Launch::fixture(0.50)
             }),

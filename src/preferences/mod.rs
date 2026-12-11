@@ -32,10 +32,22 @@ pub(crate) trait AboutHost: 'static {
     fn copy_app_info(&mut self, tx: &mut rune::Tx);
     /// 复制诊断目录路径。
     fn copy_diagnostics_path(&mut self, tx: &mut rune::Tx);
-    /// 借用状态以显示更新入口。
+    /// 借用状态以显示更新进度和操作。
     fn update_status(&self) -> &crate::updates::UpdateStatus;
-    /// 打开共用的更新弹窗。
+    /// 检查更新，或回到正在进行的更新步骤。
     fn check_updates(&mut self, tx: &mut rune::Tx);
+    /// 展开或收起当前版本的更新说明。
+    fn toggle_update_notes(&mut self, tx: &mut rune::Tx);
+    /// 查询更新说明是否展开。
+    fn update_notes_open(&self) -> bool;
+    /// 下载更新或重启安装。
+    fn advance_update(&mut self, tx: &mut rune::Tx);
+    /// 取消检查或下载。
+    fn cancel_update(&mut self, tx: &mut rune::Tx);
+    /// 重试失败的更新。
+    fn retry_update(&mut self, tx: &mut rune::Tx);
+    /// 复制安装失败时保留的备份路径。
+    fn copy_update_backup_path(&mut self, tx: &mut rune::Tx);
     /// 打开应用内离线帮助。
     fn show_help(&mut self, tx: &mut rune::Tx);
     /// 由应用决定反馈入口和系统打开行为。

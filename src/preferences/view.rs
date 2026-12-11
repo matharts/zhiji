@@ -15,6 +15,7 @@ use crate::chart::InwardLabelPosition;
 use crate::chart::SealPreset;
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use crate::updates::UpdateStatus;
+use crate::updates::notes::{NOTES_TITLE, ReleaseNotes};
 use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, color};
 
 /// 创建返回排盘信息的按钮，关闭设置时由宿主结束临时编辑。
@@ -447,9 +448,200 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
         ))
 }
 
+/// 更新状态、进度和说明都留在关于页，不打断当前排盘工作。
+fn update_options<S: PreferencesHost + AboutHost>(state: &S) -> El {
+    use crate::updates::UpdateError;
+
+    let update = state.update_status();
+    let message = t(update.message().unwrap_or_default());
+    let failed = matches!(update, UpdateStatus::Failed(_));
+    let title = update.release().map_or_else(
+        || "更新".into(),
+        |release| format!("知几 {}", release.version),
+    );
+    type UpdateAction<S> = (&'static str, String, fn(&mut S, &mut Tx));
+    let action: Option<UpdateAction<S>> = match update {
+        UpdateStatus::Checking => Some((
+            "update-cancel",
+            t("取消"),
+            S::cancel_update as fn(&mut S, &mut Tx),
+        )),
+        UpdateStatus::Available(_) => Some(("update-download", t("下载更新"), S::advance_update)),
+        UpdateStatus::Ready(_) => Some(("update-restart", t("重启并更新"), S::advance_update)),
+        UpdateStatus::Downloading { .. } => {
+            Some(("update-cancel", t("取消下载"), S::cancel_update))
+        }
+        #[cfg(unix)]
+        UpdateStatus::Failed(UpdateError::InstallRecoveryFailed(_)) => Some((
+            "update-copy-backup",
+            t("复制备份路径"),
+            S::copy_update_backup_path,
+        )),
+        UpdateStatus::Failed(error) if *error != UpdateError::Unavailable => {
+            Some(("update-retry", t("重试"), S::retry_update))
+        }
+        UpdateStatus::Idle | UpdateStatus::Current | UpdateStatus::Unpublished => {
+            Some(("settings-releases", t("检查更新"), S::check_updates))
+        }
+        _ => None,
+    };
+    let mut header = row()
+        .key("settings-update")
+        .w_full()
+        .min_h(64.0)
+        .px(10.0)
+        .py(8.0)
+        .gap(10.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(3.0)
+                .child(
+                    label(&title, 13.0, ColorToken::InkHeading)
+                        .w_full()
+                        .truncate_middle(),
+                )
+                .child(
+                    regular_label(
+                        &message,
+                        12.0,
+                        if failed {
+                            ColorToken::StatusDanger
+                        } else {
+                            ColorToken::InkMuted
+                        },
+                    )
+                    .w_full()
+                    .wrap()
+                    .role("status")
+                    .local_label(message),
+                ),
+        );
+    if let Some((key, title, action)) = action {
+        let primary = matches!(
+            update,
+            UpdateStatus::Available(_) | UpdateStatus::Ready(_) | UpdateStatus::Downloading { .. }
+        );
+        let button = Button::new(key, title)
+            .size(104.0, 28.0)
+            .primary(primary)
+            .on_press_tx(action)
+            .build();
+        header = header.child(button);
+    }
+    let mut content = col().w_full().child(header);
+    if let UpdateStatus::Downloading { percent, .. } = update {
+        let percent = *percent;
+        content = content.child(
+            col()
+                .key("update-progress")
+                .w_full()
+                .px(10.0)
+                .pb(10.0)
+                .gap(6.0)
+                .role("progressbar")
+                .local_label(format!("{} {percent}%", t("正在下载")))
+                .child(
+                    el().key("update-progress-track")
+                        .w_full()
+                        .h(4.0)
+                        .radius(2.0)
+                        .fill(color(ColorToken::SurfaceHoverStrong))
+                        .a11y_hidden()
+                        .child(
+                            el().w_frac(percent as f32 / 100.0)
+                                .h_full()
+                                .radius(2.0)
+                                .fill(color(ColorToken::Accent)),
+                        ),
+                ),
+        );
+    }
+    if let Some(path) = update.recovery_path() {
+        let path = path.to_string_lossy();
+        content = content.child(
+            zhiji_ui::regular_label(path.as_ref(), 12.0, ColorToken::InkMuted)
+                .key("update-backup-path")
+                .w_full()
+                .px(10.0)
+                .pb(10.0)
+                .truncate_middle()
+                .label(path.as_ref())
+                .help(path.as_ref()),
+        );
+    }
+    let notes = update
+        .release()
+        .and_then(|release| release.notes.as_deref())
+        .and_then(ReleaseNotes::parse);
+    if let Some(notes) = notes {
+        let open = state.update_notes_open();
+        content = content.child(
+            row()
+                .key("update-notes-toggle")
+                .w_full()
+                .h(36.0)
+                .px(10.0)
+                .center_y()
+                .justify_between()
+                .radius(5.0)
+                .fill(color(if open {
+                    ColorToken::SurfaceHoverSoft
+                } else {
+                    ColorToken::Canvas
+                }))
+                .focus_ring(2.0, 1.0, color(ColorToken::Accent))
+                .role("button")
+                .local_label(if open {
+                    "收起更新说明"
+                } else {
+                    "展开更新说明"
+                })
+                .focusable(true)
+                .on_press_tx(S::toggle_update_notes)
+                .child(
+                    regular_label(NOTES_TITLE, 12.0, ColorToken::InkBody)
+                        .font(zhiji_ui::font(12.0, 600.0))
+                        .role("heading")
+                        .a11y_hidden(),
+                )
+                .child(
+                    zhiji_ui::icon(
+                        if open {
+                            zhiji_ui::Icon::Up
+                        } else {
+                            zhiji_ui::Icon::Down
+                        },
+                        14.0,
+                        ColorToken::InkMuted,
+                    )
+                    .a11y_hidden(),
+                ),
+        );
+        if open {
+            content = content.child(
+                col()
+                    .key("update-notes")
+                    .w_full()
+                    .pt(8.0)
+                    .px(10.0)
+                    .pb(10.0)
+                    .child(notes.full(13.0, 15.0)),
+            );
+        }
+    }
+    col()
+        .key("settings-update-card")
+        .w_full()
+        .radius(8.0)
+        .fill(color(ColorToken::SurfaceTint))
+        .child(content)
+}
+
 /// 用身份页头、支持入口和本地维护分组呈现关于页。
 fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool) -> El {
-    let update = state.update_status();
     let app_info = col().w_full().child(
         row()
             .key("settings-version")
@@ -494,18 +686,7 @@ fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool
                                 .build(),
                             ),
                     ),
-            )
-            .child(about_action(
-                "settings-releases",
-                match update {
-                    UpdateStatus::Idle | UpdateStatus::Current | UpdateStatus::Unpublished => {
-                        "检查更新"
-                    }
-                    _ => "查看更新",
-                },
-                matches!(update, UpdateStatus::Installing),
-                S::check_updates,
-            )),
+            ),
     );
     let automatic = state.preferences().automatic_updates;
     let app_info = app_info.child(option_row(
@@ -522,6 +703,7 @@ fn about_options<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: bool
         .w_full()
         .gap(12.0)
         .child(app_info)
+        .child(update_options::<S>(state))
         .child(
             col()
                 .w_full()
@@ -630,23 +812,24 @@ fn about_row_action<S: AboutHost>(
 /// 无边框文字操作，与整行入口保持一致的焦点和按压反馈。
 fn about_action<S: AboutHost>(
     key: &'static str,
-    title: &'static str,
+    title: impl Into<String>,
     disabled: bool,
     action: fn(&mut S, &mut Tx),
 ) -> El {
+    let title = title.into();
     let button = el()
         .key(key)
         .size(84.0, 28.0)
         .radius(5.0)
         .focus_ring(2.0, 1.0, color(ColorToken::Accent))
         .role("button")
-        .local_label(title)
+        .local_label(&title)
         .focusable(!disabled)
         .disabled(disabled)
         .center()
         .child(
             regular_label(
-                title,
+                title.clone(),
                 13.0,
                 if disabled {
                     ColorToken::InkDisabledFaint

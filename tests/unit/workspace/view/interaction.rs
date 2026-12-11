@@ -346,8 +346,8 @@ fn about_links_remain_reachable_and_open_the_expected_pages() {
 }
 
 #[test]
-/// 更新入口打开统一弹窗，关于页在大字号下仍可使用。
-fn about_opens_the_update_dialog_for_each_step() {
+/// 各更新步骤都在关于页内呈现，大字号下保留状态和操作。
+fn about_shows_each_update_step_inline() {
     use crate::updates::{ReleaseDetails, UpdateError, UpdateStatus, Updates};
     let release = || ReleaseDetails {
         version: "0.2.0".into(),
@@ -355,12 +355,8 @@ fn about_opens_the_update_dialog_for_each_step() {
     };
     for (status, action) in [
         (UpdateStatus::Checking, "update-cancel"),
-        (UpdateStatus::Current, "update-close"),
-        (UpdateStatus::Unpublished, "update-close"),
-        (
-            UpdateStatus::Failed(UpdateError::Unavailable),
-            "update-close",
-        ),
+        (UpdateStatus::Current, "settings-releases"),
+        (UpdateStatus::Unpublished, "settings-releases"),
         (UpdateStatus::Failed(UpdateError::Install), "update-retry"),
         (UpdateStatus::Ready(release()), "update-restart"),
         (UpdateStatus::Available(release()), "update-download"),
@@ -369,18 +365,13 @@ fn about_opens_the_update_dialog_for_each_step() {
                 release: release(),
                 percent: 48,
             },
-            "update-background",
+            "update-cancel",
         ),
     ] {
-        let checked = matches!(status, UpdateStatus::Current | UpdateStatus::Unpublished);
         let message = status.message().unwrap();
+        let downloading = matches!(status, UpdateStatus::Downloading { .. });
         let mut state = AppState::default();
         state.updates = Updates::with_status(status);
-        if checked {
-            state.updates.show_dialog();
-        } else {
-            state.updates.dismiss_dialog();
-        }
         state
             .workspace
             .set_ui_scale(crate::preferences::settings::UiScale::Large);
@@ -397,29 +388,17 @@ fn about_opens_the_update_dialog_for_each_step() {
             let ([x, y, w, h], _) = runtime.presented(key).unwrap();
             assert!(x >= 0.0 && y >= 0.0 && x + w <= 900.0 && y + h <= 600.0);
         }
-        if !checked {
-            assert!(runtime.find("update-dialog").is_none());
-            tap(&mut runtime, "settings-releases");
-        }
-        assert!(runtime.find("update-dialog").is_some());
+        assert!(runtime.find("update-dialog").is_none());
         assert!(runtime.find(action).is_some());
         assert!(runtime.elements().iter().any(|element| {
             element.text.as_deref() == Some(message.as_str()) && element.visible == element.rect
         }));
         assert!(runtime.take_url_requests().is_empty());
 
-        if action == "update-background" {
-            tap(&mut runtime, "update-background");
-            assert!(runtime.find("update-dialog").is_none());
-            assert!(matches!(
-                runtime.state.updates.status(),
-                UpdateStatus::Downloading { percent: 48, .. }
-            ));
-            tap(&mut runtime, "settings-releases");
-            assert!(runtime.find("update-background").is_some());
+        if action == "update-cancel" && downloading {
             tap(&mut runtime, "update-cancel");
             assert_eq!(runtime.state.updates.status(), &UpdateStatus::Idle);
-            assert!(runtime.find("update-dialog").is_none());
+            assert!(runtime.find("settings-releases").is_some());
         }
     }
 }
@@ -439,26 +418,23 @@ fn manual_update_button_reports_unavailable_without_opening_a_browser() {
     runtime.on_key = Some(on_key);
     runtime.frame(0.0);
     assert_eq!(runtime.state.updates.status(), &UpdateStatus::Idle);
-    for close_with_key in [false, true] {
-        tap(&mut runtime, "settings-releases");
-        assert_eq!(
-            runtime.state.updates.status(),
-            &UpdateStatus::Failed(UpdateError::Unavailable)
-        );
-        assert!(runtime.find("update-dialog").is_some());
-        assert!(runtime.find("settings-update-result").is_none());
-        assert!(runtime.take_url_requests().is_empty());
-        if close_with_key {
-            runtime.key(KeyEvent {
-                key: Key::Escape,
-                mods: Mods::default(),
-            });
-            runtime.frame(0.0);
-        } else {
-            tap(&mut runtime, "update-close");
-        }
-        assert!(runtime.find("update-dialog").is_none());
-    }
+    tap(&mut runtime, "settings-releases");
+    assert_eq!(
+        runtime.state.updates.status(),
+        &UpdateStatus::Failed(UpdateError::Unavailable)
+    );
+    let message = runtime.state.updates.status().message().unwrap();
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|el| el.text.as_deref() == Some(&message) && el.visible == el.rect)
+    );
+    assert!(runtime.find("settings-releases").is_none());
+    assert!(runtime.find("update-retry").is_none());
+    assert!(runtime.find("update-dialog").is_none());
+    assert!(runtime.take_url_requests().is_empty());
+    assert!(runtime.state.workspace.presentation().settings_open());
 }
 
 #[test]
