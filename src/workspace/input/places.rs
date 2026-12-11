@@ -146,6 +146,38 @@ struct OverseasSearchEntry {
 }
 
 #[derive(Debug)]
+struct TimezoneIndex {
+    places: fst::Map<&'static [u8]>,
+    groups: Vec<Vec<String>>,
+}
+
+impl TimezoneIndex {
+    fn embedded() -> Result<Self, String> {
+        let places =
+            fst::Map::new(&include_bytes!(concat!(env!("OUT_DIR"), "/birthplace-zones.fst"))[..])
+                .map_err(|error| format!("地区时区索引无效：{error}"))?;
+        let groups: Vec<Vec<String>> = serde_json::from_slice(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/birthplace-zone-groups.json"
+        )))
+        .map_err(|error| format!("地区时区数据无效：{error}"))?;
+        if groups.iter().any(|zones| {
+            zones.is_empty()
+                || zones
+                    .iter()
+                    .any(|zone| !zhiji_calendar::valid_time_zone(zone))
+        }) {
+            return Err("地区时区数据缺失或无法识别。".into());
+        }
+        Ok(Self { places, groups })
+    }
+
+    fn get(&self, id: &str) -> Option<&Vec<String>> {
+        self.groups.get(self.places.get(id)? as usize)
+    }
+}
+
+#[derive(Debug)]
 pub(crate) struct PlaceCatalog {
     provinces: Vec<Province>,
     places: Vec<OverseasPlace>,
@@ -154,7 +186,7 @@ pub(crate) struct PlaceCatalog {
     overseas_choices: BTreeMap<String, OnceLock<Vec<OverseasCityChoice>>>,
     overseas_search: OnceLock<Vec<OverseasSearchEntry>>,
     major_city_ids: Option<BTreeSet<String>>,
-    timezones: BTreeMap<String, Vec<String>>,
+    timezones: Option<TimezoneIndex>,
 }
 
 static EMBEDDED: OnceLock<Result<PlaceCatalog, String>> = OnceLock::new();
@@ -193,29 +225,22 @@ impl PlaceCatalog {
             "../../../assets/data/birthplace-major-cities.json"
         ))
         .map_err(|error| format!("海外城市目录无效：{error}"))?;
-        let available: BTreeSet<_> = catalog
-            .places
-            .iter()
-            .filter(|place| !is_domestic_code(place.country()))
-            .map(|place| place.id())
-            .collect();
-        if major.ids.is_empty() || major.ids.iter().any(|id| !available.contains(id.as_str())) {
+        let mut available = BTreeSet::new();
+        let mut selectable_codes = BTreeSet::new();
+        for place in &catalog.places {
+            if !is_domestic_code(place.country()) && major.ids.contains(place.id()) {
+                available.insert(place.id());
+                selectable_codes.insert(place.country());
+            }
+        }
+        if major.ids.is_empty() || available.len() != major.ids.len() {
             return Err("海外城市目录包含未知地点。".into());
         }
-        let selectable_codes: BTreeSet<_> = catalog
-            .places
-            .iter()
-            .filter(|place| major.ids.contains(place.id()))
-            .map(|place| place.country())
-            .collect();
         catalog
             .countries
             .retain(|country| selectable_codes.contains(country.code.as_str()));
         catalog.major_city_ids = Some(major.ids);
-        catalog.timezones = serde_json::from_str(include_str!(
-            "../../../assets/data/birthplace-timezones.json"
-        ))
-        .map_err(|error| format!("地区时区数据无效：{error}"))?;
+        let timezones = TimezoneIndex::embedded()?;
         let ids = catalog
             .provinces
             .iter()
@@ -224,13 +249,10 @@ impl PlaceCatalog {
                 std::iter::once(c.id.as_str()).chain(c.counties.iter().map(|v| v.id.as_str()))
             })
             .chain(catalog.places.iter().map(|p| p.id()));
-        if ids.into_iter().any(|id| {
-            catalog.timezones.get(id).is_none_or(|zones| {
-                zones.is_empty() || zones.iter().any(|z| !zhiji_calendar::valid_time_zone(z))
-            })
-        }) {
+        if ids.into_iter().any(|id| timezones.get(id).is_none()) {
             return Err("地区时区数据缺失或无法识别。".into());
         }
+        catalog.timezones = Some(timezones);
         Ok(catalog)
     }
 
@@ -297,7 +319,7 @@ impl PlaceCatalog {
                 .collect(),
             overseas_search: OnceLock::new(),
             major_city_ids: None,
-            timezones: BTreeMap::new(),
+            timezones: None,
         })
     }
 
@@ -493,7 +515,12 @@ impl PlaceCatalog {
             selection: selection.clone(),
             label: display_parts.join(" / "),
             longitude,
-            timezones: self.timezones.get(id).cloned().unwrap_or_default(),
+            timezones: self
+                .timezones
+                .as_ref()
+                .and_then(|index| index.get(id))
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 
