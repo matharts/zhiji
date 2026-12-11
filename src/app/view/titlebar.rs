@@ -168,6 +168,34 @@ pub(super) fn render(
         .build()
         .tab_index(7),
     );
+    if state.updates.needs_attention() {
+        let ready = matches!(
+            state.updates.status(),
+            crate::updates::UpdateStatus::Ready(_)
+        );
+        let title = t(if ready {
+            "更新已就绪"
+        } else {
+            "查看更新"
+        });
+        actions = actions.child(
+            IconButton::new(
+                "titlebar-update",
+                title,
+                icon(
+                    if ready { Icon::Check } else { Icon::Arrow },
+                    16.0,
+                    ColorToken::Accent,
+                ),
+            )
+            .size(27.0)
+            .on_press_tx(|state: &mut AppState, tx| {
+                state.check_updates(tx);
+            })
+            .build()
+            .tab_index(7),
+        );
+    }
     el().key("app-titlebar")
         .w_full()
         .h(super::TITLEBAR_HEIGHT)

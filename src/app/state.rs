@@ -84,6 +84,30 @@ impl crate::preferences::AboutHost for AppState {
         AppState::check_updates(self, tx);
     }
 
+    fn toggle_update_notes(&mut self, tx: &mut Tx) {
+        AppState::toggle_update_notes(self, tx);
+    }
+
+    fn update_notes_open(&self) -> bool {
+        self.updates.notes_open()
+    }
+
+    fn advance_update(&mut self, tx: &mut Tx) {
+        AppState::advance_update(self, tx);
+    }
+
+    fn cancel_update(&mut self, tx: &mut Tx) {
+        AppState::cancel_update(self, tx);
+    }
+
+    fn retry_update(&mut self, tx: &mut Tx) {
+        AppState::retry_update(self, tx);
+    }
+
+    fn copy_update_backup_path(&mut self, tx: &mut Tx) {
+        AppState::copy_update_backup_path(self, tx);
+    }
+
     /// 关于页和系统菜单共用离线帮助。
     fn show_help(&mut self, tx: &mut Tx) {
         AppState::show_help(self, tx);
