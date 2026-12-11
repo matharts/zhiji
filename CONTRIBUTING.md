@@ -10,6 +10,8 @@ mise run desktop:run
 
 macOS 需要 Xcode Command Line Tools。Windows 和 Linux 的原生依赖见 [Desktop CI](.github/workflows/desktop.yml)。
 
+开发构建保留回溯行号。在 LLDB 中查看工作区代码的局部变量时，可用 `CARGO_PROFILE_DEV_DEBUG=full mise run desktop:build` 重新构建（PowerShell 中先设置 `$env:CARGO_PROFILE_DEV_DEBUG = 'full'`）。
+
 ## Git 提交规范
 
 使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。范围可省略，标题可用中文或英文，以动词概括这次变化。提交说明交代可观察的变化和验收结果。界面变化附前后截图，草稿变更说明兼容范围。
