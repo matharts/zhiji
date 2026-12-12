@@ -242,21 +242,27 @@ fn color_stepper<S: ColorEditorHost>(field: NumberField, width: f32) -> El {
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChannelFormat {
+    Rgb,
+    Hsb,
+}
+
 /// 按 RGB 或 HSB 格式生成通道输入框及其范围名称。
 fn color_channel_field<S: ColorEditorHost>(
     picker: &crate::preferences::color_editor::PickerView<'_>,
+    format: ChannelFormat,
     channel: Channel,
     hovered: bool,
 ) -> El {
     let index = channel.index();
-    let accessible = match (picker.format, index) {
-        (Format::Rgb, 0) => "红色通道",
-        (Format::Rgb, 1) => "绿色通道",
-        (Format::Rgb, _) => "蓝色通道",
-        (Format::Hsb, 0) => "色相角度",
-        (Format::Hsb, 1) => "饱和度百分比",
-        (Format::Hsb, _) => "亮度百分比",
-        (Format::Hex, _) => unreachable!(),
+    let accessible = match (format, index) {
+        (ChannelFormat::Rgb, 0) => "红色通道",
+        (ChannelFormat::Rgb, 1) => "绿色通道",
+        (ChannelFormat::Rgb, _) => "蓝色通道",
+        (ChannelFormat::Hsb, 0) => "色相角度",
+        (ChannelFormat::Hsb, 1) => "饱和度百分比",
+        (ChannelFormat::Hsb, _) => "亮度百分比",
     };
     let mut field = bind_text_input::<S>(
         input(&picker.channel_edits[index], font(12.0, 400.0))
@@ -286,7 +292,7 @@ fn color_channel_field<S: ColorEditorHost>(
         tx.instant();
         true
     });
-    if picker.format == Format::Hsb
+    if format == ChannelFormat::Hsb
         && index != 0
         && !picker.channel_edits[index].text.ends_with('%')
     {
@@ -535,15 +541,22 @@ fn color_inputs<S: ColorEditorHost>(
         .h(24.0)
         .center_y()
         .child(color_format_selector::<S>(picker));
-    if picker.format == Format::Hex {
-        inputs = inputs.child(hex_input::<S>(picker));
-    } else {
-        for channel in Channel::ALL {
-            inputs = inputs.child(color_channel_field::<S>(
-                picker,
-                channel,
-                state.color_editor().hovered_field() == Some(ColorField::Channel(channel)),
-            ));
+    match picker.format {
+        Format::Hex => inputs = inputs.child(hex_input::<S>(picker)),
+        Format::Rgb | Format::Hsb => {
+            let format = if picker.format == Format::Rgb {
+                ChannelFormat::Rgb
+            } else {
+                ChannelFormat::Hsb
+            };
+            for channel in Channel::ALL {
+                inputs = inputs.child(color_channel_field::<S>(
+                    picker,
+                    format,
+                    channel,
+                    state.color_editor().hovered_field() == Some(ColorField::Channel(channel)),
+                ));
+            }
         }
     }
     if picker.target.allows_opacity() {

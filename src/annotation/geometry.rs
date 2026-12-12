@@ -492,7 +492,11 @@ pub(super) fn resize(
             map(a);
             map(b);
         }
-        MarkKind::Text { size, .. } => {
+        MarkKind::Text {
+            origin,
+            value,
+            size,
+        } => {
             let fx = new.width() / old.width();
             let fy = new.height() / old.height();
             let factor = if handle.left() || handle.right() {
@@ -510,11 +514,14 @@ pub(super) fn resize(
             };
             *size = (*size * factor).clamp(MIN_TEXT, MAX_TEXT);
             // 先从原位置测量新字号，再保持被拖动边的对侧固定。
-            let resized = bounds(&result, measure);
-            let [width, height] = [resized.width(), resized.height()];
-            let MarkKind::Text { origin, .. } = &mut result.kind else {
-                unreachable!()
-            };
+            let max_width = (SIZE - origin[0]).max(1.0);
+            let [measured_w, measured_h] = measure(TextLayout {
+                text: value,
+                size: *size,
+                max_width,
+            });
+            let width = measured_w.max(4.0).min(max_width);
+            let height = measured_h.max(*size);
             if handle.left() {
                 origin[0] = old.max[0] - width;
             }
@@ -529,6 +536,24 @@ pub(super) fn resize(
     result
 }
 
+/// 返回外框 8 方向缩放柄在矩形上的锚点，端点型缩放柄返回 None。
+fn box_handle_point(rect: Rect, handle: Handle) -> Option<Point> {
+    let [l, t] = rect.min;
+    let [r, b] = rect.max;
+    let [x, y] = [(l + r) / 2.0, (t + b) / 2.0];
+    match handle {
+        Handle::NorthWest => Some([l, t]),
+        Handle::North => Some([x, t]),
+        Handle::NorthEast => Some([r, t]),
+        Handle::East => Some([r, y]),
+        Handle::SouthEast => Some([r, b]),
+        Handle::South => Some([x, b]),
+        Handle::SouthWest => Some([l, b]),
+        Handle::West => Some([l, y]),
+        Handle::Start | Handle::End => None,
+    }
+}
+
 /// 对等长画笔路径复用缓冲执行缩放，其余对象回退到通用缩放。
 pub(super) fn resize_into(
     original: &Mark,
@@ -538,10 +563,15 @@ pub(super) fn resize_into(
     delta: Point,
     measure: impl Fn(TextLayout<'_>) -> [f32; 2],
 ) {
+    let old = bounds.with_minimum_size();
+    let Some(p) = box_handle_point(old, handle) else {
+        *result = resize(original, handle, delta, measure);
+        return;
+    };
     let (source, target) = match (&original.kind, &mut result.kind) {
         (MarkKind::Pen(source), MarkKind::Pen(target))
         | (MarkKind::Highlighter(source), MarkKind::Highlighter(target))
-            if source.len() == target.len() && !matches!(handle, Handle::Start | Handle::End) =>
+            if source.len() == target.len() =>
         {
             (source, target)
         }
@@ -555,21 +585,6 @@ pub(super) fn resize_into(
         result.stroke_width = original.stroke_width;
         return;
     }
-    let old = bounds.with_minimum_size();
-    let [l, t] = old.min;
-    let [r, b] = old.max;
-    let [x, y] = [(l + r) / 2.0, (t + b) / 2.0];
-    let p = match handle {
-        Handle::NorthWest => [l, t],
-        Handle::North => [x, t],
-        Handle::NorthEast => [r, t],
-        Handle::East => [r, y],
-        Handle::SouthEast => [r, b],
-        Handle::South => [x, b],
-        Handle::SouthWest => [l, b],
-        Handle::West => [l, y],
-        Handle::Start | Handle::End => unreachable!(),
-    };
     let new = resized_rect(old, handle, [p[0] + delta[0], p[1] + delta[1]]);
     for (source, target) in source.iter().zip(target.iter_mut()) {
         *target = old.map_point_to(new, *source);
