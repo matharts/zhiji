@@ -30,6 +30,7 @@ macro_rules! tokens {
         /// 控件和绘制表面共享的语义颜色。
         ///
         /// 使用处不引入原始颜色字符串；用户配色及图片数据使用 Rune 运行时颜色转换。
+        #[repr(usize)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum ColorToken {
             $($variant),+
@@ -148,10 +149,25 @@ tokens! {
     SealSurface => ("#98382b", "#934333"),
 }
 
+/// 预解析全部语义色表的线性色值，渲染热路径 O(1) 查表，不再每帧解析十六进制与 sRGB 解码。
+static RESOLVED: std::sync::LazyLock<[(Color, Color); ColorToken::ALL.len()]> =
+    std::sync::LazyLock::new(|| {
+        std::array::from_fn(|index| {
+            let token = ColorToken::ALL[index];
+            (
+                rune::color::hex(token.hex(false))
+                    .expect("color tokens contain valid hexadecimal colors"),
+                rune::color::hex(token.hex(true))
+                    .expect("color tokens contain valid hexadecimal colors"),
+            )
+        })
+    });
+
 impl ColorToken {
-    /// 按显式昼夜模式解析颜色，不依赖线程局部主题。
+    /// 按显式昼夜模式 O(1) 解析颜色，不依赖线程局部主题。
     pub fn resolve(self, night: bool) -> Color {
-        rune::color::hex(self.hex(night)).expect("color tokens contain valid hexadecimal colors")
+        let (light, dark) = RESOLVED[self as usize];
+        if night { dark } else { light }
     }
 }
 
