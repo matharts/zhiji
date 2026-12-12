@@ -91,9 +91,9 @@ impl Launch {
         ) {
             Ok(receiver) => self.loading = Some(receiver),
             Err(error) => {
-                diagnostics::record(DiagnosticEvent::LaunchFailed(
-                    LaunchFailure::StartArtwork(error.kind()),
-                ));
+                diagnostics::record(DiagnosticEvent::LaunchFailed(LaunchFailure::StartArtwork(
+                    error.kind(),
+                )));
                 self.finish();
             }
         }

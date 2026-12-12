@@ -180,11 +180,11 @@ impl AppState {
         if self.menu_state != Some(snapshot) {
             match handle.set_menu(snapshot.items()) {
                 Ok(()) => self.menu_state = Some(snapshot),
-                Err(_) => crate::diagnostics::record(
-                    crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                Err(_) => {
+                    crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
                         crate::diagnostics::PlatformFailure::MenuUpdate,
-                    ),
-                ),
+                    ))
+                }
             }
         }
         if !handle.take_menu_errors().is_empty() {
