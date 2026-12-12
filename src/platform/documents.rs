@@ -96,7 +96,9 @@ declare_class!(
         fn will_finish_launching(&self, _notification: &NSNotification) {
             // AppKit 初始化自身处理器后、投递启动文档事件前重新注册。
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| register(self))).is_err() {
-                eprintln!("注册系统文件打开处理失败");
+                crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                    crate::diagnostics::PlatformFailure::DocumentHandlerRegister,
+                ));
             }
         }
 
@@ -110,8 +112,12 @@ declare_class!(
                         handler(paths);
                     }
                 });
-            })).is_err() {
-                eprintln!("系统文件打开请求处理失败，已保留当前文档");
+            }))
+            .is_err()
+            {
+                crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                    crate::diagnostics::PlatformFailure::DocumentHandlerPanic,
+                ));
             }
         }
     }
