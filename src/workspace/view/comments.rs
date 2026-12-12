@@ -473,6 +473,7 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
         editor.body.focused,
     );
     let apply = Button::new("comment-apply", t(submit))
+        .primary(true)
         .disabled(!can_save)
         .on_press_tx(move |state: &mut S, tx| {
             let comments = &mut state.workspace_mut().comments;
@@ -483,17 +484,7 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
             }
         })
         .build()
-        .radius(7.0)
-        .no_focus_ring()
         .default_button();
-    let apply = if can_save {
-        apply
-            .fill(color(ColorToken::AccentSurface))
-            .hover(color(ColorToken::AccentSurfaceHover))
-            .focus_fill(color(ColorToken::AccentSurfaceHover))
-    } else {
-        apply.fill(color(ColorToken::SwitchSurface))
-    };
     let panel = col()
         .key("comment-editor-panel")
         .w(400.0)
@@ -530,15 +521,12 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
                 )
                 .child(
                     Button::new("comment-cancel", t("取消"))
+                        .outlined()
                         .on_press_tx(move |state: &mut S, tx| {
                             state.workspace_mut().comments.cancel_dialog(revision);
                             tx.instant();
                         })
-                        .build()
-                        .radius(7.0)
-                        .hover(color(ColorToken::SwitchSurface))
-                        .no_focus_ring()
-                        .focus_fill(color(ColorToken::SwitchSurfaceHover)),
+                        .build(),
                 )
                 .child(apply),
         );

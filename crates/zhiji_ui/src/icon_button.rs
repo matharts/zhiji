@@ -78,18 +78,18 @@ impl IconButton {
             .size(self.size, self.size)
             .radius(self.radius)
             .center()
-            .hover(color(self.hover))
-            .press(color(self.pressed))
             .role("button")
             .label(self.label)
             .help(self.help)
             .focusable(!self.disabled)
+            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
             .disabled(self.disabled)
             .child(self.content);
         let element = if self.disabled {
             element
         } else {
-            hover_feedback(element).press_scale(0.97)
+            hover_feedback(element.hover(color(self.hover)).press(color(self.pressed)))
+                .press_scale(0.97)
         };
         bind(element, self.action, self.disabled)
     }

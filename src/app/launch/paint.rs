@@ -161,6 +161,8 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, target: [f32; 4]) ->
                 .radius(6.0)
                 .role("button")
                 .local_label("跳过启动动画")
+                .hover(tint([140, 122, 160], 0.18))
+                .press(tint([140, 122, 160], 0.28))
                 .focusable(true)
                 .focus_ring(2.0, 2.0, tint([190, 166, 231], 1.0))
                 .on_press_tx(AppState::finish_launch)

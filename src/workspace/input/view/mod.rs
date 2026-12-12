@@ -111,6 +111,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
                 "取消"
             }),
         )
+        .outlined()
         .on_press_tx(|state: &mut S, _tx| {
             state.input_editor_mut().back();
         })
@@ -169,7 +170,11 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
                 },
             )
             .key("date-source-status")
-            .role("status")
+            .role(if source.draft.status.is_error() {
+                "alert"
+            } else {
+                "status"
+            })
             .wrap()
             .min_w(0.0)
             .grow(1.0),
@@ -321,7 +326,12 @@ fn candidates<S: InputEditorHost>(state: &S) -> El {
     let InputStep::Candidates { values, selected } = source.step() else {
         return col();
     };
-    let mut list = col().w_full().gap(6.0);
+    let mut list = col()
+        .w_full()
+        .gap(6.0)
+        .role("radiogroup")
+        .local_label("选择候选时间")
+        .focus_group();
     for (index, item) in values.iter().enumerate() {
         let mut label = format!(
             "{}  至  {}",
@@ -398,7 +408,12 @@ fn repeated_time<S: InputEditorHost>(state: &S) -> El {
     let InputStep::Fold { options, .. } = source.step() else {
         return col();
     };
-    let mut choices = col().w_full().gap(8.0);
+    let mut choices = col()
+        .w_full()
+        .gap(8.0)
+        .role("radiogroup")
+        .local_label("选择出生时刻")
+        .focus_group();
     for (index, value) in options.iter().copied().enumerate() {
         let chosen = source.fold_is_selected(value);
         choices = choices.child(
@@ -438,7 +453,12 @@ fn timezone_choice<S: InputEditorHost>(state: &S) -> El {
     let InputStep::Zone(place) = source.step() else {
         return col();
     };
-    let mut choices = col().w_full().gap(8.0);
+    let mut choices = col()
+        .w_full()
+        .gap(8.0)
+        .role("radiogroup")
+        .local_label("选择出生时使用的时间")
+        .focus_group();
     for (index, zone) in place.timezones.iter().enumerate() {
         let selected = source.zone_is_selected(zone);
         let title = match zone.as_str() {
@@ -567,8 +587,18 @@ fn close_icon() -> El {
     zhiji_ui::icon(zhiji_ui::Icon::Close, 16.0, ColorToken::InkHint)
 }
 
-/// 按翻页方向选择左右箭头。
-fn arrow(forward: bool) -> El {
+/// 为各取数页提供一致的翻页动作和禁用颜色。
+fn page_button(key: &str, title: &str, forward: bool, disabled: bool) -> IconButton {
+    let ink = if disabled {
+        ColorToken::IconDisabled
+    } else {
+        ColorToken::InkHint
+    };
+    IconButton::new(key, t(title), arrow(forward, ink)).disabled(disabled)
+}
+
+/// 按翻页或钻取方向选择箭头。
+fn arrow(forward: bool, ink: ColorToken) -> El {
     zhiji_ui::icon(
         if forward {
             zhiji_ui::Icon::Right
@@ -576,7 +606,7 @@ fn arrow(forward: bool) -> El {
             zhiji_ui::Icon::Left
         },
         16.0,
-        ColorToken::InkHint,
+        ink,
     )
 }
 

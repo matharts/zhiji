@@ -1710,3 +1710,34 @@ fn annotation_caret_remains_visible_with_reduced_motion() {
         "caret cover must stay transparent: {first}, {second}"
     );
 }
+
+#[test]
+/// 更多菜单打开后可直接用方向键导航，取消后焦点回到工具栏。
+fn more_menu_keyboard_focus_stays_with_the_trigger_and_items() {
+    let mut runtime = runtime();
+    tap(&mut runtime, "mark-more");
+    let focused_item = |ui: &Runtime<AppState>, key: &str| {
+        ui.elements().iter().any(|element| {
+            element.key.as_deref() == Some(key) && element.role == "menuitem" && element.focused
+        })
+    };
+    assert!(focused_item(&runtime, "draft-new"));
+    runtime.key(KeyEvent {
+        key: Key::Down,
+        mods: Mods::default(),
+    });
+    runtime.frame(0.0);
+    assert!(focused_item(&runtime, "draft-open"));
+    runtime.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    runtime.frame(0.0);
+    assert!(runtime.find("marking-more-menu").is_none());
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.key.as_deref() == Some("mark-more") && element.focused })
+    );
+}

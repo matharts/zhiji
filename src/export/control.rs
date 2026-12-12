@@ -7,8 +7,16 @@ use crate::i18n::{LocalizedEl, regular_label, t};
 use zhiji_ui::{ColorToken, IconButton, color};
 
 /// 返回导出按钮的标准图标。
-fn export_icon() -> El {
-    zhiji_ui::icon(zhiji_ui::Icon::Export, 20.0, ColorToken::InkIcon)
+fn export_icon(disabled: bool) -> El {
+    zhiji_ui::icon(
+        zhiji_ui::Icon::Export,
+        20.0,
+        if disabled {
+            ColorToken::IconDisabled
+        } else {
+            ColorToken::InkIcon
+        },
+    )
 }
 
 /// 绘制循环旋转的进度弧线，装饰动画不进入无障碍树。
@@ -43,11 +51,13 @@ pub(crate) fn button<S: 'static>(
     let button = IconButton::new(
         "export-image",
         t("导出图片"),
-        if exporting { spinner() } else { export_icon() },
+        if exporting {
+            spinner()
+        } else {
+            export_icon(busy)
+        },
     )
     .size(size)
-    .radius(6.0)
-    .interaction_colors(ColorToken::BorderSoft, ColorToken::Border)
     .help(t(if exporting {
         "导出中"
     } else if busy {

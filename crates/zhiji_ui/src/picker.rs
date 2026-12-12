@@ -428,6 +428,7 @@ pub struct Button {
     height: f32,
     size: f32,
     primary: bool,
+    outlined: bool,
     disabled: bool,
     action: Option<Action>,
     content: Option<El>,
@@ -445,6 +446,7 @@ impl Button {
             height: 32.0,
             size: 14.0,
             primary: false,
+            outlined: false,
             disabled: false,
             action: None,
             content: None,
@@ -461,6 +463,11 @@ impl Button {
         self.width = 56.0;
         self.height = 28.0;
         self.size = 13.0;
+        self
+    }
+    /// 为独立的次要操作绘制常驻边框。
+    pub fn outlined(mut self) -> Self {
+        self.outlined = true;
         self
     }
     /// 设置是否采用主操作样式。
@@ -502,17 +509,29 @@ impl Button {
                 self.content
                     .unwrap_or_else(|| regular_label(self.title, self.size, ink)),
             );
+        if self.outlined {
+            element = element.border(1.0, color(ColorToken::Border));
+        }
         if self.disabled {
             element = element.fill(color(ColorToken::Window));
         } else {
             if self.primary {
                 element = element.fill(color(ColorToken::InkPrimary));
             }
-            element = hover_feedback(element.hover(color(if self.primary {
-                ColorToken::InkBody
-            } else {
-                ColorToken::BorderSoft
-            })));
+            element = hover_feedback(
+                element
+                    .hover(color(if self.primary {
+                        ColorToken::InkBody
+                    } else {
+                        ColorToken::BorderSoft
+                    }))
+                    .press(color(if self.primary {
+                        ColorToken::InkSecondary
+                    } else {
+                        ColorToken::SurfacePressed
+                    })),
+            )
+            .press_scale(0.97);
         }
         bind(element, self.action, self.disabled)
     }

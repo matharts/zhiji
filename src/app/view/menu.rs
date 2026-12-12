@@ -5,17 +5,15 @@ use rune::{Align, Color, El, Side, Spring, SpringPair, Transition, el, row};
 use crate::app::AppState;
 use crate::i18n::{LocalizedEl, t};
 use crate::workspace::input::divination::Divination;
-use zhiji_ui::{Button, ColorToken, color, menu_item as entry, menu_panel as panel, regular_label};
+use zhiji_ui::{Button, ColorToken, menu_item as entry, menu_panel as panel, regular_label};
 
 /// 紫占菜单锚定标题栏入口，方向键切换选项，关闭后返回入口。
 pub(super) fn divination(state: &AppState) -> Option<El> {
     let failed = state.workspace.divination_menu()?;
-    let highlight = color(ColorToken::SurfaceHover);
     let mut menu = panel()
         .key("divination-menu")
         .w(144.0)
         .local_label("紫占")
-        .focus_group()
         .focus_return(super::titlebar::DIVINATION_TRIGGER)
         .modal_tx(true, |state: &mut AppState, tx| {
             state.workspace.dismiss_menus();
@@ -31,21 +29,17 @@ pub(super) fn divination(state: &AppState) -> Option<El> {
                     tx.animated();
                 },
             )
-            .focus_fill(highlight)
             .autofocus(),
         )
-        .child(
-            entry(
-                "divination-now",
-                t("此刻时间盘"),
-                true,
-                |state: &mut AppState, tx| {
-                    state.workspace.cast_divination(Divination::Now);
-                    tx.animated();
-                },
-            )
-            .focus_fill(highlight),
-        );
+        .child(entry(
+            "divination-now",
+            t("此刻时间盘"),
+            true,
+            |state: &mut AppState, tx| {
+                state.workspace.cast_divination(Divination::Now);
+                tx.animated();
+            },
+        ));
     if failed {
         menu = menu.child(
             el().px(12.0)
@@ -90,6 +84,11 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
             .instant_changes()
             .transition(zhiji_ui::popover_transition(false))
             .local_label("更多操作")
+            .focus_return("mark-more")
+            .modal_tx(true, |state: &mut AppState, tx| {
+                state.workspace.dismiss_menus();
+                tx.instant();
+            })
             .child(entry(
                 "draft-new",
                 t("新建草稿"),
@@ -146,6 +145,7 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
         return None;
     }
     let marking = state.workspace.marking();
+    let pending = marking.edit_error().is_none() && state.tasks.copy_image.is_busy();
     let (success, message) = if let Some(error) = marking.edit_error() {
         (false, error.edit_message())
     } else if state.tasks.copy_image.is_busy() {
@@ -175,7 +175,9 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
             regular_label(
                 crate::i18n::message(message),
                 13.0,
-                if success {
+                if pending {
+                    ColorToken::InkMuted
+                } else if success {
                     zhiji_ui::ColorToken::StatusSuccess
                 } else {
                     zhiji_ui::ColorToken::StatusDanger
@@ -225,6 +227,7 @@ pub(super) fn document_feedback(state: &AppState, inline_status: bool) -> Option
     if inline_status || state.document.restart_save_feedback().is_some() {
         return None;
     }
+    let pending = state.document.is_saving() || state.document.is_opening();
     let (success, message) = if state.document.is_saving() {
         (true, "正在保存草稿")
     } else if state.document.is_opening() {
@@ -250,7 +253,9 @@ pub(super) fn document_feedback(state: &AppState, inline_status: bool) -> Option
             .child(regular_label(
                 crate::i18n::message(message),
                 13.0,
-                if success {
+                if pending {
+                    ColorToken::InkMuted
+                } else if success {
                     zhiji_ui::ColorToken::StatusSuccess
                 } else {
                     zhiji_ui::ColorToken::StatusDanger

@@ -1,7 +1,7 @@
 use crate::i18n::{label, regular_label, t};
 use rune::{Align, El, GrowthSpec, Key, KeyEvent, Side, Tx, col, el, row};
 use zhiji_ui::{
-    Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, IconButton, SelectList, color,
+    Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, SelectList, color,
 };
 
 use crate::workspace::input::{
@@ -54,8 +54,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         ))
         .child(el().grow(1.0))
         .child(
-            IconButton::new("solar-prev-month", t("上个月"), super::arrow(false))
-                .disabled(previous_disabled)
+            super::page_button("solar-prev-month", "上个月", false, previous_disabled)
                 .on_press_tx(|state: &mut S, tx| {
                     let source = state.input_editor_mut();
                     source.dismiss_popup();
@@ -67,8 +66,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                 .build(),
         )
         .child(
-            IconButton::new("solar-next-month", t("下个月"), super::arrow(true))
-                .disabled(next_disabled)
+            super::page_button("solar-next-month", "下个月", true, next_disabled)
                 .on_press_tx(|state: &mut S, tx| {
                     let source = state.input_editor_mut();
                     source.dismiss_popup();

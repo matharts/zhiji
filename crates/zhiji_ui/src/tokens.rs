@@ -179,6 +179,43 @@ mod tests {
     }
 
     #[test]
+    fn interactive_text_has_sufficient_contrast_in_both_themes() {
+        use ColorToken::*;
+        fn luminance(token: ColorToken, night: bool) -> f64 {
+            let hex = token.hex(night);
+            [1, 3, 5]
+                .into_iter()
+                .zip([0.2126, 0.7152, 0.0722])
+                .map(|(i, weight)| {
+                    let c = f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0;
+                    weight
+                        * if c <= 0.04045 {
+                            c / 12.92
+                        } else {
+                            ((c + 0.055) / 1.055).powf(2.4)
+                        }
+                })
+                .sum()
+        }
+        for night in [false, true] {
+            for (ink, fill) in [
+                (InkOnPrimary, InkPrimary),
+                (InkOnPrimary, InkBody),
+                (InkOnPrimary, InkSecondary),
+                (Accent, AccentSurface),
+                (InkBody, Canvas),
+                (Error, Window),
+            ] {
+                let (a, b) = (luminance(ink, night), luminance(fill, night));
+                assert!(
+                    (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                    "{ink:?} on {fill:?}, night={night}"
+                );
+            }
+        }
+    }
+
+    #[test]
     /// 验证既有昼夜配色对应关系，避免主题整理改变视觉基准。
     fn established_light_night_pairs_are_preserved() {
         assert_eq!(ColorToken::Canvas.hex(true), "#211f29");
