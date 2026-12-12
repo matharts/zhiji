@@ -128,9 +128,8 @@ impl Picker {
     /// 检查年干支配对和宫位前置输入；下标由固定选项范围保证有效。
     fn available(self, workspace: &Workspace, index: u8) -> bool {
         match self {
-            Self::Branch => workspace
-                .session()
-                .is_branch_enabled(Branch::from_index(index).unwrap()),
+            Self::Branch => Branch::from_index(index)
+                .is_some_and(|branch| workspace.session().is_branch_enabled(branch)),
             Self::Main => workspace.session().is_main_enabled(),
             Self::Decade => workspace.session().chart().main.is_some(),
             Self::Yearly => workspace.session().chart().decade.is_some(),
@@ -138,18 +137,18 @@ impl Picker {
         }
     }
     /// 从合法控件下标生成显示名称和对应领域动作。
-    fn option(self, index: u8) -> (&'static str, Action) {
+    fn option(self, index: u8) -> Option<(&'static str, Action)> {
         match self {
             Self::Stem => {
-                let value = Stem::from_index(index).unwrap();
-                (value.name(), Action::Stem(value))
+                let value = Stem::from_index(index)?;
+                Some((value.name(), Action::Stem(value)))
             }
-            Self::Month => (
-                MONTHS[index as usize],
-                Action::Month(Month::new(index + 1).unwrap()),
-            ),
+            Self::Month => Some((
+                MONTHS.get(index as usize).copied()?,
+                Action::Month(Month::new(index + 1)?),
+            )),
             _ => {
-                let value = Branch::from_index(index).unwrap();
+                let value = Branch::from_index(index)?;
                 let action = match self {
                     Self::Branch => Action::Branch(value),
                     Self::Ziwei => Action::Ziwei(value),
@@ -157,9 +156,9 @@ impl Picker {
                     Self::Main => Action::Main(value),
                     Self::Decade => Action::Decade(value),
                     Self::Yearly => Action::Yearly(value),
-                    _ => unreachable!(),
+                    _ => return None,
                 };
-                (value.name(), action)
+                Some((value.name(), action))
             }
         }
     }
@@ -185,7 +184,9 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
         );
     }
     for index in 0..count {
-        let (name, action) = picker.option(index);
+        let Some((name, action)) = picker.option(index) else {
+            continue;
+        };
         let name = t(name);
         let cell = button::<S>(
             format!("{}-{index}", picker.id()),

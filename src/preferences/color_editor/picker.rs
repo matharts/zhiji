@@ -27,7 +27,11 @@ impl Format {
 
     /// 在颜色格式间循环移动键盘高亮。
     pub(crate) fn moved(self, delta: i32) -> Self {
-        let index = Self::ALL.iter().position(|format| *format == self).unwrap() as i32;
+        let index = match self {
+            Self::Hex => 0,
+            Self::Hsb => 1,
+            Self::Rgb => 2,
+        };
         Self::ALL[(index + delta).rem_euclid(Self::ALL.len() as i32) as usize]
     }
 }
