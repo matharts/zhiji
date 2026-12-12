@@ -32,6 +32,7 @@ pub(crate) enum DiagnosticEvent {
     },
     DateInputFailed(DateInputFailure),
     ExportFailed(ExportFailure),
+    #[allow(dead_code)] // Constructed by the update notes flow in its own change.
     UpdateNotesFailed {
         operation: UpdateNotesOperation,
         kind: io::ErrorKind,
@@ -141,6 +142,7 @@ pub(crate) enum ExportFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Consumed by the update notes flow in its own change.
 pub(crate) enum UpdateNotesOperation {
     SaveQuietDay,
     ArchiveInstalled,
