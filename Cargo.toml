@@ -154,7 +154,7 @@ members = [".", "crates/zhiji_core", "crates/zhiji_ui", "crates/zhiji_calendar"]
 resolver = "3"
 
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "f0dd0ea046689de89c42e386ff693ea7ba16ffcb", default-features = false }
 
 # Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交。
 [patch.crates-io]
