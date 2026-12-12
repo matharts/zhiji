@@ -348,7 +348,29 @@ pub fn calculate(input: &Input) -> Chart {
             .map(|(start, _)| (start, wrap(branch.palace_index() as i32 + start as i32 - 1)))
     });
 
-    let mut stars: [Vec<StarId>; 12] = std::array::from_fn(|_| Vec::new());
+    #[derive(Clone, Copy)]
+    struct PalaceStars {
+        items: [StarId; 18],
+        len: usize,
+    }
+
+    impl PalaceStars {
+        const EMPTY: Self = Self {
+            items: [StarId::Ziwei; 18],
+            len: 0,
+        };
+
+        fn push(&mut self, id: StarId) {
+            self.items[self.len] = id;
+            self.len += 1;
+        }
+
+        fn as_slice(&self) -> &[StarId] {
+            &self.items[..self.len]
+        }
+    }
+
+    let mut stars = [PalaceStars::EMPTY; 12];
     if let Some(ziwei) = input.ziwei {
         let ziwei = ziwei.palace_index() as i32;
         // 天府与紫微以命盘的寅申轴对称。
@@ -384,8 +406,9 @@ pub fn calculate(input: &Input) -> Chart {
         stars[wrap(8 - month)].push(StarId::Youbi);
     }
     if let Some(hour) = input.hour {
-        stars[wrap(8 - hour.0 as i32)].push(StarId::Wenchang);
-        stars[wrap(2 + hour.0 as i32)].push(StarId::Wenqu);
+        let hour = hour.0 as i32;
+        stars[wrap(8 - hour)].push(StarId::Wenchang);
+        stars[wrap(2 + hour)].push(StarId::Wenqu);
     }
 
     let palaces = std::array::from_fn(|i| {
@@ -394,6 +417,17 @@ pub fn calculate(input: &Input) -> Chart {
             let offset = wrap(i as i32 - start_index as i32);
             (offset < 10).then_some(start + offset as u8)
         });
+        let palace_stars = stars[i].as_slice();
+        let mut resolved_stars = Vec::with_capacity(palace_stars.len());
+        for &id in palace_stars {
+            resolved_stars.push(Star {
+                id,
+                birth: transformation(input.stem, id),
+                outward: transformation(stems[i], id),
+                // 对宫与当前宫位相隔六格。
+                inward: transformation(stems[(i + 6) % 12], id),
+            });
+        }
         Palace {
             branch,
             stem: stems[i],
@@ -405,17 +439,7 @@ pub fn calculate(input: &Input) -> Chart {
             is_laiyin: input
                 .stem
                 .is_some_and(|stem| LAIYIN[stem.0 as usize] == branch.0),
-            stars: stars[i]
-                .iter()
-                .copied()
-                .map(|id| Star {
-                    id,
-                    birth: transformation(input.stem, id),
-                    outward: transformation(stems[i], id),
-                    // 对宫与当前宫位相隔六格。
-                    inward: transformation(stems[(i + 6) % 12], id),
-                })
-                .collect(),
+            stars: resolved_stars,
         }
     });
     Chart {
