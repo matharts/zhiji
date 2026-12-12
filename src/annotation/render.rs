@@ -63,23 +63,17 @@ impl Cache {
         }
     }
 
-    /// 返回一个标注的绘制节点，首次请求时构造并由后续帧共享。
-    fn nodes(&mut self, index: usize, mark: &Mark, night: bool) -> Vec<El> {
-        if self.entries[index]
-            .as_ref()
-            .is_none_or(|entry| entry.nodes.is_none())
-        {
-            let nodes = mark_nodes(mark, night);
-            self.entries[index].get_or_insert_default().nodes = Some(nodes);
+    /// 返回一个标注的缓存绘制节点切片，首次请求时构造，后续帧零容器分配复用。
+    fn nodes(&mut self, index: usize, mark: &Mark, night: bool) -> &[El] {
+        let entry = self.entries[index].get_or_insert_default();
+        if entry.nodes.is_none() {
+            entry.nodes = Some(mark_nodes(mark, night));
             #[cfg(test)]
             {
                 self.node_builds += 1;
             }
         }
-        self.entries[index]
-            .as_ref()
-            .and_then(|entry| entry.nodes.clone())
-            .expect("cached annotation nodes")
+        entry.nodes.as_deref().unwrap_or(&[])
     }
 
     /// 窗口帧固定 Rune 的排版语言，界面语言或字体环境变化时重新度量文字。
@@ -203,7 +197,7 @@ fn shape(mark: &Mark, outline: bool) -> Option<Shape> {
 
 /// 构造一个标注在当前主题下的全部绘制节点，保持原有层叠顺序。
 fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
-    let mut nodes = Vec::with_capacity(5);
+    let outline = needs_outline(mark, night);
     let color: rune::Color = mark.ink.rgb().into();
     match &mark.kind {
         MarkKind::Text {
@@ -211,7 +205,8 @@ fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
             value,
             size,
         } => {
-            if needs_outline(mark, night) {
+            let mut nodes = Vec::with_capacity(if outline { 5 } else { 1 });
+            if outline {
                 let halo = ColorToken::AnnotationHalo.resolve(false);
                 for [dx, dy] in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
                     nodes.push(
@@ -231,11 +226,11 @@ fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
                     .w(SIZE - origin[0])
                     .absolute(origin[0], origin[1]),
             );
+            nodes
         }
         _ => {
-            if needs_outline(mark, night)
-                && let Some(halo) = shape(mark, true)
-            {
+            let mut nodes = Vec::with_capacity(if outline { 2 } else { 1 });
+            if outline && let Some(halo) = shape(mark, true) {
                 nodes.push(
                     canvas(halo)
                         .size(SIZE, SIZE)
@@ -251,9 +246,9 @@ fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
                         .a11y_hidden(),
                 );
             }
+            nodes
         }
     }
-    nodes
 }
 
 /// 按层叠顺序向命盘追加标注，必要时先绘制夜间可读性描边。
@@ -302,7 +297,7 @@ pub(crate) fn annotate_cached(board: El, marking: &Marking, night: bool) -> El {
             continue;
         }
         for node in cache.nodes(index, mark, night) {
-            layer = layer.child(node);
+            layer = layer.child(node.clone());
         }
     }
     if let Some(mark) = marking.preview() {

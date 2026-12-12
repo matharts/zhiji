@@ -150,7 +150,11 @@ pub(super) fn marks(view: ChartView<'_>, position: InwardLabelPosition) -> [Opti
         return std::array::from_fn(|_| None);
     }
     let axes = std::array::from_fn(|index| direction(geometry::inward(index)));
-    let mut placed = Vec::new();
+    let mut placed = [LabelBox {
+        center: [0.0; 2],
+        half_width: 0.0,
+    }; 12];
+    let mut placed_len = 0usize;
     std::array::from_fn(|index| {
         let mut full = String::new();
         let mut visible = String::new();
@@ -176,14 +180,20 @@ pub(super) fn marks(view: ChartView<'_>, position: InwardLabelPosition) -> [Opti
         let half_width = rune::text::advance(&full, style) / 2.0;
         let (center, gap) = match position {
             InwardLabelPosition::BesideTip => {
-                let label = beside_tip(index, tip, axis, half_width, &axes, &placed);
-                placed.push(label);
+                let label = beside_tip(index, tip, axis, half_width, &axes, &placed[..placed_len]);
+                placed[placed_len] = label;
+                placed_len += 1;
                 (label.center, None)
             }
             InwardLabelPosition::Inline => {
                 let distance = inline_distance(tip, axis, half_width);
                 let center = [tip[0] - axis[0] * distance, tip[1] - axis[1] * distance];
-                let radius = inline_radius(rune::text::advance(&visible, style) / 2.0, axis);
+                let visible_half_width = if visible == full {
+                    half_width
+                } else {
+                    rune::text::advance(&visible, style) / 2.0
+                };
+                let radius = inline_radius(visible_half_width, axis);
                 (center, Some(ShaftGap { distance, radius }))
             }
         };
