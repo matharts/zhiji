@@ -35,7 +35,6 @@ const WAIT_REFRESH: Duration = Duration::from_millis(1500);
 const DOWNLOAD_RETRY_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
-
 enum Outcome {
     Checked(Option<Offer>),
     ManualDownload {
@@ -316,7 +315,6 @@ impl Updates {
         self.next_check = Some(Instant::now() + Duration::from_secs(5));
     }
 
-
     /// 只读界面访问不触发请求。
     pub(crate) fn status(&self) -> &UpdateStatus {
         &self.status
@@ -548,7 +546,6 @@ impl Updates {
         wait.next_review = now + WAIT_REFRESH;
         true
     }
-
 
     /// 三端使用同一持久化偏好。
     pub(crate) fn automatic(&self) -> bool {

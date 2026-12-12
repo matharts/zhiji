@@ -1,8 +1,8 @@
 //! 更新状态、下载阶段活动与结构化错误定义。
 
+use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::path::Path;
 
 use crate::platform::update_install::ManualReason;
 

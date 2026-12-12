@@ -59,10 +59,12 @@ impl Updates {
                 Ok(())
             })();
             if let Err(error) = saved {
-                crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::UpdateNotesFailed {
-                    operation: crate::diagnostics::UpdateNotesOperation::SaveQuietDay,
-                    kind: error.kind(),
-                });
+                crate::diagnostics::record(
+                    crate::diagnostics::DiagnosticEvent::UpdateNotesFailed {
+                        operation: crate::diagnostics::UpdateNotesOperation::SaveQuietDay,
+                        kind: error.kind(),
+                    },
+                );
                 return;
             }
         }
