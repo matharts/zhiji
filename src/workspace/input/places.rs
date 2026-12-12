@@ -136,11 +136,23 @@ pub(super) struct OverseasCityChoice {
     pub(super) title: String,
 }
 
+/// 首次国内搜索时构建的平面索引，避免每次按键为数千县区重复拼接字符串。
+#[derive(Debug)]
+struct DomesticSearchEntry {
+    province_index: usize,
+    city_index: usize,
+    county_index: Option<usize>,
+    context: String,
+    name_lower: String,
+    search_text: String,
+}
+
 /// 检索键同时收录两套界面实际显示的用字，避免从简体反推原名。
 #[derive(Debug)]
 struct OverseasSearchEntry {
     place_index: usize,
     name: String,
+    name_lower: String,
     context: String,
     search_text: String,
 }
@@ -184,6 +196,7 @@ pub(crate) struct PlaceCatalog {
     all_countries: Vec<Country>,
     countries: Vec<Country>,
     overseas_choices: BTreeMap<String, OnceLock<Vec<OverseasCityChoice>>>,
+    domestic_search: OnceLock<Vec<DomesticSearchEntry>>,
     overseas_search: OnceLock<Vec<OverseasSearchEntry>>,
     major_city_ids: Option<BTreeSet<String>>,
     timezones: Option<TimezoneIndex>,
@@ -317,6 +330,7 @@ impl PlaceCatalog {
                 .filter(|code| !is_domestic_code(code))
                 .map(|code| (code, OnceLock::new()))
                 .collect(),
+            domestic_search: OnceLock::new(),
             overseas_search: OnceLock::new(),
             major_city_ids: None,
             timezones: None,
@@ -524,6 +538,37 @@ impl PlaceCatalog {
         })
     }
 
+    /// 首次国内搜索时构建缓存，扫描与排序阶段不再为未命中条目分配字符串。
+    fn domestic_search_entries(&self) -> &[DomesticSearchEntry] {
+        self.domestic_search.get_or_init(|| {
+            let mut entries = Vec::new();
+            for (province_index, province) in self.provinces.iter().enumerate() {
+                for (city_index, city) in province.cities.iter().enumerate() {
+                    entries.push(DomesticSearchEntry {
+                        province_index,
+                        city_index,
+                        county_index: None,
+                        context: province.name.clone(),
+                        name_lower: city.name.to_lowercase(),
+                        search_text: format!("{} {}", city.name, province.name).to_lowercase(),
+                    });
+                    let county_context = format!("{} / {}", province.name, city.name);
+                    for (county_index, county) in city.counties.iter().enumerate() {
+                        entries.push(DomesticSearchEntry {
+                            province_index,
+                            city_index,
+                            county_index: Some(county_index),
+                            context: county_context.clone(),
+                            name_lower: county.name.to_lowercase(),
+                            search_text: format!("{} {county_context}", county.name).to_lowercase(),
+                        });
+                    }
+                }
+            }
+            entries
+        })
+    }
+
     /// 首次搜索时为可选城市生成检索键，对同国同地区的重名记录附加经度。
     fn overseas_search_entries(&self) -> &[OverseasSearchEntry] {
         self.overseas_search.get_or_init(|| {
@@ -553,11 +598,13 @@ impl PlaceCatalog {
                     } else {
                         place.name().to_owned()
                     };
+                    let name_lower = name.to_lowercase();
                     let text = format!("{name} {} {context}", place.english_name());
                     let search_text = search_queries(&text).join("\n");
                     OverseasSearchEntry {
                         place_index,
                         name,
+                        name_lower,
                         context,
                         search_text,
                     }
@@ -567,35 +614,69 @@ impl PlaceCatalog {
     }
 
     /// 搜索国内市县名称或海外双语地名及上下文，结果携带完整路径以区分同名。
-    /// 名称命中优先，稳定排序后最多返回 50 项。
+    /// 名称命中优先，稳定排序后最多返回 50 项；仅对最终 Top-50 构造结果字符串。
     pub(crate) fn search(&self, mode: PlaceMode, query: &str) -> Vec<PlaceSearchResult> {
+        const MAX_RESULTS: usize = 50;
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
         }
         // 目录来源同时含简体和繁体名称；查询也必须同时覆盖两种用字。
         let queries = search_queries(query);
-        let mut results = Vec::new();
+        let compare = |left: &(bool, usize, &str, &str), right: &(bool, usize, &str, &str)| {
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| left.2.cmp(right.2))
+                .then_with(|| left.3.cmp(right.3))
+                .then_with(|| left.1.cmp(&right.1))
+        };
         match mode {
             PlaceMode::Domestic => {
-                for province in &self.provinces {
-                    for city in &province.cities {
-                        if matches_search(&format!("{} {}", city.name, province.name), &queries) {
-                            results.push(PlaceSearchResult {
-                                name: city.name.clone(),
-                                context: province.name.clone(),
+                let entries = self.domestic_search_entries();
+                let mut candidates: Vec<(bool, usize, &str, &str)> = Vec::new();
+                for (index, entry) in entries.iter().enumerate() {
+                    if queries
+                        .iter()
+                        .any(|query| entry.search_text.contains(query))
+                    {
+                        let province = &self.provinces[entry.province_index];
+                        let city = &province.cities[entry.city_index];
+                        let name = match entry.county_index {
+                            None => city.name.as_str(),
+                            Some(county_index) => city.counties[county_index].name.as_str(),
+                        };
+                        let name_hit = queries
+                            .iter()
+                            .any(|query| entry.name_lower.contains(query));
+                        candidates.push((name_hit, index, name, entry.context.as_str()));
+                    }
+                }
+                if candidates.len() > MAX_RESULTS {
+                    candidates.select_nth_unstable_by(MAX_RESULTS, compare);
+                    candidates.truncate(MAX_RESULTS);
+                }
+                candidates.sort_unstable_by(compare);
+                candidates
+                    .into_iter()
+                    .map(|(_, entry_index, name, _)| {
+                        let entry = &entries[entry_index];
+                        let province = &self.provinces[entry.province_index];
+                        let city = &province.cities[entry.city_index];
+                        match entry.county_index {
+                            None => PlaceSearchResult {
+                                name: name.to_owned(),
+                                context: entry.context.clone(),
                                 target: PlaceSearchTarget::City {
                                     province: province.id.clone(),
                                     city: city.id.clone(),
                                 },
-                            });
-                        }
-                        for county in &city.counties {
-                            let context = format!("{} / {}", province.name, city.name);
-                            if matches_search(&format!("{} {}", county.name, context), &queries) {
-                                results.push(PlaceSearchResult {
-                                    name: county.name.clone(),
-                                    context,
+                            },
+                            Some(county_index) => {
+                                let county = &city.counties[county_index];
+                                PlaceSearchResult {
+                                    name: name.to_owned(),
+                                    context: entry.context.clone(),
                                     target: PlaceSearchTarget::Selection(
                                         PlaceSelection::Domestic {
                                             province: province.id.clone(),
@@ -603,20 +684,42 @@ impl PlaceCatalog {
                                             county: county.id.clone(),
                                         },
                                     ),
-                                });
+                                }
                             }
                         }
-                    }
-                }
+                    })
+                    .collect()
             }
             PlaceMode::Overseas => {
-                for entry in self.overseas_search_entries() {
+                let entries = self.overseas_search_entries();
+                let mut candidates: Vec<(bool, usize, &str, &str)> = Vec::new();
+                for (index, entry) in entries.iter().enumerate() {
                     if queries
                         .iter()
                         .any(|query| entry.search_text.contains(query))
                     {
+                        let name_hit = queries
+                            .iter()
+                            .any(|query| entry.name_lower.contains(query));
+                        candidates.push((
+                            name_hit,
+                            index,
+                            entry.name.as_str(),
+                            entry.context.as_str(),
+                        ));
+                    }
+                }
+                if candidates.len() > MAX_RESULTS {
+                    candidates.select_nth_unstable_by(MAX_RESULTS, compare);
+                    candidates.truncate(MAX_RESULTS);
+                }
+                candidates.sort_unstable_by(compare);
+                candidates
+                    .into_iter()
+                    .map(|(_, entry_index, _, _)| {
+                        let entry = &entries[entry_index];
                         let place = &self.places[entry.place_index];
-                        results.push(PlaceSearchResult {
+                        PlaceSearchResult {
                             name: entry.name.clone(),
                             context: entry.context.clone(),
                             target: PlaceSearchTarget::Selection(PlaceSelection::Overseas {
@@ -624,19 +727,11 @@ impl PlaceCatalog {
                                 region: place.region().to_owned(),
                                 city: place.id().to_owned(),
                             }),
-                        });
-                    }
-                }
+                        }
+                    })
+                    .collect()
             }
         }
-        results.sort_by(|left, right| {
-            matches_search(&right.name, &queries)
-                .cmp(&matches_search(&left.name, &queries))
-                .then(left.name.cmp(&right.name))
-                .then(left.context.cmp(&right.context))
-        });
-        results.truncate(50);
-        results
     }
 }
 
@@ -654,12 +749,6 @@ fn search_queries(query: &str) -> Vec<String> {
         }
     }
     queries
-}
-
-/// 检查候选文本是否命中任意简繁查询形式。
-fn matches_search(text: &str, queries: &[String]) -> bool {
-    let text = text.to_lowercase();
-    queries.iter().any(|query| text.contains(query))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

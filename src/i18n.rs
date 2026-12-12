@@ -1,5 +1,6 @@
 //! 简体与繁体界面用字；转换只作用于界面和命盘文案，不改用户输入。
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -68,9 +69,15 @@ impl ChineseVariant {
             let converters = converters.get_or_insert_with(Converters::new);
             match self {
                 Self::Simplified => converters.t2s.convert(text),
-                Self::Traditional => taiwan_terms(&unmask_domain(
-                    &converters.s2twp.convert(&mask_domain(text)),
-                )),
+                Self::Traditional => {
+                    let masked = mask_domain(text);
+                    let converted = converters.s2twp.convert(&masked);
+                    let unmasked = match unmask_domain(&converted) {
+                        Cow::Borrowed(_) => converted,
+                        Cow::Owned(restored) => restored,
+                    };
+                    taiwan_terms(unmasked)
+                }
             }
         })
     }
@@ -98,60 +105,87 @@ const DOMAIN_CHARS: [char; 22] = [
 ];
 
 const DOMAIN_MASK_BASE: u32 = 0xE000;
+const DOMAIN_MASK_END: u32 = DOMAIN_MASK_BASE + DOMAIN_CHARS.len() as u32;
 
 /// 地名中的“乾”是专名用字（如乾县、乾安、乾州），不能被 T2s 当作“干”处理。
 const PLACE_NOUN_CHARS: [char; 1] = ['乾'];
 const PLACE_NOUN_MASK_BASE: u32 = 0xE200;
+const PLACE_NOUN_MASK_END: u32 = PLACE_NOUN_MASK_BASE + PLACE_NOUN_CHARS.len() as u32;
 
 /// 将天干地支替换为私用区占位符；私用区字符不参与 OpenCC 词形转换。
-fn mask_domain(text: &str) -> String {
-    text.chars()
-        .map(
-            |character| match DOMAIN_CHARS.iter().position(|value| *value == character) {
-                Some(index) => char::from_u32(DOMAIN_MASK_BASE + index as u32)
-                    .expect("domain mask range is valid"),
-                None => character,
-            },
-        )
-        .collect()
+fn mask_domain(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(|c| DOMAIN_CHARS.contains(&c)) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(
+                |character| match DOMAIN_CHARS.iter().position(|value| *value == character) {
+                    Some(index) => char::from_u32(DOMAIN_MASK_BASE + index as u32)
+                        .expect("domain mask range is valid"),
+                    None => character,
+                },
+            )
+            .collect(),
+    )
 }
 
 /// 保护地名专名中不能按普通词语简化的字。
-fn mask_place_nouns(text: &str) -> String {
-    text.chars()
-        .map(|character| {
-            PLACE_NOUN_CHARS
-                .iter()
-                .position(|value| *value == character)
-                .and_then(|index| char::from_u32(PLACE_NOUN_MASK_BASE + index as u32))
-                .unwrap_or(character)
-        })
-        .collect()
+fn mask_place_nouns(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(|c| PLACE_NOUN_CHARS.contains(&c)) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|character| {
+                PLACE_NOUN_CHARS
+                    .iter()
+                    .position(|value| *value == character)
+                    .and_then(|index| char::from_u32(PLACE_NOUN_MASK_BASE + index as u32))
+                    .unwrap_or(character)
+            })
+            .collect(),
+    )
 }
 
 /// 恢复地名专名占位符。
-fn unmask_place_nouns(text: &str) -> String {
-    text.chars()
-        .map(|character| {
-            (character as u32)
-                .checked_sub(PLACE_NOUN_MASK_BASE)
-                .and_then(|index| PLACE_NOUN_CHARS.get(index as usize).copied())
-                .unwrap_or(character)
-        })
-        .collect()
+fn unmask_place_nouns(text: &str) -> Cow<'_, str> {
+    if !text
+        .chars()
+        .any(|c| (PLACE_NOUN_MASK_BASE..PLACE_NOUN_MASK_END).contains(&(c as u32)))
+    {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|character| {
+                (character as u32)
+                    .checked_sub(PLACE_NOUN_MASK_BASE)
+                    .and_then(|index| PLACE_NOUN_CHARS.get(index as usize).copied())
+                    .unwrap_or(character)
+            })
+            .collect(),
+    )
 }
 
 /// 恢复被保护的天干地支字符。
-fn unmask_domain(text: &str) -> String {
-    text.chars()
-        .map(|character| {
-            let index = character as u32;
-            index
-                .checked_sub(DOMAIN_MASK_BASE)
-                .and_then(|index| DOMAIN_CHARS.get(index as usize).copied())
-                .unwrap_or(character)
-        })
-        .collect()
+fn unmask_domain(text: &str) -> Cow<'_, str> {
+    if !text
+        .chars()
+        .any(|c| (DOMAIN_MASK_BASE..DOMAIN_MASK_END).contains(&(c as u32)))
+    {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|character| {
+                (character as u32)
+                    .checked_sub(DOMAIN_MASK_BASE)
+                    .and_then(|index| DOMAIN_CHARS.get(index as usize).copied())
+                    .unwrap_or(character)
+            })
+            .collect(),
+    )
 }
 
 /// OpenCC 未覆盖的台湾软件常用词；按长词优先替换，避免被短词拆散。
@@ -204,20 +238,31 @@ const TAIWAN_TERMS: [(&str, &str); 45] = [
 ];
 
 /// 应用名词与动词在繁体中的写法不同，先保护已转换的名词再处理动词。
-const APP_NOUN_MASK: char = '\u{E100}';
+const APP_NOUN_MASK: &str = "\u{E100}";
 
-/// 将通用繁体用词调整为台湾软件习惯。
-fn taiwan_terms(text: &str) -> String {
+/// 将通用繁体用词调整为台湾软件习惯；无命中词条时零额外分配。
+fn taiwan_terms(mut text: String) -> String {
     if text == "應用" {
         return "套用".to_owned();
     }
-    let text = text.replace("應用自定義顏色", "套用自訂顏色");
-    let text = text.replace("應用程式", &APP_NOUN_MASK.to_string());
-    let text = text.replace("應用", "應用程式");
-    let text = text.replace(APP_NOUN_MASK, "應用程式");
-    TAIWAN_TERMS
-        .iter()
-        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+    if text.contains("應用") {
+        if text.contains("應用自定義顏色") {
+            text = text.replace("應用自定義顏色", "套用自訂顏色");
+        }
+        if text.contains("應用程式") {
+            text = text.replace("應用程式", APP_NOUN_MASK);
+            text = text.replace("應用", "應用程式");
+            text = text.replace(APP_NOUN_MASK, "應用程式");
+        } else if text.contains("應用") {
+            text = text.replace("應用", "應用程式");
+        }
+    }
+    for &(from, to) in &TAIWAN_TERMS {
+        if text.contains(from) {
+            text = text.replace(from, to);
+        }
+    }
+    text
 }
 
 const CACHE_GENERATION_ENTRIES: usize = 512;
@@ -373,7 +418,12 @@ pub(crate) fn data_t(text: impl AsRef<str>) -> String {
     if text.is_empty() {
         return String::new();
     }
-    unmask_place_nouns(&variant().convert(&mask_place_nouns(text)))
+    let masked = mask_place_nouns(text);
+    let converted = variant().convert(&masked);
+    match unmask_place_nouns(&converted) {
+        Cow::Borrowed(_) => converted,
+        Cow::Owned(restored) => restored,
+    }
 }
 
 /// 双向转换无法假定原始用字的领域名称或数据。
@@ -394,14 +444,22 @@ pub(crate) fn message(text: &str) -> String {
 
 /// 将检索输入规范为简体，兼容繁体界面下的地点搜索。
 pub(crate) fn to_simplified(text: &str) -> String {
-    let text = mask_place_nouns(text);
-    unmask_place_nouns(&ChineseVariant::Simplified.convert_uncached(&text))
+    let masked = mask_place_nouns(text);
+    let converted = ChineseVariant::Simplified.convert_uncached(&masked);
+    match unmask_place_nouns(&converted) {
+        Cow::Borrowed(_) => converted,
+        Cow::Owned(restored) => restored,
+    }
 }
 
 /// 将检索输入规范为繁体，兼容简体界面下输入繁体地名。
 pub(crate) fn to_traditional(text: &str) -> String {
-    let text = mask_place_nouns(text);
-    unmask_place_nouns(&ChineseVariant::Traditional.convert_uncached(&text))
+    let masked = mask_place_nouns(text);
+    let converted = ChineseVariant::Traditional.convert_uncached(&masked);
+    match unmask_place_nouns(&converted) {
+        Cow::Borrowed(_) => converted,
+        Cow::Owned(restored) => restored,
+    }
 }
 
 /// 创建本地化后的半粗标签。
