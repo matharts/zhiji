@@ -1,9 +1,7 @@
 use crate::i18n::{label, regular_label, t};
 use rune::{El, col, el, row};
 use zhiji_core::Branch;
-use zhiji_ui::{
-    Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, IconButton, color,
-};
+use zhiji_ui::{Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, color};
 
 use crate::workspace::input::{
     InputEditorHost,
@@ -104,14 +102,18 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                     .items_center()
                     .center()
                     .child(
-                        IconButton::new("lunar-year-prev", t("前十二年"), super::arrow(false))
-                            .size(30.0)
-                            .disabled(lunar.year_start() == 1)
-                            .on_press_tx(|state: &mut S, tx| {
-                                state.input_editor_mut().draft.lunar.move_year_page(-1);
-                                tx.instant();
-                            })
-                            .build(),
+                        super::page_button(
+                            "lunar-year-prev",
+                            "前十二年",
+                            false,
+                            lunar.year_start() == 1,
+                        )
+                        .size(30.0)
+                        .on_press_tx(|state: &mut S, tx| {
+                            state.input_editor_mut().draft.lunar.move_year_page(-1);
+                            tx.instant();
+                        })
+                        .build(),
                     )
                     .child(regular_label(
                         format!("{}–{}", lunar.year_start(), lunar.year_start() + 11),
@@ -119,14 +121,18 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                         ColorToken::InkHint,
                     ))
                     .child(
-                        IconButton::new("lunar-year-next", t("后十二年"), super::arrow(true))
-                            .size(30.0)
-                            .disabled(lunar.year_start() == 9988)
-                            .on_press_tx(|state: &mut S, tx| {
-                                state.input_editor_mut().draft.lunar.move_year_page(1);
-                                tx.instant();
-                            })
-                            .build(),
+                        super::page_button(
+                            "lunar-year-next",
+                            "后十二年",
+                            true,
+                            lunar.year_start() == 9988,
+                        )
+                        .size(30.0)
+                        .on_press_tx(|state: &mut S, tx| {
+                            state.input_editor_mut().draft.lunar.move_year_page(1);
+                            tx.instant();
+                        })
+                        .build(),
                     ),
             );
             let mut grid = CalendarGrid::new("lunar-years", t("选择农历年份"))
