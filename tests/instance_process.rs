@@ -15,5 +15,11 @@ mod diagnostics {
         InstanceListen(std::io::ErrorKind),
     }
 
-    pub(crate) fn record(_event: DiagnosticEvent) {}
+    pub(crate) fn record(event: DiagnosticEvent) {
+        match event {
+            DiagnosticEvent::PlatformFailed(PlatformFailure::InstanceListen(kind)) => {
+                let _ = kind;
+            }
+        }
+    }
 }
