@@ -1,9 +1,7 @@
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use rune::{Align, El, Side, col, el, row};
 use zhiji_core::{Branch, Stem};
-use zhiji_ui::{
-    Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, IconButton, color,
-};
+use zhiji_ui::{Button, CalendarGrid, ChoiceOption, ColorToken, DropdownTrigger, color};
 
 use crate::workspace::input::{
     InputEditorHost,
@@ -244,24 +242,32 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
             row()
                 .gap(4.0)
                 .child(
-                    IconButton::new("pillar-page-prev", t("前六组"), super::arrow(false))
-                        .size(28.0)
-                        .disabled(start == YearCycle::FIRST)
-                        .on_press_tx(|state: &mut S, tx| {
-                            state.input_editor_mut().draft.pillars.move_cycle_page(-1);
-                            tx.instant();
-                        })
-                        .build(),
+                    super::page_button(
+                        "pillar-page-prev",
+                        "前六组",
+                        false,
+                        start == YearCycle::FIRST,
+                    )
+                    .size(28.0)
+                    .on_press_tx(|state: &mut S, tx| {
+                        state.input_editor_mut().draft.pillars.move_cycle_page(-1);
+                        tx.instant();
+                    })
+                    .build(),
                 )
                 .child(
-                    IconButton::new("pillar-page-next", t("后六组"), super::arrow(true))
-                        .size(28.0)
-                        .disabled(start + 5 >= YearCycle::LAST)
-                        .on_press_tx(|state: &mut S, tx| {
-                            state.input_editor_mut().draft.pillars.move_cycle_page(1);
-                            tx.instant();
-                        })
-                        .build(),
+                    super::page_button(
+                        "pillar-page-next",
+                        "后六组",
+                        true,
+                        start + 5 >= YearCycle::LAST,
+                    )
+                    .size(28.0)
+                    .on_press_tx(|state: &mut S, tx| {
+                        state.input_editor_mut().draft.pillars.move_cycle_page(1);
+                        tx.instant();
+                    })
+                    .build(),
                 ),
         );
     let mut grid = CalendarGrid::new("pillar-cycle-grid", t("甲子年份组"))
@@ -312,6 +318,7 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
             row().w_full().justify_end().child(
                 Button::new("pillar-cycle-cancel", t("取消"))
                     .compact()
+                    .outlined()
                     .on_press_tx(|state: &mut S, _tx| {
                         state.input_editor_mut().dismiss_popup();
                     })

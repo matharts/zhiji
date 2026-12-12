@@ -129,7 +129,18 @@ pub(crate) fn overlay(state: &AppState) -> Option<El> {
             .border(1.0, color(ColorToken::BorderSoft))
             .role(if error { "alert" } else { "status" })
             .local_label(message)
-            .child(regular_label(message, 12.0, ColorToken::InkBody).a11y_hidden())
+            .child(
+                regular_label(
+                    message,
+                    12.0,
+                    match state.text_copy.active.as_ref()?.state {
+                        CopyState::Pending => ColorToken::InkMuted,
+                        CopyState::Copied => ColorToken::StatusSuccess,
+                        CopyState::Failed => ColorToken::StatusDanger,
+                    },
+                )
+                .a11y_hidden(),
+            )
             .anchored(anchor, side, Align::End, 4.0),
     )
 }

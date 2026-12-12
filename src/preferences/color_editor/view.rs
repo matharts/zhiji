@@ -124,6 +124,7 @@ fn color_format_selector<S: ColorEditorHost>(
             .role("button")
             .local_label(format!("颜色格式：{}", picker.format.name()))
             .expanded(picker.format_menu_open)
+            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
             .focusable(true)
             .child(regular_label(
                 picker.format.name(),
@@ -336,11 +337,16 @@ pub(crate) fn color_format_overlay<S: ColorEditorHost>(state: &S) -> Option<El> 
                     color(ColorToken::Canvas)
                 })
                 .role("option")
+                .checked(format == picker.format)
                 .local_label(format.name())
                 .focusable(true)
                 .focus_selected(format == picker.format_highlight)
                 .focus_highlight(color(ColorToken::Window))
-                .child(regular_label(format.name(), 12.0, ColorToken::InkBody))
+                .child(if format == picker.format {
+                    zhiji_ui::label(format.name(), 12.0, ColorToken::Accent)
+                } else {
+                    regular_label(format.name(), 12.0, ColorToken::InkBody)
+                })
                 .on_press_tx(move |state: &mut S, tx| {
                     state.edit_colors().select_color_format(format);
                     tx.instant();

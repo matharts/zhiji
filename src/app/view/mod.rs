@@ -420,6 +420,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 )
                 .child(
                     zhiji_ui::Button::new("preferences-recovery-open", crate::i18n::t("处理"))
+                        .outlined()
                         .on_press_tx(|state: &mut AppState, tx| {
                             state.preferences_dialog = true;
                             tx.instant();

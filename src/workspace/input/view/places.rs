@@ -142,7 +142,7 @@ pub(super) fn controls<S: InputEditorHost>(state: &S, width: f32) -> El {
                 12.0,
                 ColorToken::StatusDanger,
             )
-            .role("status"),
+            .role("alert"),
         );
     }
     content
@@ -220,6 +220,7 @@ pub(super) fn popup<S: InputEditorHost>(
         .child(
             Button::new("birthplace-cancel", t("取消"))
                 .compact()
+                .outlined()
                 .on_press_tx(|state: &mut S, _tx| {
                     state.input_editor_mut().dismiss_popup();
                 })
@@ -471,7 +472,7 @@ fn columns<S: InputEditorHost>(state: &S, width: f32, list_height: f32) -> El {
                         if terminal {
                             zhiji_ui::icon(zhiji_ui::Icon::Check, 16.0, ColorToken::Accent)
                         } else {
-                            super::arrow(true)
+                            super::arrow(true, ColorToken::InkHint)
                         }
                     } else {
                         el().size(16.0, 16.0).a11y_hidden()
