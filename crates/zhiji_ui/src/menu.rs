@@ -16,6 +16,7 @@ pub fn menu_panel() -> El {
         .border(1.0, color(ColorToken::BorderSoft))
         .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
         .role("menu")
+        .focus_group()
 }
 
 /// 创建菜单动作项，禁用时不安装激活回调。
@@ -33,7 +34,7 @@ pub fn menu_item<S: 'static>(
         .px(12.0)
         .items_center()
         .radius(4.0)
-        .role("button")
+        .role("menuitem")
         .label(title.clone())
         .focusable(enabled)
         .disabled(!enabled)
@@ -47,7 +48,11 @@ pub fn menu_item<S: 'static>(
             },
         ));
     if enabled {
-        hover_feedback(item.hover(color(ColorToken::SurfaceHover))).on_press_tx(action)
+        hover_feedback(
+            item.focus_fill(color(ColorToken::SurfaceHover))
+                .hover(color(ColorToken::SurfaceHover)),
+        )
+        .on_press_tx(action)
     } else {
         item
     }

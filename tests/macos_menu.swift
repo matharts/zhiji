@@ -45,6 +45,12 @@ struct MenuCheck {
             let aboutText = windows(app).map { texts($0).joined(separator: " ") }.joined(separator: " ")
             return aboutText.contains(version) && aboutText.contains("知几")
         }
+        // AppKit 先公布面板，再把键盘焦点交给它。
+        try wait("关于面板取得键盘焦点") {
+            guard let focused = attr(app, kAXFocusedWindowAttribute) else { return false }
+            let panel = focused as! AXUIElement
+            return (attr(panel, kAXMainAttribute) as? Bool) != true && texts(panel).joined(separator: " ").contains(version)
+        }
         try key(app, 0x0d, flags: .maskCommand) // Cmd-W closes the native About panel.
         try wait("关闭关于面板") { windows(app).count == 1 }
         try key(app, 0x2b, flags: .maskCommand) // Cmd-comma opens settings.
