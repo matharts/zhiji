@@ -184,11 +184,11 @@ fn window_can_match_year_month(
 /// 用节气时钟决定年月柱，用日时时钟和换日规则决定日时柱。
 fn evaluate(term_t: i64, clock_t: i64, rules: PillarRules, jie: &[Jie]) -> Result<FourPillars> {
     // 反推出生时间时，节气边界和计算日时柱所用的时钟可能处于不同时间尺度。
-    let boundary = jie
-        .iter()
-        .rev()
-        .find(|j| j.at <= term_t)
+    let index = jie
+        .partition_point(|j| j.at <= term_t)
+        .checked_sub(1)
         .ok_or(Error::BackendInconsistent)?;
+    let boundary = &jie[index];
     let (year, month) = year_month(boundary);
     let hour = clock_t.rem_euclid(DAY) / 3600;
     let day = (clock_t.div_euclid(DAY) - JIA_ZI_JDN).rem_euclid(60);
@@ -372,12 +372,14 @@ pub fn reverse_birth_pillars_cancellable(
         }
         let jie = &cache[&year];
         let branch = i64::from(target.hour.branch());
-        let slots: Vec<(i64, i64)> = if branch == 0 {
-            vec![(0, 3600), (23 * 3600, DAY)]
+        let zi_slots = [(0, 3600), (23 * 3600, DAY)];
+        let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
+        let slots: &[(i64, i64)] = if branch == 0 {
+            &zi_slots
         } else {
-            vec![(branch * 7200 - 3600, branch * 7200 + 3600)]
+            &single_slot
         };
-        for (a, b) in slots {
+        for &(a, b) in slots {
             let begin = solar_lower_bound(i64::from(jdn) * DAY + a, longitude)?;
             let finish = solar_lower_bound(i64::from(jdn) * DAY + b, longitude)?;
             if begin >= finish {
@@ -492,13 +494,17 @@ pub fn reverse_four_pillars(
         let jie = &cache[&native_year];
         let day = i64::from(jdn) * DAY;
         let branch = i64::from(target.hour.branch());
-        let slots: Vec<(i64, i64)> = if branch == 0 {
-            vec![(0, 3600), (23 * 3600, DAY)]
+        let zi_slots = [(0, 3600), (23 * 3600, DAY)];
+        let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
+        let slots: &[(i64, i64)] = if branch == 0 {
+            &zi_slots
         } else {
-            vec![(branch * 7200 - 3600, branch * 7200 + 3600)]
+            &single_slot
         };
-        for (a, b) in slots {
-            let mut cuts = vec![day + a, day + b];
+        for &(a, b) in slots {
+            let mut cuts = Vec::with_capacity(4);
+            cuts.push(day + a);
+            cuts.push(day + b);
             cuts.extend(
                 jie.iter()
                     .map(|j| j.at)
