@@ -11,7 +11,7 @@ use rune::{
 use super::settings::{DateModePreference, ExportScale, PreferenceChange};
 use super::{AboutHost, Category, ColorEditorHost, PreferencesHost};
 use crate::i18n::{LocalizedEl, regular_label, t};
-use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, color};
+use zhiji_ui::{Button, ChoiceOption, ColorToken, Segmented, SelectionIndicator, color};
 
 /// 创建返回排盘信息的按钮，关闭设置时由宿主结束临时编辑。
 pub(crate) fn close_button<S: PreferencesHost>() -> El {
@@ -334,11 +334,13 @@ where
         .sized_selection_indicator(
             format!("{key_prefix}-indicator"),
             Some(selected_index),
-            4.0,
-            indicator_width,
-            20.0,
-            pitch,
-            true,
+            SelectionIndicator {
+                radius: 4.0,
+                width: indicator_width,
+                height: 20.0,
+                pitch,
+                borderless: true,
+            },
         )
         .size(width, 24.0);
     for (key, title, value) in options {

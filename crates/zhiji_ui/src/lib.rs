@@ -24,7 +24,7 @@ pub use picker::{
     Button, CalendarGrid, CascadeColumns, ChoiceOption, DropdownTrigger, LegendOption, ModalDialog,
     SearchField, SelectList,
 };
-pub use segmented::{Segmented, SegmentedOption};
+pub use segmented::{Segmented, SegmentedOption, SelectionIndicator};
 pub use switch::Switch;
 pub use text::{FONT_FAMILY, fixed_font, font, font_scope, input, label, regular_label};
 pub use tokens::{ColorToken, color, is_night, theme_scope};
