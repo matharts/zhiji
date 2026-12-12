@@ -118,6 +118,12 @@ fn structured_events_keep_only_their_declared_fields() {
         DiagnosticEvent::ExportFailed(ExportFailure::WorkerPanic {
             operation: ExportWorkerOperation::Replace,
         }),
+        DiagnosticEvent::UpdateNotesFailed {
+            operation: UpdateNotesOperation::RememberInstall,
+            kind: io::ErrorKind::PermissionDenied,
+        },
+        DiagnosticEvent::LaunchFailed(LaunchFailure::WriteMarker(io::ErrorKind::PermissionDenied)),
+        DiagnosticEvent::PlatformFailed(PlatformFailure::InstanceListen(io::ErrorKind::BrokenPipe)),
         DiagnosticEvent::DiagnosticsOpenFailed(io::ErrorKind::NotFound),
         DiagnosticEvent::Panic(PanicThread::Worker),
     ];
@@ -132,6 +138,9 @@ fn structured_events_keep_only_their_declared_fields() {
     assert!(text.contains("draft save failed reason=decode kind=Data"));
     assert!(text.contains("date input conversion failed reason=calendar error=InvalidSolarDate"));
     assert!(text.contains("export worker panic operation=Replace"));
+    assert!(text.contains("update notes failed operation=RememberInstall kind=PermissionDenied"));
+    assert!(text.contains("launch failed reason=write_marker kind=PermissionDenied"));
+    assert!(text.contains("platform failed reason=instance_listen kind=BrokenPipe"));
     assert!(text.contains("diagnostics open failed kind=NotFound"));
     assert!(text.contains("rust panic observed thread=worker"));
     for private in ["/Users/", "2026-", "私人批注", "设备丢失", "原始异常描述"] {

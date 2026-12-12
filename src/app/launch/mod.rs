@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use super::AppState;
+use crate::diagnostics::{self, DiagnosticEvent, LaunchFailure};
 use crate::task::spawn_detached;
 use rune::{Cx, El, Tx, Waker};
 
@@ -54,7 +55,9 @@ impl Launch {
             },
             Ok(true) => Self::default(),
             Err(error) => {
-                eprintln!("无法读取首次启动记录，直接进入工作区：{error}");
+                diagnostics::record(DiagnosticEvent::LaunchFailed(LaunchFailure::ReadMarker(
+                    error.kind(),
+                )));
                 Self::default()
             }
         }
@@ -88,7 +91,9 @@ impl Launch {
         ) {
             Ok(receiver) => self.loading = Some(receiver),
             Err(error) => {
-                eprintln!("无法准备开场图形，直接进入工作区：{error}");
+                diagnostics::record(DiagnosticEvent::LaunchFailed(
+                    LaunchFailure::StartArtwork(error.kind()),
+                ));
                 self.finish();
             }
         }
@@ -107,7 +112,9 @@ impl Launch {
             && let Err(error) = record_completion(&path)
         {
             // 写入失败不阻止使用应用，但下次启动可能重播。
-            eprintln!("无法保存首次启动记录，下次启动可能再次播放：{error}");
+            diagnostics::record(DiagnosticEvent::LaunchFailed(LaunchFailure::WriteMarker(
+                error.kind(),
+            )));
         }
     }
 
@@ -126,8 +133,8 @@ impl Launch {
                     self.art = Some(art);
                     self.loading = None;
                 }
-                Ok(Err(error)) => {
-                    eprintln!("开场资源不可用，直接进入工作区：{error}");
+                Ok(Err(_)) => {
+                    diagnostics::record(DiagnosticEvent::LaunchFailed(LaunchFailure::LoadArtwork));
                     self.finish();
                     return true;
                 }

@@ -228,7 +228,13 @@ impl Instance {
                         }
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                         Err(error) => {
-                            eprintln!("单实例监听失败：{error}");
+                            crate::diagnostics::record(
+                                crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                                    crate::diagnostics::PlatformFailure::InstanceListen(
+                                        error.kind(),
+                                    ),
+                                ),
+                            );
                             break;
                         }
                     }

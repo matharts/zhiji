@@ -32,6 +32,12 @@ pub(crate) enum DiagnosticEvent {
     },
     DateInputFailed(DateInputFailure),
     ExportFailed(ExportFailure),
+    UpdateNotesFailed {
+        operation: UpdateNotesOperation,
+        kind: io::ErrorKind,
+    },
+    LaunchFailed(LaunchFailure),
+    PlatformFailed(PlatformFailure),
     DiagnosticsOpenFailed(io::ErrorKind),
     Panic(PanicThread),
 }
@@ -135,6 +141,39 @@ pub(crate) enum ExportFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateNotesOperation {
+    SaveQuietDay,
+    ArchiveInstalled,
+    RememberInstall,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchFailure {
+    ReadMarker(io::ErrorKind),
+    WriteMarker(io::ErrorKind),
+    StartArtwork(io::ErrorKind),
+    LoadArtwork,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlatformFailure {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    MenuUpdate,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    MenuInstall,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    QuitHandlerInstall,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    QuitHandlerPanic,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    DocumentHandlerRegister,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    DocumentHandlerPanic,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    InstanceListen(io::ErrorKind),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanicThread {
     Main,
     Worker,
@@ -225,6 +264,33 @@ impl ExportFailure {
     }
 }
 
+impl LaunchFailure {
+    /// 输出首次启动或开场资源失败类别，不包含配置路径或底层错误详情。
+    fn line(self) -> String {
+        match self {
+            Self::ReadMarker(kind) => format!("read_marker kind={kind:?}"),
+            Self::WriteMarker(kind) => format!("write_marker kind={kind:?}"),
+            Self::StartArtwork(kind) => format!("start_artwork kind={kind:?}"),
+            Self::LoadArtwork => "load_artwork".into(),
+        }
+    }
+}
+
+impl PlatformFailure {
+    /// 输出平台菜单、单实例或系统事件集成失败类别，不携带路径或原始错误文本。
+    fn line(self) -> String {
+        match self {
+            Self::MenuUpdate => "menu_update".into(),
+            Self::MenuInstall => "menu_install".into(),
+            Self::QuitHandlerInstall => "quit_handler_install".into(),
+            Self::QuitHandlerPanic => "quit_handler_panic".into(),
+            Self::DocumentHandlerRegister => "document_handler_register".into(),
+            Self::DocumentHandlerPanic => "document_handler_panic".into(),
+            Self::InstanceListen(kind) => format!("instance_listen kind={kind:?}"),
+        }
+    }
+}
+
 impl DiagnosticEvent {
     /// 只格式化事件允许的字段；不接收调用方拼接的自由文本。
     pub(crate) fn line(self) -> String {
@@ -250,6 +316,11 @@ impl DiagnosticEvent {
                 format!("date input conversion failed reason={}", failure.line())
             }
             Self::ExportFailed(failure) => format!("export {}", failure.line()),
+            Self::UpdateNotesFailed { operation, kind } => {
+                format!("update notes failed operation={operation:?} kind={kind:?}")
+            }
+            Self::LaunchFailed(failure) => format!("launch failed reason={}", failure.line()),
+            Self::PlatformFailed(failure) => format!("platform failed reason={}", failure.line()),
             Self::DiagnosticsOpenFailed(kind) => {
                 format!("diagnostics open failed kind={kind:?}")
             }
