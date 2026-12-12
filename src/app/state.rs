@@ -570,7 +570,6 @@ impl AppState {
             );
         self.finish_notice_save();
         if let Some(kind) = self.preference_writer.failure() {
-            eprintln!("无法保存设置: {kind:?}");
             crate::diagnostics::record(DiagnosticEvent::PreferencesWriteFailed(kind));
         }
     }
@@ -826,14 +825,8 @@ impl AppState {
             .confirm_replace(id, false, self.waker.clone());
     }
 
-    /// 轮询所有任务和反馈到期状态，再处理偏好保存与关闭收尾。
-    /// 使用非短路组合，确保某项已变化时也不会跳过其余任务。
-    pub(crate) fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let preferences_changed = self.preference_writer.poll();
-        if preferences_changed {
-            self.report_preferences_result();
-        }
-        let diagnostics_changed = self.diagnostics.poll();
+    /// 推进更新状态机、协调自动重启时机，并持久化变更的更新调度字段。
+    fn poll_updates(&mut self, tx: &mut Tx) -> bool {
         let editing = self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
             || self.file_prompt_active()
@@ -890,29 +883,11 @@ impl AppState {
                 self.request_exit(super::file_flow::ExitIntent::AutomaticUpdate, tx);
             }
         }
-        let text_copy_changed = self.text_copy.expire();
-        let launch_changed = self.launch.poll(clock, tx);
-        self.sync_menu();
-        let files = self.poll_file_activity(tx);
-        let notes_changed = tx.window_visible()
-            && self.workspace_commands_available()
-            && self.tasks.export.conflict().is_none()
-            && self.document.confirmation().is_none()
-            && self.updates.present_installed_notes();
-        let mut changed = preferences_changed
-            | self.finish_restart_feedback()
-            | notes_changed
-            | files.changed
-            | updates_changed
-            | review_wait
-            | text_copy_changed
-            | diagnostics_changed
-            | launch_changed
-            | self.workspace.poll_history()
-            | self.workspace.poll_input()
-            | self.tasks.export.poll()
-            | self.tasks.copy_image.expire_feedback()
-            | self.document.expire_feedback();
+        updates_changed | review_wait
+    }
+
+    /// 颜色或印章外观编辑结束后，仅在相对已提交快照发生变化时触发持久化。
+    fn sync_color_preferences(&mut self) -> bool {
         if self.preferences_path.is_some()
             && self.workspace.color_editor().active_target().is_none()
             && self
@@ -924,8 +899,44 @@ impl AppState {
                 })
         {
             self.persist_preferences();
-            changed = true;
+            true
+        } else {
+            false
         }
+    }
+
+    /// 轮询所有任务和反馈到期状态，再处理偏好保存与关闭收尾。
+    /// 使用非短路组合，确保某项已变化时也不会跳过其余任务。
+    pub(crate) fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let preferences_changed = self.preference_writer.poll();
+        if preferences_changed {
+            self.report_preferences_result();
+        }
+        let diagnostics_changed = self.diagnostics.poll();
+        let updates_changed = self.poll_updates(tx);
+        let text_copy_changed = self.text_copy.expire();
+        let launch_changed = self.launch.poll(clock, tx);
+        self.sync_menu();
+        let files = self.poll_file_activity(tx);
+        let notes_changed = tx.window_visible()
+            && self.workspace_commands_available()
+            && self.tasks.export.conflict().is_none()
+            && self.document.confirmation().is_none()
+            && self.updates.present_installed_notes();
+        let changed = preferences_changed
+            | self.finish_restart_feedback()
+            | notes_changed
+            | files.changed
+            | updates_changed
+            | text_copy_changed
+            | diagnostics_changed
+            | launch_changed
+            | self.workspace.poll_history()
+            | self.workspace.poll_input()
+            | self.tasks.export.poll()
+            | self.tasks.copy_image.expire_feedback()
+            | self.document.expire_feedback()
+            | self.sync_color_preferences();
         // 反推必须等工作线程退出才能启动下一项，完成唤醒可能早于线程退出。
         if self.workspace.input_working() {
             tx.wake_after(Duration::from_millis(20));
@@ -956,11 +967,14 @@ impl crate::workspace::view::WorkspaceHost for AppState {
 pub(crate) fn setup(state: &mut AppState, wake: Waker) {
     #[cfg(target_os = "macos")]
     if let Some(handle) = state.app_handle.clone()
-        && let Err(error) = crate::platform::macos::install_quit_handler(move || {
+        && crate::platform::macos::install_quit_handler(move || {
             handle.update(AppState::request_quit);
         })
+        .is_err()
     {
-        eprintln!("安装系统退出处理失败：{error}");
+        crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
+            crate::diagnostics::PlatformFailure::QuitHandlerInstall,
+        ));
     }
     state.workspace.set_waker(wake.clone());
     state.seal_images = Some(seal_images(wake.clone()));

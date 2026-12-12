@@ -180,11 +180,17 @@ impl AppState {
         if self.menu_state != Some(snapshot) {
             match handle.set_menu(snapshot.items()) {
                 Ok(()) => self.menu_state = Some(snapshot),
-                Err(error) => eprintln!("更新系统菜单失败：{error}"),
+                Err(_) => {
+                    crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                        crate::diagnostics::PlatformFailure::MenuUpdate,
+                    ))
+                }
             }
         }
-        for error in handle.take_menu_errors() {
-            eprintln!("系统菜单安装失败：{error}");
+        if !handle.take_menu_errors().is_empty() {
+            crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
+                crate::diagnostics::PlatformFailure::MenuInstall,
+            ));
         }
         #[cfg(target_os = "macos")]
         crate::platform::macos::complete_menus();
