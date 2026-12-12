@@ -149,13 +149,13 @@ impl DraftState {
 
     /// 取走已读取且校验完成的文档，交给应用层处理未保存保护。
     pub(crate) fn take_opened(&mut self) -> Option<OpenedDraft> {
-        if !matches!(self.pending, Some(Pending::OpenDraft(_))) {
-            return None;
+        match self.pending.take() {
+            Some(Pending::OpenDraft(draft)) => Some(*draft),
+            other => {
+                self.pending = other;
+                None
+            }
         }
-        let Some(Pending::OpenDraft(draft)) = self.pending.take() else {
-            unreachable!()
-        };
-        Some(*draft)
     }
 
     /// 工作区应用成功后提交文件身份，并以实际安装的内容作为干净基线。
@@ -319,27 +319,28 @@ impl DraftState {
 
     /// 轮询后台结果；仅成功保存对应的冻结快照成为新基线，不清除之后的新编辑。
     pub(crate) fn poll(&mut self) -> bool {
-        match &self.pending {
+        match self.pending.take() {
             Some(Pending::Opening(receiver)) => {
-                let Some(result) = poll_detached(receiver, || DraftError::Disconnected) else {
+                let Some(result) = poll_detached(&receiver, || DraftError::Disconnected) else {
+                    self.pending = Some(Pending::Opening(receiver));
                     return false;
                 };
-                self.pending = None;
                 match result {
                     Ok(draft) => self.pending = Some(Pending::OpenDraft(draft)),
                     Err(error) => self.fail(WorkKind::Open, error),
                 }
             }
-            Some(Pending::Saving { receiver, .. }) => {
-                let Some(result) = poll_detached(receiver, || DraftError::Disconnected) else {
+            Some(Pending::Saving { snapshot, receiver }) => {
+                let Some(result) = poll_detached(&receiver, || DraftError::Disconnected) else {
+                    self.pending = Some(Pending::Saving { snapshot, receiver });
                     return false;
-                };
-                let Some(Pending::Saving { snapshot, .. }) = self.pending.take() else {
-                    unreachable!();
                 };
                 self.finish_save(snapshot, result);
             }
-            _ => return false,
+            other => {
+                self.pending = other;
+                return false;
+            }
         }
         true
     }

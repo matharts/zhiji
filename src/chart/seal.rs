@@ -38,12 +38,10 @@ impl SealPreset {
     ];
 
     /// 按昼夜调配同一传统色的印面和篆文。
-    pub(crate) fn colors(self, night: bool) -> SealColors {
+    pub(crate) const fn colors(self, night: bool) -> SealColors {
         let (surface, ink) = match (self, night) {
-            (Self::Ochre, _) => (
-                Rgb::parse(ColorToken::SealSurface.hex(night)).expect("valid seal surface"),
-                Rgb::parse(ColorToken::SealInk.hex(night)).expect("valid seal ink"),
-            ),
+            (Self::Ochre, false) => (Rgb(152, 56, 43), Rgb(255, 244, 223)),
+            (Self::Ochre, true) => (Rgb(147, 67, 51), Rgb(255, 241, 218)),
             (Self::Silk, false) => (Rgb(230, 212, 181), Rgb(94, 66, 43)),
             (Self::Silk, true) => (Rgb(81, 67, 51), Rgb(234, 211, 175)),
             (Self::Lotus, false) => (Rgb(216, 190, 205), Rgb(88, 57, 78)),

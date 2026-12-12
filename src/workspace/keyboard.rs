@@ -92,27 +92,21 @@ impl Workspace {
             {
                 self.marking_mut().select_index(index);
             }
-            let handled = match event.key {
-                Key::Enter => self.marking_mut().edit_selected_text(),
-                Key::Backspace | Key::Delete => self.marking_mut().delete_selected(),
-                Key::Left | Key::Right | Key::Up | Key::Down => {
-                    let step = if event.mods.shift { 10.0 } else { 1.0 };
-                    let delta = match event.key {
-                        Key::Left => [-step, 0.0],
-                        Key::Right => [step, 0.0],
-                        Key::Up => [0.0, -step],
-                        Key::Down => [0.0, step],
-                        _ => unreachable!(),
-                    };
-                    if event.mods.cmd || event.mods.ctrl || event.mods.logo {
-                        false
-                    } else if event.mods.alt {
-                        self.marking_mut().resize_selected(delta)
-                    } else {
-                        self.marking_mut().nudge_selected(delta)
-                    }
+            let step = if event.mods.shift { 10.0 } else { 1.0 };
+            let handled = if let Some(delta) = direction_delta(event.key, step) {
+                if event.mods.cmd || event.mods.ctrl || event.mods.logo {
+                    false
+                } else if event.mods.alt {
+                    self.marking_mut().resize_selected(delta)
+                } else {
+                    self.marking_mut().nudge_selected(delta)
                 }
-                _ => false,
+            } else {
+                match event.key {
+                    Key::Enter => self.marking_mut().edit_selected_text(),
+                    Key::Backspace | Key::Delete => self.marking_mut().delete_selected(),
+                    _ => false,
+                }
             };
             if handled {
                 tx.instant();
@@ -120,5 +114,16 @@ impl Workspace {
             }
         }
         false
+    }
+}
+
+/// 将方向键映射为对应步长位移，避免重复匹配按键。
+fn direction_delta(key: Key, step: f32) -> Option<[f32; 2]> {
+    match key {
+        Key::Left => Some([-step, 0.0]),
+        Key::Right => Some([step, 0.0]),
+        Key::Up => Some([0.0, -step]),
+        Key::Down => Some([0.0, step]),
+        _ => None,
     }
 }

@@ -23,12 +23,18 @@ const DECADE_NAMES: [&str; 12] = [
 const YEARLY_NAMES: [&str; 12] = [
     "流命", "流兄", "流夫", "流子", "流財", "流疾", "流遷", "流友", "流官", "流田", "流福", "流父",
 ];
-const FIVE_ELEMENTS: [[u8; 6]; 5] = [
-    [2, 6, 3, 5, 4, 6],
-    [6, 5, 4, 3, 2, 5],
-    [5, 3, 2, 4, 6, 3],
-    [3, 4, 6, 2, 5, 4],
-    [4, 2, 5, 6, 3, 2],
+const WATER_TWO: FiveElement = FiveElement { number: 2, name: "水二局" };
+const WOOD_THREE: FiveElement = FiveElement { number: 3, name: "木三局" };
+const METAL_FOUR: FiveElement = FiveElement { number: 4, name: "金四局" };
+const EARTH_FIVE: FiveElement = FiveElement { number: 5, name: "土五局" };
+const FIRE_SIX: FiveElement = FiveElement { number: 6, name: "火六局" };
+
+const FIVE_ELEMENTS: [[FiveElement; 6]; 5] = [
+    [WATER_TWO, FIRE_SIX, WOOD_THREE, EARTH_FIVE, METAL_FOUR, FIRE_SIX],
+    [FIRE_SIX, EARTH_FIVE, METAL_FOUR, WOOD_THREE, WATER_TWO, EARTH_FIVE],
+    [EARTH_FIVE, WOOD_THREE, WATER_TWO, METAL_FOUR, FIRE_SIX, WOOD_THREE],
+    [WOOD_THREE, METAL_FOUR, FIRE_SIX, WATER_TWO, EARTH_FIVE, METAL_FOUR],
+    [METAL_FOUR, WATER_TWO, EARTH_FIVE, FIRE_SIX, WOOD_THREE, WATER_TWO],
 ];
 const LAIYIN: [u8; 10] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 11];
 /// 从甲开始编号的天干。
@@ -226,18 +232,9 @@ pub fn natal_foundation(
             .map(|(month, hour)| wrap(month.0 as i32 - 1 - hour.0 as i32))
     });
     let main = main_index.map(|index| Branch(((index + 2) % 12) as u8));
-    let five_element = stem.zip(main).map(|(stem, branch)| {
-        let number = FIVE_ELEMENTS[stem.0 as usize % 5][branch.0 as usize / 2];
-        let name = match number {
-            2 => "水二局",
-            3 => "木三局",
-            4 => "金四局",
-            5 => "土五局",
-            6 => "火六局",
-            _ => unreachable!(),
-        };
-        FiveElement { number, name }
-    });
+    let five_element = stem
+        .zip(main)
+        .map(|(stem, branch)| FIVE_ELEMENTS[stem.0 as usize % 5][branch.0 as usize / 2]);
     NatalFoundation { main, five_element }
 }
 
