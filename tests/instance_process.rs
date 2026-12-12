@@ -2,9 +2,18 @@
 #[path = "../src/platform/instance.rs"]
 mod instance;
 
-// `instance.rs` records platform failures in the app. This focused harness
-// does not include the app module tree, so provide the real diagnostics module
-// while allowing its unrelated events to remain unused here.
-#[allow(dead_code)]
-#[path = "../src/diagnostics.rs"]
-mod diagnostics;
+// The focused harness only exercises request forwarding, so it records no
+// diagnostics. Keep the minimal interface used by the platform module here.
+mod diagnostics {
+    #[derive(Clone, Copy)]
+    pub(crate) enum DiagnosticEvent {
+        PlatformFailed(PlatformFailure),
+    }
+
+    #[derive(Clone, Copy)]
+    pub(crate) enum PlatformFailure {
+        InstanceListen(std::io::ErrorKind),
+    }
+
+    pub(crate) fn record(_event: DiagnosticEvent) {}
+}
