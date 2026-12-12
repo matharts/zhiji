@@ -1,6 +1,6 @@
 use rune::{Color, El, SpringPair, Transition, col, el, row};
 
-use crate::{Button, ColorToken, color, hover_feedback, label, regular_label};
+use crate::{Button, ColorToken, color, label, regular_label};
 
 /// 确认弹窗的主标题，共用字号、字重和标题语义。
 pub fn dialog_title(title: impl Into<String>, ink: ColorToken) -> El {
@@ -9,44 +9,13 @@ pub fn dialog_title(title: impl Into<String>, ink: ColorToken) -> El {
 
 /// 创建确认对话框按钮；具体动作由调用方绑定到返回元素。
 pub fn dialog_button(key: impl Into<String>, title: impl Into<String>, primary: bool) -> El {
-    let title = title.into();
-    hover_feedback(
-        el().key(key.into())
-            .size(72.0, 32.0)
-            .radius(6.0)
-            .center()
-            .fill(color(if primary {
-                ColorToken::InkPrimary
-            } else {
-                ColorToken::Canvas
-            }))
-            .border(
-                1.0,
-                color(if primary {
-                    ColorToken::InkPrimary
-                } else {
-                    ColorToken::Border
-                }),
-            )
-            .role("button")
-            .label(title.clone())
-            .focusable(true)
-            .hover(color(if primary {
-                ColorToken::InkBody
-            } else {
-                ColorToken::SurfaceHover
-            }))
-            .press_scale(0.97)
-            .child(regular_label(
-                title,
-                14.0,
-                if primary {
-                    ColorToken::InkOnPrimary
-                } else {
-                    ColorToken::InkBody
-                },
-            )),
-    )
+    let button = Button::new(key, title);
+    if primary {
+        button.primary(true)
+    } else {
+        button.outlined()
+    }
+    .build()
 }
 
 /// 更新面板的无描边操作按钮，沿用状态栏的强调色和键盘焦点。
