@@ -2,12 +2,13 @@
 
 use cargo_packager_updater::Update;
 use rune::Waker;
-#[cfg(unix)]
+#[cfg(test)]
+use std::path::Path;
+#[cfg(all(test, unix))]
 use std::path::PathBuf;
 use std::{
-    path::Path,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -17,9 +18,16 @@ use crate::platform::update_install::ManualReason;
 use crate::task::{Cancellation, JoinTask};
 
 pub(crate) mod notes;
+mod notice;
+mod progress;
+mod schedule;
+mod status;
 mod transport;
 
-mod schedule;
+#[cfg(test)]
+use progress::DownloadSample;
+use progress::ProgressSlot;
+pub(crate) use status::{DownloadActivity, ReleaseDetails, UpdateError, UpdateStatus};
 const PROGRESS_REFRESH: Duration = Duration::from_millis(700);
 const RESTART_REPLY_WAIT: Duration = Duration::from_secs(10);
 const NOTES_DIALOG_WAIT: Duration = Duration::from_secs(15);
@@ -27,245 +35,6 @@ const WAIT_REFRESH: Duration = Duration::from_millis(1500);
 const DOWNLOAD_RETRY_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ReleaseDetails {
-    pub(crate) version: String,
-    pub(crate) notes: Option<String>,
-}
-
-#[derive(Default, Debug, PartialEq, Eq)]
-pub(crate) enum UpdateStatus {
-    #[default]
-    Idle,
-    Checking,
-    Current,
-    Unpublished,
-    Available(ReleaseDetails),
-    ManualDownload {
-        download_url: Option<String>,
-        reason: ManualReason,
-        release: ReleaseDetails,
-        latest_urgent: Option<[u64; 3]>,
-    },
-    Downloading {
-        release: ReleaseDetails,
-        percent: Option<u8>,
-        activity: DownloadActivity,
-    },
-    Ready(ReleaseDetails),
-    Installing,
-    Failed(UpdateError),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum DownloadActivity {
-    #[default]
-    Starting,
-    Receiving(u64),
-    Reconnecting,
-    CheckingSize,
-    Unpacking,
-    Verifying,
-}
-
-impl DownloadActivity {
-    pub(crate) fn titlebar_label(self, percent: Option<u8>) -> String {
-        let detail = self.label(percent);
-        if percent.is_some() && matches!(self, Self::Starting | Self::Receiving(_)) {
-            format!("正在下载… {detail}")
-        } else {
-            detail
-        }
-    }
-
-    pub(crate) fn label(self, percent: Option<u8>) -> String {
-        let quantity = || percent.map_or_else(|| "正在下载…".into(), |p| format!("{p}%"));
-        match self {
-            Self::Starting | Self::Receiving(0) => quantity(),
-            Self::Receiving(speed) if speed >= 1_000_000 => {
-                format!("{} · {:.1} MB/s", quantity(), speed as f64 / 1_000_000.)
-            }
-            Self::Receiving(speed) => {
-                format!("{} · {} KB/s", quantity(), ((speed + 500) / 1000).max(1))
-            }
-            Self::CheckingSize => "正在校验下载…".into(),
-            Self::Reconnecting => "正在重新连接…".into(),
-            Self::Unpacking => "正在解压…".into(),
-            Self::Verifying => "正在校验签名…".into(),
-        }
-    }
-}
-
-#[derive(Default)]
-struct DownloadSample {
-    percent: Option<u8>,
-    activity: DownloadActivity,
-    failure_detail: Option<String>,
-    marks: std::collections::VecDeque<(Instant, u64)>,
-    received: u64,
-}
-
-impl DownloadSample {
-    fn record(&mut self, now: Instant, received: u64, total: Option<u64>) {
-        if received < self.received {
-            self.marks.clear();
-        }
-        self.received = received;
-        let percent = total.map(|total| (received * 100 / total) as u8);
-        self.percent = percent;
-        self.activity = DownloadActivity::Starting;
-        if self
-            .marks
-            .back()
-            .is_some_and(|(t, _)| now.duration_since(*t) < Duration::from_millis(250))
-        {
-            return;
-        }
-        while self
-            .marks
-            .get(1)
-            .is_some_and(|(t, _)| now.duration_since(*t) >= Duration::from_secs(5))
-        {
-            self.marks.pop_front();
-        }
-        self.marks.push_back((now, received));
-    }
-    fn activity_at(&self, now: Instant) -> DownloadActivity {
-        if self.activity != DownloadActivity::Starting {
-            return self.activity;
-        }
-        let Some((at, bytes)) = self
-            .marks
-            .iter()
-            .find(|(at, _)| now.duration_since(*at) <= Duration::from_secs(6))
-        else {
-            return DownloadActivity::Starting;
-        };
-        let elapsed = now.duration_since(*at);
-        if elapsed < Duration::from_secs(1) {
-            return DownloadActivity::Starting;
-        }
-        DownloadActivity::Receiving(((self.received - bytes) as f64 / elapsed.as_secs_f64()) as u64)
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum UpdateError {
-    Unavailable,
-    Network,
-    Signature,
-    PackageSignature,
-    InvalidRelease,
-    Download,
-    Install,
-    #[cfg(unix)]
-    InstallBeforeReplace,
-    #[cfg(unix)]
-    InstallRolledBack,
-    #[cfg(unix)]
-    InstallRecoveryFailed(PathBuf),
-    Save,
-    Worker,
-    Cancelled,
-}
-
-impl UpdateStatus {
-    /// 弹窗页头显示当前步骤，待更新版本单独放在标题中。
-    pub(crate) fn message(&self) -> Option<String> {
-        match self {
-            Self::Idle => None,
-            Self::Checking => Some("正在检查更新…".into()),
-            Self::Current => Some("当前已是最新版本".into()),
-            Self::Unpublished => Some("暂无公开更新".into()),
-            Self::ManualDownload { reason, .. } => Some(reason.guidance()),
-            Self::Available(_) => Some(format!("当前版本 {}", env!("CARGO_PKG_VERSION"))),
-            Self::Downloading {
-                activity: DownloadActivity::Verifying,
-                ..
-            } => Some("正在校验签名…".into()),
-            Self::Downloading {
-                activity, percent, ..
-            } if matches!(
-                activity,
-                DownloadActivity::Unpacking
-                    | DownloadActivity::CheckingSize
-                    | DownloadActivity::Reconnecting
-            ) =>
-            {
-                Some(activity.label(*percent))
-            }
-            Self::Downloading {
-                percent, activity, ..
-            } => Some(if percent.is_some() {
-                format!("正在下载 · {}", activity.label(*percent))
-            } else {
-                activity.label(None)
-            }),
-            Self::Ready(_) => Some(format!("已下载 · 当前版本 {}", env!("CARGO_PKG_VERSION"))),
-            Self::Installing => Some("正在安装更新…".into()),
-            Self::Failed(error) => Some(
-                match error {
-                    UpdateError::Unavailable if cfg!(target_os = "linux") => {
-                        "请使用 AppImage 或通过系统包管理器更新"
-                    }
-                    UpdateError::Unavailable if cfg!(target_os = "windows") => {
-                        "请使用安装版检查更新"
-                    }
-                    UpdateError::Unavailable => "请使用完整应用包检查更新",
-                    UpdateError::Network => "检查失败，请检查网络后重试",
-                    UpdateError::Signature | UpdateError::PackageSignature => {
-                        "更新签名校验失败，已拒绝安装"
-                    }
-                    UpdateError::InvalidRelease => "更新信息不完整，请稍后重试",
-                    UpdateError::Download => "下载失败，请重试",
-                    UpdateError::Install => "更新安装失败，请检查安装目录权限后重试",
-                    #[cfg(unix)]
-                    UpdateError::InstallBeforeReplace => {
-                        "更新安装失败，未替换应用。请检查安装目录权限后重试"
-                    }
-                    #[cfg(unix)]
-                    UpdateError::InstallRolledBack => "更新后无法启动，已恢复旧版",
-                    #[cfg(unix)]
-                    UpdateError::InstallRecoveryFailed(_) => {
-                        "更新失败，未能恢复旧版。请退出知几，再用备份恢复应用"
-                    }
-                    UpdateError::Save => "设置保存失败，已取消重启",
-                    UpdateError::Worker => "更新未完成，请重试",
-                    UpdateError::Cancelled => "下载已取消",
-                }
-                .into(),
-            ),
-        }
-    }
-
-    /// 返回需要人工恢复时保留的旧应用位置。
-    pub(crate) fn recovery_path(&self) -> Option<&Path> {
-        #[cfg(unix)]
-        if let Self::Failed(UpdateError::InstallRecoveryFailed(path)) = self {
-            return Some(path);
-        }
-        None
-    }
-
-    /// 下载、等待安装期间共用检查时取得的版本与说明。
-    pub(crate) fn release(&self) -> Option<&ReleaseDetails> {
-        match self {
-            Self::ManualDownload { release, .. }
-            | Self::Available(release)
-            | Self::Downloading { release, .. }
-            | Self::Ready(release) => Some(release),
-            _ => None,
-        }
-    }
-
-    /// 检查、下载和安装过程中禁止再次发起同类操作。
-    pub(crate) fn busy(&self) -> bool {
-        matches!(
-            self,
-            Self::Checking | Self::Downloading { .. } | Self::Installing
-        )
-    }
-}
 
 enum Outcome {
     Checked(Option<Offer>),
@@ -350,8 +119,7 @@ impl Prepared {
     }
 }
 
-type Work =
-    dyn FnOnce(Cancellation, Arc<Mutex<DownloadSample>>) -> Result<Outcome, UpdateError> + Send;
+type Work = dyn FnOnce(Cancellation, ProgressSlot) -> Result<Outcome, UpdateError> + Send;
 
 struct Retry {
     timeout: Option<Duration>,
@@ -360,7 +128,7 @@ struct Retry {
 
 enum PendingPhase {
     Running {
-        progress: Arc<Mutex<DownloadSample>>,
+        progress: ProgressSlot,
         next_progress: Instant,
         deadline: Option<Instant>,
     },
@@ -548,81 +316,6 @@ impl Updates {
         self.next_check = Some(Instant::now() + Duration::from_secs(5));
     }
 
-    pub(crate) fn present_installed_notes(&mut self) -> bool {
-        let Some(dir) = self.pending_notes_dir.take() else {
-            return false;
-        };
-        self.quiet_notes_day =
-            std::fs::read_to_string(dir.join("update-notes-quiet-day")).unwrap_or_default();
-        self.notes_profile = Some(dir.clone());
-        let version = env!("CARGO_PKG_VERSION");
-        let Some(release) = notes::read_installed(&dir, version) else {
-            self.last_install = notes::read_version(dir.join("last-update-notes.json"), version);
-            return self.last_install.is_some();
-        };
-        self.last_install = Some(release.clone());
-        self.drawn_notes_dir.set(Some(dir));
-        if !self.show_changes
-            || self.notes_quiet_today()
-            || release
-                .notes
-                .as_deref()
-                .and_then(notes::ReleaseNotes::parse)
-                .is_none()
-        {
-            self.acknowledge_installed_notes(&release);
-            return true;
-        }
-        self.reopened_notes = false;
-        self.installed_notes = Some(release);
-        true
-    }
-
-    fn notes_today() -> String {
-        let date = crate::workspace::input::clock::today();
-        format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
-    }
-
-    pub(crate) fn notes_quiet_today(&self) -> bool {
-        self.quiet_notes_day == Self::notes_today()
-    }
-
-    pub(crate) fn toggle_quiet_notes_today(&mut self) {
-        let new_day = if self.notes_quiet_today() {
-            String::new()
-        } else {
-            Self::notes_today()
-        };
-        if let Some(dir) = &self.notes_profile {
-            let saved = (|| -> std::io::Result<()> {
-                use std::io::Write;
-                let mut file = tempfile::NamedTempFile::new_in(dir)?;
-                file.write_all(new_day.as_bytes())?;
-                file.persist(dir.join("update-notes-quiet-day"))?;
-                Ok(())
-            })();
-            if let Err(error) = saved {
-                eprintln!("无法保存更新说明提醒偏好：{error}");
-                return;
-            }
-        }
-        self.quiet_notes_day = new_day;
-    }
-
-    pub(crate) fn acknowledge_installed_notes(&self, shown: &ReleaseDetails) {
-        let Some(dir) = self.drawn_notes_dir.take() else {
-            return;
-        };
-        // 归档已展示的版本，供关于页再次打开；后来准备的另一版本仍留待展示。
-        if notes::read_installed(&dir, &shown.version).as_ref() == Some(shown)
-            && let Err(error) = std::fs::rename(
-                dir.join("update-notes.json"),
-                dir.join("last-update-notes.json"),
-            )
-        {
-            eprintln!("无法标记更新说明已读：{error}");
-        }
-    }
 
     /// 只读界面访问不触发请求。
     pub(crate) fn status(&self) -> &UpdateStatus {
@@ -644,65 +337,6 @@ impl Updates {
     pub(crate) fn requested_wait(&self) -> bool {
         self.restart_wait
             .is_some_and(|wait| wait.origin != RestartWaitOrigin::Background)
-    }
-    pub(crate) fn snooze(&mut self) {
-        self.hidden_version = self.version_key();
-        self.hidden_until = Self::now_seconds() + 3 * 86400;
-        self.snooze_feedback = None;
-    }
-
-    pub(crate) fn confirm_snooze(&mut self) {
-        self.snooze_feedback = Some(Instant::now() + Duration::from_secs(3));
-    }
-    pub(crate) fn snooze_confirmation(&self) -> bool {
-        self.snooze_feedback.is_some()
-    }
-    fn version_key(&self) -> [u64; 3] {
-        if let Some(version) = self
-            .status
-            .release()
-            .map(|r| r.version.as_str())
-            .or_else(|| {
-                self.offer
-                    .as_ref()
-                    .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
-                    .map(|o| o.update.version.as_str())
-            })
-        {
-            return semver::Version::parse(version).map_or([0; 3], |v| [v.major, v.minor, v.patch]);
-        }
-        [0; 3]
-    }
-
-    pub(crate) fn restore_notice(&mut self) {
-        self.hidden_version = [0; 3];
-        self.hidden_until = 0;
-        self.snooze_feedback = None;
-    }
-
-    pub(crate) fn notice_dismissed(&self) -> bool {
-        if self.hidden_version != [0; 3] && self.hidden_version == self.version_key() {
-            return true;
-        }
-        if self.known_urgent.is_some()
-            || self.hidden_until == 0
-            || self.hidden_until <= Self::now_seconds()
-        {
-            return false;
-        }
-        match &self.status {
-            UpdateStatus::ManualDownload { latest_urgent, .. } => latest_urgent.is_none(),
-            UpdateStatus::Available(_) | UpdateStatus::Ready(_) => self
-                .offer
-                .as_ref()
-                .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
-                .is_none_or(|o| o.latest_urgent.is_none()),
-            _ => false,
-        }
-    }
-
-    pub(crate) fn quiet(&self) -> bool {
-        !self.show_badge || self.notice_dismissed()
     }
     pub(crate) fn checking_restart(&self) -> bool {
         self.status == UpdateStatus::Checking
@@ -915,14 +549,6 @@ impl Updates {
         true
     }
 
-    /// 更新说明只在关于页内展开，不创建阻断工作的弹窗。
-    pub(crate) fn notes_open(&self) -> bool {
-        self.notes_open
-    }
-
-    pub(crate) fn toggle_notes(&mut self) {
-        self.notes_open = !self.notes_open;
-    }
 
     /// 三端使用同一持久化偏好。
     pub(crate) fn automatic(&self) -> bool {
@@ -1105,9 +731,7 @@ impl Updates {
     fn spawn(
         &mut self,
         timeout: Option<Duration>,
-        job: impl FnOnce(Cancellation, Arc<Mutex<DownloadSample>>) -> Result<Outcome, UpdateError>
-        + Send
-        + 'static,
+        job: impl FnOnce(Cancellation, ProgressSlot) -> Result<Outcome, UpdateError> + Send + 'static,
     ) {
         if let Some(pending) = &mut self.pending {
             if let PendingPhase::Retiring(retry) = &mut pending.phase {
@@ -1122,10 +746,7 @@ impl Updates {
             self.status = UpdateStatus::Failed(UpdateError::Unavailable);
             return;
         };
-        let progress = Arc::new(Mutex::new(DownloadSample {
-            percent: self.package_size().map(|_| 0),
-            ..Default::default()
-        }));
+        let progress = ProgressSlot::new(self.package_size().map(|_| 0));
         let worker_progress = progress.clone();
         // 完成通知可能比线程实际退出早一帧，此时单独安排回收，不等下一次进度刷新。
         let completion_woke = Arc::new(AtomicBool::new(false));
@@ -1226,7 +847,7 @@ impl Updates {
                 next_progress,
             } => {
                 if let Some(result) = pending.task.try_join() {
-                    self.failure_detail = progress.lock().unwrap().failure_detail.clone();
+                    self.failure_detail = progress.failure_detail();
                     result.unwrap_or(Err(UpdateError::Worker))
                 } else if deadline.is_some_and(|time| now >= time) {
                     pending.retire();
@@ -1265,11 +886,10 @@ impl Updates {
                         return false;
                     }
                     *next_progress = now + PROGRESS_REFRESH;
-                    let sample = progress.lock().unwrap();
-                    let next = sample.activity_at(now);
-                    let changed = sample.percent != *percent || next != *activity;
-                    *percent = sample.percent;
-                    *activity = next;
+                    let (next_percent, next_activity) = progress.snapshot_at(now);
+                    let changed = next_percent != *percent || next_activity != *activity;
+                    *percent = next_percent;
+                    *activity = next_activity;
                     return changed;
                 } else {
                     return false;
@@ -1291,11 +911,10 @@ impl Updates {
         self.recheck_ui_until = None;
         let installing = self.status == UpdateStatus::Installing;
         let request = self.download_request.take();
-        if self.recheck.is_some()
-            && matches!(self.status, UpdateStatus::Checking | UpdateStatus::Ready(_))
+        if matches!(self.status, UpdateStatus::Checking | UpdateStatus::Ready(_))
+            && let Some(action) = self.recheck.take()
         {
             self.checked_at = Some(Instant::now());
-            let action = self.recheck.take().unwrap();
             let mut replace = false;
             if let Ok(Outcome::Checked(Some(offer))) = &result
                 && let Some(staged) = &mut self.prepared
@@ -1553,7 +1172,12 @@ impl Updates {
                 && let Some(dir) = crate::preferences::settings::config_dir()
                 && let Err(error) = notes::remember_install(&dir, &prepared.offer.details(), mode)
             {
-                eprintln!("无法保存本次更新说明：{error}");
+                crate::diagnostics::write_default(
+                    crate::diagnostics::DiagnosticEvent::UpdateNotesFailed {
+                        operation: crate::diagnostics::UpdateNotesOperation::RememberInstall,
+                        kind: error.kind(),
+                    },
+                );
             }
             Ok(Outcome::Installed)
         });
