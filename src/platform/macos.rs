@@ -186,7 +186,9 @@ extern "C" fn should_terminate(
         });
     }));
     if result.is_err() {
-        eprintln!("系统退出请求处理失败，已保留当前应用");
+        crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
+            crate::diagnostics::PlatformFailure::QuitHandlerPanic,
+        ));
     }
     0 // NSTerminateCancel：排队的收尾流程在写入完成后调用 Tx::quit。
 }
