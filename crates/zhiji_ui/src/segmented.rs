@@ -8,6 +8,16 @@ pub struct Segmented {
     neutral: bool,
 }
 
+/// 等宽分段选择指示器的尺寸与外观参数。
+#[derive(Clone, Copy, Debug)]
+pub struct SelectionIndicator {
+    pub radius: f32,
+    pub width: f32,
+    pub height: f32,
+    pub pitch: f32,
+    pub borderless: bool,
+}
+
 impl Segmented {
     /// 创建带单选组语义和键盘焦点组的分段容器。
     pub fn new(label: impl Into<String>) -> Self {
@@ -56,38 +66,43 @@ impl Segmented {
         index: Option<usize>,
         radius: f32,
     ) -> Self {
-        self.sized_selection_indicator(key, index, radius, 36.0, 28.0, 36.0, false)
+        self.sized_selection_indicator(
+            key,
+            index,
+            SelectionIndicator {
+                radius,
+                width: 36.0,
+                height: 28.0,
+                pitch: 36.0,
+                borderless: false,
+            },
+        )
     }
 
     /// 按已知尺寸和水平间距绘制等宽选项的移动指示器。
-    #[allow(clippy::too_many_arguments)]
     pub fn sized_selection_indicator(
         mut self,
         key: impl Into<String>,
         index: Option<usize>,
-        radius: f32,
-        width: f32,
-        height: f32,
-        pitch: f32,
-        borderless: bool,
+        spec: SelectionIndicator,
     ) -> Self {
         if let Some(index) = index {
             let mut indicator =
                 el().key(key)
-                    .size(width, height)
-                    .radius(radius)
+                    .size(spec.width, spec.height)
+                    .radius(spec.radius)
                     .fill(color(if self.neutral {
                         ColorToken::Canvas
                     } else {
                         ColorToken::AccentSurface
                     }));
-            if !borderless {
+            if !spec.borderless {
                 indicator = indicator.border(1.0, color(ColorToken::BorderSoft));
             }
             self.element = self.element.child(
                 indicator
                     .absolute(2.0, 2.0)
-                    .offset(index as f32 * pitch, 0.0)
+                    .offset(index as f32 * spec.pitch, 0.0)
                     .offset_motion(Curve::tween(0.3, Easing::cubic(0.645, 0.045, 0.355, 1.0)))
                     .a11y_hidden(),
             );
