@@ -2,8 +2,33 @@
 use crate::{ColorToken, color};
 use rune::{El, LineCap, Shape, canvas, el};
 
-#[derive(Clone, Copy)]
-pub enum Icon {
+macro_rules! define_static_icons {
+    ($($variant:ident),+ $(,)?) => {
+        #[derive(Clone, Copy)]
+        pub enum Icon {
+            $($variant,)+
+            UpdateProgress(u8),
+        }
+
+        const STATIC_ICONS: &[Icon] = &[$(Icon::$variant),+];
+
+        impl Icon {
+            /// 返回静态图标在预计算路径表中的索引，动态进度环返回 None。
+            const fn static_index(self) -> Option<usize> {
+                #[repr(usize)]
+                enum Index {
+                    $($variant,)+
+                }
+                match self {
+                    $(Self::$variant => Some(Index::$variant as usize),)+
+                    Self::UpdateProgress(_) => None,
+                }
+            }
+        }
+    };
+}
+
+define_static_icons!(
     Calendar,
     Sparkles,
     Columns,
@@ -26,7 +51,6 @@ pub enum Icon {
     UpdateAvailable,
     UpdateDownloadStart,
     UpdateDownload,
-    UpdateProgress(u8),
     UpdateCheckSize,
     UpdateUnpack,
     UpdateWaiting,
@@ -46,103 +70,9 @@ pub enum Icon {
     Redo,
     Delete,
     More,
-}
+);
 
 const UPDATE_PROGRESS_RADIUS: f32 = 4.85;
-
-const STATIC_ICONS: [Icon; 41] = [
-    Icon::Calendar,
-    Icon::Sparkles,
-    Icon::Columns,
-    Icon::List,
-    Icon::Sidebar,
-    Icon::Sun,
-    Icon::Moon,
-    Icon::Settings,
-    Icon::Export,
-    Icon::Copy,
-    Icon::Close,
-    Icon::Left,
-    Icon::Right,
-    Icon::Down,
-    Icon::Up,
-    Icon::Search,
-    Icon::Globe,
-    Icon::Check,
-    Icon::Update,
-    Icon::UpdateAvailable,
-    Icon::UpdateDownloadStart,
-    Icon::UpdateDownload,
-    Icon::UpdateCheckSize,
-    Icon::UpdateUnpack,
-    Icon::UpdateWaiting,
-    Icon::UpdateRestart,
-    Icon::UpdateReady,
-    Icon::UpdateVerify,
-    Icon::UpdateFailed,
-    Icon::Select,
-    Icon::Rectangle,
-    Icon::Ellipse,
-    Icon::Arrow,
-    Icon::Line,
-    Icon::Pen,
-    Icon::Highlighter,
-    Icon::Text,
-    Icon::Undo,
-    Icon::Redo,
-    Icon::Delete,
-    Icon::More,
-];
-
-impl Icon {
-    /// 返回静态图标在预计算路径表中的索引，动态进度环返回 None。
-    const fn static_index(self) -> Option<usize> {
-        match self {
-            Self::Calendar => Some(0),
-            Self::Sparkles => Some(1),
-            Self::Columns => Some(2),
-            Self::List => Some(3),
-            Self::Sidebar => Some(4),
-            Self::Sun => Some(5),
-            Self::Moon => Some(6),
-            Self::Settings => Some(7),
-            Self::Export => Some(8),
-            Self::Copy => Some(9),
-            Self::Close => Some(10),
-            Self::Left => Some(11),
-            Self::Right => Some(12),
-            Self::Down => Some(13),
-            Self::Up => Some(14),
-            Self::Search => Some(15),
-            Self::Globe => Some(16),
-            Self::Check => Some(17),
-            Self::Update => Some(18),
-            Self::UpdateAvailable => Some(19),
-            Self::UpdateDownloadStart => Some(20),
-            Self::UpdateDownload => Some(21),
-            Self::UpdateProgress(_) => None,
-            Self::UpdateCheckSize => Some(22),
-            Self::UpdateUnpack => Some(23),
-            Self::UpdateWaiting => Some(24),
-            Self::UpdateRestart => Some(25),
-            Self::UpdateReady => Some(26),
-            Self::UpdateVerify => Some(27),
-            Self::UpdateFailed => Some(28),
-            Self::Select => Some(29),
-            Self::Rectangle => Some(30),
-            Self::Ellipse => Some(31),
-            Self::Arrow => Some(32),
-            Self::Line => Some(33),
-            Self::Pen => Some(34),
-            Self::Highlighter => Some(35),
-            Self::Text => Some(36),
-            Self::Undo => Some(37),
-            Self::Redo => Some(38),
-            Self::Delete => Some(39),
-            Self::More => Some(40),
-        }
-    }
-}
 
 /// 预计算所有静态图标在 20×20 设计网格上的居中折线，避免每帧重复三角函数与路径分配。
 static STATIC_PATHS: std::sync::LazyLock<[Vec<Vec<[f32; 2]>>; STATIC_ICONS.len()]> =
@@ -475,8 +405,6 @@ fn icon_paths(kind: Icon) -> Vec<Vec<[f32; 2]>> {
     }
     // 按视觉重心修正：斜向工具和开放轮廓的感知中心与方形画布中心并不相同。
     let (dx, dy) = match kind {
-        Icon::Moon => (0.0, 0.0),
-        Icon::Export => (0.0, 0.0),
         Icon::Select => (0.5, 0.0),
         Icon::Pen => (0.25, -0.25),
         Icon::Highlighter => (0.5, -1.5),

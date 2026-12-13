@@ -109,78 +109,30 @@ pub fn color_preview(rgba: Color, size: u32) -> El {
         )
 }
 
-/// 创建受控饱和度和明度面板；拖动事件由外层组件绑定。
-fn color_plane(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    pixels: &Pixels,
-    saturation: f32,
-    value: f32,
+/// 绘制面板与滑条共用的定位标记。
+fn marker(height: f32, x: f32, y: f32) -> El {
+    el().size(12.0, height)
+        .radius(6.0)
+        .border(2.0, Color::WHITE)
+        .outline(1.0, 0.0, color(ColorToken::InkHint))
+        .absolute(x, y)
+        .a11y_hidden()
+}
+
+/// 绑定滑条归一化拖动事件，保留手势阶段、取消标记与越界值。
+fn bind_slider_drag<S: 'static>(
+    element: El,
+    action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
 ) -> El {
-    let marker = el()
-        .size(12.0, 12.0)
-        .radius(6.0)
-        .border(2.0, Color::WHITE)
-        .outline(1.0, 0.0, color(ColorToken::InkHint))
-        .absolute(saturation * PLANE_X - 6.0, (1.0 - value) * PLANE_Y - 6.0)
-        .a11y_hidden();
-    el().key(key.into())
-        .size(PLANE_WIDTH as f32, PLANE_HEIGHT as f32)
-        .radius(5.0)
-        .pixels(pixels)
-        .role("group")
-        .label(label.into())
-        .child(marker)
-}
-
-/// 创建以角度暴露无障碍数值的色相滑条，拖动和步进由外层绑定。
-fn hue_slider(key: impl Into<String>, label: impl Into<String>, pixels: &Pixels, hue: f32) -> El {
-    let marker = el()
-        .size(12.0, 16.0)
-        .radius(6.0)
-        .border(2.0, Color::WHITE)
-        .outline(1.0, 0.0, color(ColorToken::InkHint))
-        .absolute(hue * SLIDER_X - 6.0, -4.0)
-        .a11y_hidden();
-    el().key(key.into())
-        .size(SLIDER_WIDTH as f32, 8.0)
-        .radius(6.0)
-        .pixels(pixels)
-        .role("slider")
-        .label(label.into())
-        .range_value(f64::from(hue * 360.0), 0.0, 360.0)
-        .range_step(1.0)
-        .child(marker)
-}
-
-/// 创建受控不透明度滑条，`rgb` 提供不透明端的渐变颜色。
-fn opacity_slider(key: impl Into<String>, label: impl Into<String>, rgb: Color, opacity: u8) -> El {
-    let marker = el()
-        .size(12.0, 12.0)
-        .radius(6.0)
-        .border(2.0, Color::WHITE)
-        .outline(1.0, 0.0, color(ColorToken::InkHint))
-        .absolute(f32::from(opacity) / 255.0 * SLIDER_X - 6.0, -2.0)
-        .a11y_hidden();
-    el().key(key.into())
-        .size(SLIDER_WIDTH as f32, 8.0)
-        .radius(4.0)
-        .role("slider")
-        .label(label.into())
-        .range_value(f64::from(opacity) * 100.0 / 255.0, 0.0, 100.0)
-        .range_step(1.0)
-        .child(checkerboard(SLIDER_WIDTH, 8).absolute(0.0, 0.0))
-        .child(
-            el().size(SLIDER_WIDTH as f32, 8.0)
-                .radius(4.0)
-                .linear_gradient(
-                    std::f32::consts::FRAC_PI_2,
-                    [(0.0, rgb.alpha(0.0)), (1.0, rgb)],
-                )
-                .absolute(0.0, 0.0)
-                .a11y_hidden(),
-        )
-        .child(marker)
+    element.on_drag(move |state: &mut S, drag, tx| {
+        action(
+            state,
+            drag.phase,
+            drag.cancelled(),
+            color_slider_position(drag.x),
+            tx,
+        );
+    })
 }
 
 /// 受控颜色面板；回调接收包含越界值的归一化坐标、原始手势阶段和取消标记。
@@ -197,9 +149,19 @@ impl ColorPlane {
         saturation: f32,
         value: f32,
     ) -> Self {
-        Self {
-            element: color_plane(key, label, pixels, saturation, value),
-        }
+        let element = el()
+            .key(key.into())
+            .size(PLANE_WIDTH as f32, PLANE_HEIGHT as f32)
+            .radius(5.0)
+            .pixels(pixels)
+            .role("group")
+            .label(label.into())
+            .child(marker(
+                12.0,
+                saturation * PLANE_X - 6.0,
+                (1.0 - value) * PLANE_Y - 6.0,
+            ));
+        Self { element }
     }
 
     /// 绑定归一化坐标拖动，不在控件内部截断或提交颜色。
@@ -238,9 +200,17 @@ impl HueSlider {
         pixels: &Pixels,
         hue: f32,
     ) -> Self {
-        Self {
-            element: hue_slider(key, label, pixels, hue),
-        }
+        let element = el()
+            .key(key.into())
+            .size(SLIDER_WIDTH as f32, 8.0)
+            .radius(6.0)
+            .pixels(pixels)
+            .role("slider")
+            .label(label.into())
+            .range_value(f64::from(hue * 360.0), 0.0, 360.0)
+            .range_step(1.0)
+            .child(marker(16.0, hue * SLIDER_X - 6.0, -4.0));
+        Self { element }
     }
 
     /// 绑定色相拖动，保留手势阶段、取消信息和越界值。
@@ -248,15 +218,7 @@ impl HueSlider {
         mut self,
         action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
     ) -> Self {
-        self.element = self.element.on_drag(move |state: &mut S, drag, tx| {
-            action(
-                state,
-                drag.phase,
-                drag.cancelled(),
-                color_slider_position(drag.x),
-                tx,
-            );
-        });
+        self.element = bind_slider_drag(self.element, action);
         self
     }
 
@@ -283,9 +245,31 @@ pub struct OpacitySlider {
 impl OpacitySlider {
     /// 用不透明 RGB 和 0 至 255 的不透明度创建滑条。
     pub fn new(key: impl Into<String>, label: impl Into<String>, rgb: Color, opacity: u8) -> Self {
-        Self {
-            element: opacity_slider(key, label, rgb, opacity),
-        }
+        let element = el()
+            .key(key.into())
+            .size(SLIDER_WIDTH as f32, 8.0)
+            .radius(4.0)
+            .role("slider")
+            .label(label.into())
+            .range_value(f64::from(opacity) * 100.0 / 255.0, 0.0, 100.0)
+            .range_step(1.0)
+            .child(checkerboard(SLIDER_WIDTH, 8).absolute(0.0, 0.0))
+            .child(
+                el().size(SLIDER_WIDTH as f32, 8.0)
+                    .radius(4.0)
+                    .linear_gradient(
+                        std::f32::consts::FRAC_PI_2,
+                        [(0.0, rgb.alpha(0.0)), (1.0, rgb)],
+                    )
+                    .absolute(0.0, 0.0)
+                    .a11y_hidden(),
+            )
+            .child(marker(
+                12.0,
+                f32::from(opacity) / 255.0 * SLIDER_X - 6.0,
+                -2.0,
+            ));
+        Self { element }
     }
 
     /// 绑定归一化不透明度拖动，颜色提交由调用方管理。
@@ -293,15 +277,7 @@ impl OpacitySlider {
         mut self,
         action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
     ) -> Self {
-        self.element = self.element.on_drag(move |state: &mut S, drag, tx| {
-            action(
-                state,
-                drag.phase,
-                drag.cancelled(),
-                color_slider_position(drag.x),
-                tx,
-            );
-        });
+        self.element = bind_slider_drag(self.element, action);
         self
     }
 
