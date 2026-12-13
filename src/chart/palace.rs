@@ -13,47 +13,29 @@ use crate::session::{Display, Flying};
 
 /// 按盘面用字标准直接返回星曜双字静态切片，避免每帧触发 i18n 缓存查询与拆字分配。
 fn star_glyphs(star: StarId) -> [&'static str; 2] {
-    match crate::i18n::variant() {
-        crate::i18n::ChineseVariant::Simplified => match star {
-            StarId::Ziwei => ["紫", "微"],
-            StarId::Tianji => ["天", "机"],
-            StarId::Taiyang => ["太", "阳"],
-            StarId::Wuqu => ["武", "曲"],
-            StarId::Tiantong => ["天", "同"],
-            StarId::Lianzhen => ["廉", "贞"],
-            StarId::Tianfu => ["天", "府"],
-            StarId::Taiyin => ["太", "阴"],
-            StarId::Tanlang => ["贪", "狼"],
-            StarId::Jumen => ["巨", "门"],
-            StarId::Tianxiang => ["天", "相"],
-            StarId::Tianliang => ["天", "梁"],
-            StarId::Qisha => ["七", "杀"],
-            StarId::Pojun => ["破", "军"],
-            StarId::Zuofu => ["左", "辅"],
-            StarId::Youbi => ["右", "弼"],
-            StarId::Wenchang => ["文", "昌"],
-            StarId::Wenqu => ["文", "曲"],
-        },
-        crate::i18n::ChineseVariant::Traditional => match star {
-            StarId::Ziwei => ["紫", "微"],
-            StarId::Tianji => ["天", "機"],
-            StarId::Taiyang => ["太", "陽"],
-            StarId::Wuqu => ["武", "曲"],
-            StarId::Tiantong => ["天", "同"],
-            StarId::Lianzhen => ["廉", "貞"],
-            StarId::Tianfu => ["天", "府"],
-            StarId::Taiyin => ["太", "陰"],
-            StarId::Tanlang => ["貪", "狼"],
-            StarId::Jumen => ["巨", "門"],
-            StarId::Tianxiang => ["天", "相"],
-            StarId::Tianliang => ["天", "梁"],
-            StarId::Qisha => ["七", "殺"],
-            StarId::Pojun => ["破", "軍"],
-            StarId::Zuofu => ["左", "輔"],
-            StarId::Youbi => ["右", "弼"],
-            StarId::Wenchang => ["文", "昌"],
-            StarId::Wenqu => ["文", "曲"],
-        },
+    let traditional = matches!(
+        crate::i18n::variant(),
+        crate::i18n::ChineseVariant::Traditional
+    );
+    match star {
+        StarId::Ziwei => ["紫", "微"],
+        StarId::Tianji => ["天", if traditional { "機" } else { "机" }],
+        StarId::Taiyang => ["太", if traditional { "陽" } else { "阳" }],
+        StarId::Wuqu => ["武", "曲"],
+        StarId::Tiantong => ["天", "同"],
+        StarId::Lianzhen => ["廉", if traditional { "貞" } else { "贞" }],
+        StarId::Tianfu => ["天", "府"],
+        StarId::Taiyin => ["太", if traditional { "陰" } else { "阴" }],
+        StarId::Tanlang => [if traditional { "貪" } else { "贪" }, "狼"],
+        StarId::Jumen => ["巨", if traditional { "門" } else { "门" }],
+        StarId::Tianxiang => ["天", "相"],
+        StarId::Tianliang => ["天", "梁"],
+        StarId::Qisha => ["七", if traditional { "殺" } else { "杀" }],
+        StarId::Pojun => ["破", if traditional { "軍" } else { "军" }],
+        StarId::Zuofu => ["左", if traditional { "輔" } else { "辅" }],
+        StarId::Youbi => ["右", "弼"],
+        StarId::Wenchang => ["文", "昌"],
+        StarId::Wenqu => ["文", "曲"],
     }
 }
 

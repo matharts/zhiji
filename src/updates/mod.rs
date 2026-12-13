@@ -425,11 +425,7 @@ impl Updates {
         if action != ReadyAction::Background {
             self.status = UpdateStatus::Checking;
         }
-        self.note_check_started();
-        let feed = self.feed.clone();
-        self.spawn(Some(CHECK_TIMEOUT), move |cancel, _| {
-            transport::check(&feed, Ok(&destination), &cancel)
-        });
+        self.spawn_check(Some(destination));
         true
     }
 
@@ -611,11 +607,17 @@ impl Updates {
         }
         self.download_request = request;
         self.status = UpdateStatus::Checking;
+        self.spawn_check(None);
+    }
+
+    fn spawn_check(&mut self, destination: Option<std::path::PathBuf>) {
         self.note_check_started();
         let feed = self.feed.clone();
         self.spawn(Some(CHECK_TIMEOUT), move |cancel, _| {
-            let destination = crate::platform::update_install::destination();
-            transport::check(&feed, destination.as_deref(), &cancel)
+            let resolved = destination
+                .map(Ok)
+                .unwrap_or_else(crate::platform::update_install::destination);
+            transport::check(&feed, resolved.as_deref(), &cancel)
         });
     }
 
@@ -653,11 +655,7 @@ impl Updates {
         self.failure_detail = None;
         self.retry_download_at = None;
         self.status = UpdateStatus::Checking;
-        self.note_check_started();
-        let feed = self.feed.clone();
-        self.spawn(Some(CHECK_TIMEOUT), move |cancel, _| {
-            transport::check(&feed, Ok(&destination), &cancel)
-        });
+        self.spawn_check(Some(destination));
     }
 
     fn accept_offer(&mut self, mut offer: Offer, request: Option<DownloadRequest>) {
@@ -1068,29 +1066,20 @@ impl Updates {
                 })),
             }
         } else {
-            let check = self
-                .next_automatic_check()
-                .map(|time| time.saturating_duration_since(Instant::now()));
             let snooze = (self.hidden_until != 0).then(|| {
                 Duration::from_secs(self.hidden_until.saturating_sub(Self::now_seconds()))
             });
-            check
-                .into_iter()
-                .chain(
-                    self.schedule
-                        .restart_recheck
-                        .map(|at| at.saturating_duration_since(Instant::now())),
-                )
-                .chain(snooze)
-                .chain(
-                    self.snooze_feedback
-                        .map(|t| t.saturating_duration_since(now)),
-                )
-                .chain(
-                    self.automatic_retry()
-                        .map(|at| at.saturating_duration_since(Instant::now())),
-                )
-                .min()
+            [
+                self.next_automatic_check(),
+                self.schedule.restart_recheck,
+                self.snooze_feedback,
+                self.automatic_retry(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|at| at.saturating_duration_since(now))
+            .chain(snooze)
+            .min()
         }
     }
 

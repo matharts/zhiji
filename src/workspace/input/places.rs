@@ -616,105 +616,77 @@ impl PlaceCatalog {
     /// 搜索国内市县名称或海外双语地名及上下文，结果携带完整路径以区分同名。
     /// 名称命中优先，稳定排序后最多返回 50 项；仅对最终 Top-50 构造结果字符串。
     pub(crate) fn search(&self, mode: PlaceMode, query: &str) -> Vec<PlaceSearchResult> {
-        const MAX_RESULTS: usize = 50;
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
         }
         // 目录来源同时含简体和繁体名称；查询也必须同时覆盖两种用字。
         let queries = search_queries(query);
-        let compare = |left: &(bool, usize, &str, &str), right: &(bool, usize, &str, &str)| {
-            right
-                .0
-                .cmp(&left.0)
-                .then_with(|| left.2.cmp(right.2))
-                .then_with(|| left.3.cmp(right.3))
-                .then_with(|| left.1.cmp(&right.1))
-        };
+        let matches = |text: &str| queries.iter().any(|q| text.contains(q));
         match mode {
             PlaceMode::Domestic => {
                 let entries = self.domestic_search_entries();
-                let mut candidates: Vec<(bool, usize, &str, &str)> = Vec::new();
-                for (index, entry) in entries.iter().enumerate() {
-                    if queries
-                        .iter()
-                        .any(|query| entry.search_text.contains(query))
-                    {
-                        let province = &self.provinces[entry.province_index];
-                        let city = &province.cities[entry.city_index];
+                let candidates = entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| matches(&entry.search_text))
+                    .map(|(index, entry)| {
+                        let city = &self.provinces[entry.province_index].cities[entry.city_index];
                         let name = match entry.county_index {
                             None => city.name.as_str(),
                             Some(county_index) => city.counties[county_index].name.as_str(),
                         };
-                        let name_hit = queries
-                            .iter()
-                            .any(|query| entry.name_lower.contains(query));
-                        candidates.push((name_hit, index, name, entry.context.as_str()));
-                    }
-                }
-                if candidates.len() > MAX_RESULTS {
-                    candidates.select_nth_unstable_by(MAX_RESULTS, compare);
-                    candidates.truncate(MAX_RESULTS);
-                }
-                candidates.sort_unstable_by(compare);
-                candidates
+                        (
+                            matches(&entry.name_lower),
+                            index,
+                            name,
+                            entry.context.as_str(),
+                        )
+                    })
+                    .collect();
+                top_candidates(candidates)
                     .into_iter()
                     .map(|(_, entry_index, name, _)| {
                         let entry = &entries[entry_index];
                         let province = &self.provinces[entry.province_index];
                         let city = &province.cities[entry.city_index];
-                        match entry.county_index {
-                            None => PlaceSearchResult {
-                                name: name.to_owned(),
-                                context: entry.context.clone(),
-                                target: PlaceSearchTarget::City {
-                                    province: province.id.clone(),
-                                    city: city.id.clone(),
-                                },
+                        let target = match entry.county_index {
+                            None => PlaceSearchTarget::City {
+                                province: province.id.clone(),
+                                city: city.id.clone(),
                             },
                             Some(county_index) => {
-                                let county = &city.counties[county_index];
-                                PlaceSearchResult {
-                                    name: name.to_owned(),
-                                    context: entry.context.clone(),
-                                    target: PlaceSearchTarget::Selection(
-                                        PlaceSelection::Domestic {
-                                            province: province.id.clone(),
-                                            city: city.id.clone(),
-                                            county: county.id.clone(),
-                                        },
-                                    ),
-                                }
+                                PlaceSearchTarget::Selection(PlaceSelection::Domestic {
+                                    province: province.id.clone(),
+                                    city: city.id.clone(),
+                                    county: city.counties[county_index].id.clone(),
+                                })
                             }
+                        };
+                        PlaceSearchResult {
+                            name: name.to_owned(),
+                            context: entry.context.clone(),
+                            target,
                         }
                     })
                     .collect()
             }
             PlaceMode::Overseas => {
                 let entries = self.overseas_search_entries();
-                let mut candidates: Vec<(bool, usize, &str, &str)> = Vec::new();
-                for (index, entry) in entries.iter().enumerate() {
-                    if queries
-                        .iter()
-                        .any(|query| entry.search_text.contains(query))
-                    {
-                        let name_hit = queries
-                            .iter()
-                            .any(|query| entry.name_lower.contains(query));
-                        candidates.push((
-                            name_hit,
+                let candidates = entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| matches(&entry.search_text))
+                    .map(|(index, entry)| {
+                        (
+                            matches(&entry.name_lower),
                             index,
                             entry.name.as_str(),
                             entry.context.as_str(),
-                        ));
-                    }
-                }
-                if candidates.len() > MAX_RESULTS {
-                    candidates.select_nth_unstable_by(MAX_RESULTS, compare);
-                    candidates.truncate(MAX_RESULTS);
-                }
-                candidates.sort_unstable_by(compare);
-                candidates
+                        )
+                    })
+                    .collect();
+                top_candidates(candidates)
                     .into_iter()
                     .map(|(_, entry_index, _, _)| {
                         let entry = &entries[entry_index];
@@ -733,6 +705,27 @@ impl PlaceCatalog {
             }
         }
     }
+}
+
+/// 按名称命中优先与字典序稳定选取前 50 项候选。
+fn top_candidates<'a>(
+    mut candidates: Vec<(bool, usize, &'a str, &'a str)>,
+) -> Vec<(bool, usize, &'a str, &'a str)> {
+    const MAX_RESULTS: usize = 50;
+    let compare = |left: &(bool, usize, &str, &str), right: &(bool, usize, &str, &str)| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.2.cmp(right.2))
+            .then_with(|| left.3.cmp(right.3))
+            .then_with(|| left.1.cmp(&right.1))
+    };
+    if candidates.len() > MAX_RESULTS {
+        candidates.select_nth_unstable_by(MAX_RESULTS, compare);
+        candidates.truncate(MAX_RESULTS);
+    }
+    candidates.sort_unstable_by(compare);
+    candidates
 }
 
 /// 将查询扩展为原文、简体和繁体三种形式，并保持顺序去重。
@@ -851,38 +844,50 @@ impl PlaceDraft {
         self.county.as_deref()
     }
 
-    /// 准备指定模式的暂存选择，仅在模式一致时恢复已提交路径。
-    pub(crate) fn open(&mut self, mode: PlaceMode, catalog: &PlaceCatalog) {
-        self.mode = mode;
+    fn clear_staging(&mut self) {
         self.continent = None;
         self.country = None;
         self.region = None;
         self.city = None;
         self.county = None;
-        if let Some(committed) = &self.committed
-            && committed.selection.mode() == mode
-        {
-            match &committed.selection {
-                PlaceSelection::Domestic {
-                    province,
-                    city,
-                    county,
-                } => {
-                    self.region = Some(province.clone());
-                    self.city = Some(city.clone());
-                    self.county = Some(county.clone());
-                }
-                PlaceSelection::Overseas {
-                    country,
-                    region,
-                    city,
-                } => {
-                    self.continent = catalog.country(country).map(|item| item.continent.clone());
-                    self.country = Some(country.clone());
-                    self.region = Some(region.clone());
-                    self.city = Some(city.clone());
-                }
+    }
+
+    fn install_selection(&mut self, catalog: &PlaceCatalog, selection: &PlaceSelection) {
+        match selection {
+            PlaceSelection::Domestic {
+                province,
+                city,
+                county,
+            } => {
+                self.region = Some(province.clone());
+                self.city = Some(city.clone());
+                self.county = Some(county.clone());
             }
+            PlaceSelection::Overseas {
+                country,
+                region,
+                city,
+            } => {
+                self.continent = catalog.country(country).map(|item| item.continent.clone());
+                self.country = Some(country.clone());
+                self.region = Some(region.clone());
+                self.city = Some(city.clone());
+                self.county = None;
+            }
+        }
+    }
+
+    /// 准备指定模式的暂存选择，仅在模式一致时恢复已提交路径。
+    pub(crate) fn open(&mut self, mode: PlaceMode, catalog: &PlaceCatalog) {
+        self.mode = mode;
+        self.clear_staging();
+        if let Some(selection) = self
+            .committed
+            .as_ref()
+            .filter(|committed| committed.selection.mode() == mode)
+            .map(|committed| committed.selection.clone())
+        {
+            self.install_selection(catalog, &selection);
         }
     }
     /// 校验海外洲选择并清空全部下级暂存值。
@@ -892,11 +897,8 @@ impl PlaceDraft {
         {
             return false;
         }
+        self.clear_staging();
         self.continent = Some(continent.to_owned());
-        self.country = None;
-        self.region = None;
-        self.city = None;
-        self.county = None;
         true
     }
     /// 仅选择当前洲内的国家，并清空地区及城市选择。
@@ -1034,29 +1036,7 @@ impl PlaceDraft {
                 if self.mode != selection.mode() || catalog.resolve(selection).is_none() {
                     return false;
                 }
-                match selection {
-                    PlaceSelection::Domestic {
-                        province,
-                        city,
-                        county,
-                    } => {
-                        self.region = Some(province.clone());
-                        self.city = Some(city.clone());
-                        self.county = Some(county.clone());
-                    }
-                    PlaceSelection::Overseas {
-                        country,
-                        region,
-                        city,
-                    } => {
-                        self.continent =
-                            catalog.country(country).map(|item| item.continent.clone());
-                        self.country = Some(country.clone());
-                        self.region = Some(region.clone());
-                        self.city = Some(city.clone());
-                        self.county = None;
-                    }
-                }
+                self.install_selection(catalog, selection);
             }
         }
         true
