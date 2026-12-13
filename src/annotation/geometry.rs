@@ -365,17 +365,24 @@ fn clamp_delta(delta: f32, min: f32, max: f32) -> f32 {
     }
 }
 
+/// 按盘面边界分别约束横纵平移量。
+fn clamp_point_delta(delta: Point, bounds: Rect) -> Point {
+    std::array::from_fn(|axis| {
+        clamp_delta(
+            delta[axis],
+            (-bounds.min[axis]).min(0.0),
+            (SIZE - bounds.max[axis]).max(0.0),
+        )
+    })
+}
+
 /// 生成受盘面边界约束的平移副本，不改变原对象。
 pub(super) fn translate(
     original: &Mark,
     delta: Point,
     measure: impl FnOnce(TextLayout<'_>) -> [f32; 2],
 ) -> Mark {
-    let b = bounds(original, measure);
-    let delta = [
-        clamp_delta(delta[0], (-b.min[0]).min(0.0), (SIZE - b.max[0]).max(0.0)),
-        clamp_delta(delta[1], (-b.min[1]).min(0.0), (SIZE - b.max[1]).max(0.0)),
-    ];
+    let delta = clamp_point_delta(delta, bounds(original, measure));
     let shift = |p: &mut Point| {
         p[0] += delta[0];
         p[1] += delta[1];
@@ -408,10 +415,7 @@ pub(super) fn translate_into(
         | (MarkKind::Highlighter(source), MarkKind::Highlighter(target))
             if source.len() == target.len() =>
         {
-            let delta = [
-                clamp_delta(delta[0], (-b.min[0]).min(0.0), (SIZE - b.max[0]).max(0.0)),
-                clamp_delta(delta[1], (-b.min[1]).min(0.0), (SIZE - b.max[1]).max(0.0)),
-            ];
+            let delta = clamp_point_delta(delta, b);
             for (source, target) in source.iter().zip(target.iter_mut()) {
                 *target = [source[0] + delta[0], source[1] + delta[1]];
             }

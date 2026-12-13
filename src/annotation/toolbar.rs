@@ -44,6 +44,34 @@ fn icon(tool: Tool) -> El {
     zhiji_ui::icon(symbol, 20.0, ColorToken::InkIcon)
 }
 
+/// 标注色板中的紧凑选项按钮（线宽、预设墨色共用）。
+fn palette_button<S: 'static>(
+    key: String,
+    selected: bool,
+    dispatch: Dispatch<S>,
+    action: ToolbarAction,
+    content: El,
+) -> El {
+    el().key(key)
+        .size(24.0, 32.0)
+        .center()
+        .role("button")
+        .checked(selected)
+        .focusable(true)
+        .radius(4.0)
+        .hover(color(ColorToken::SurfaceHoverSoft))
+        .hover_motion(
+            Curve::tween(0.12, Easing::EASE),
+            Curve::tween(0.12, Easing::EASE),
+        )
+        .press_scale(0.97)
+        .child(content)
+        .on_press_tx(move |state: &mut S, tx| {
+            dispatch(state, action);
+            tx.instant();
+        })
+}
+
 /// 生成线宽或字号档位按钮，显示名称随当前工具变化。
 fn weight_button<S: 'static>(
     marking: &Marking,
@@ -63,34 +91,23 @@ fn weight_button<S: 'static>(
         "线条粗细"
     };
     let description = t(format!("{}：{}", kind, weight.name()));
-    el().key(format!("mark-weight-{index}"))
-        .size(24.0, 32.0)
-        .center()
-        .role("button")
-        .local_label(description.clone())
-        .local_help(description)
-        .checked(selected)
-        .focusable(true)
-        .radius(4.0)
-        .hover(color(ColorToken::SurfaceHoverSoft))
-        .hover_motion(
-            Curve::tween(0.12, Easing::EASE),
-            Curve::tween(0.12, Easing::EASE),
-        )
-        .press_scale(0.97)
-        .child(
-            el().size(diameter, diameter)
-                .radius(diameter / 2.0)
-                .fill(if selected {
-                    color(ColorToken::WeightSelected)
-                } else {
-                    color(ColorToken::AnnotationNeutral)
-                }),
-        )
-        .on_press_tx(move |state: &mut S, tx| {
-            dispatch(state, ToolbarAction::Weight(weight));
-            tx.instant();
-        })
+    let dot = el()
+        .size(diameter, diameter)
+        .radius(diameter / 2.0)
+        .fill(color(if selected {
+            ColorToken::WeightSelected
+        } else {
+            ColorToken::AnnotationNeutral
+        }));
+    palette_button(
+        format!("mark-weight-{index}"),
+        selected,
+        dispatch,
+        ToolbarAction::Weight(weight),
+        dot,
+    )
+    .local_label(description.clone())
+    .local_help(description)
 }
 
 /// 构建受控工具按钮并分发工具选择动作。
@@ -155,54 +172,23 @@ fn color_button<S: 'static>(
 ) -> El {
     let selected = marking.ink() == ink;
     let name = t(ink.name());
-    el().key(format!("mark-color-{index}"))
-        .size(24.0, 32.0)
+    let swatch = el()
+        .size(18.0, 18.0)
         .center()
-        .role("button")
-        .local_label(format!("标记颜色：{name}"))
-        .local_help(name)
-        .checked(selected)
-        .focusable(true)
-        .radius(4.0)
-        .hover(color(ColorToken::SurfaceHoverSoft))
-        .hover_motion(
-            Curve::tween(0.12, Easing::EASE),
-            Curve::tween(0.12, Easing::EASE),
+        .border(
+            if selected { 1.0 } else { 0.0 },
+            color(ColorToken::InkPlaceholder),
         )
-        .press_scale(0.97)
-        .child(
-            el().size(18.0, 18.0)
-                .center()
-                .border(
-                    if selected { 1.0 } else { 0.0 },
-                    color(ColorToken::InkPlaceholder),
-                )
-                .child(el().size(12.0, 12.0).fill(rune::Color::from(ink.rgb()))),
-        )
-        .on_press_tx(move |state: &mut S, tx| {
-            dispatch(state, ToolbarAction::Ink(ink));
-            tx.instant();
-        })
-}
-
-/// 按清除、重做或撤销类型及可用性选择图标。
-fn command_icon(clear: bool, redo: bool, enabled: bool) -> El {
-    let symbol = if clear {
-        zhiji_ui::Icon::Delete
-    } else if redo {
-        zhiji_ui::Icon::Redo
-    } else {
-        zhiji_ui::Icon::Undo
-    };
-    zhiji_ui::icon(
-        symbol,
-        20.0,
-        if enabled {
-            ColorToken::InkIcon
-        } else {
-            ColorToken::IconDisabled
-        },
+        .child(el().size(12.0, 12.0).fill(rune::Color::from(ink.rgb())));
+    palette_button(
+        format!("mark-color-{index}"),
+        selected,
+        dispatch,
+        ToolbarAction::Ink(ink),
+        swatch,
     )
+    .local_label(format!("标记颜色：{name}"))
+    .local_help(name)
 }
 
 /// 组合带禁用保护的历史或清除命令按钮。
@@ -210,20 +196,22 @@ fn command_button<S: 'static>(
     dispatch: Dispatch<S>,
     key: &'static str,
     label: &'static str,
+    symbol: zhiji_ui::Icon,
+    action: ToolbarAction,
     enabled: bool,
-    clear: bool,
-    redo: bool,
 ) -> El {
-    IconButton::new(key, t(label), command_icon(clear, redo, enabled))
+    let icon = zhiji_ui::icon(
+        symbol,
+        20.0,
+        if enabled {
+            ColorToken::InkIcon
+        } else {
+            ColorToken::IconDisabled
+        },
+    );
+    IconButton::new(key, t(label), icon)
         .disabled(!enabled)
         .on_press_tx(move |state: &mut S, tx| {
-            let action = if clear {
-                ToolbarAction::Clear
-            } else if redo {
-                ToolbarAction::Redo
-            } else {
-                ToolbarAction::Undo
-            };
             dispatch(state, action);
             tx.instant();
         })
@@ -291,9 +279,9 @@ pub(crate) fn render<S: 'static>(
                 dispatch,
                 "mark-undo",
                 "撤销标记",
+                zhiji_ui::Icon::Undo,
+                ToolbarAction::Undo,
                 marking.can_undo(),
-                false,
-                false,
             )
             .mx(command_inset),
         )
@@ -302,9 +290,9 @@ pub(crate) fn render<S: 'static>(
                 dispatch,
                 "mark-redo",
                 "重做标记",
+                zhiji_ui::Icon::Redo,
+                ToolbarAction::Redo,
                 marking.can_redo(),
-                false,
-                true,
             )
             .mx(command_inset),
         )
@@ -313,9 +301,9 @@ pub(crate) fn render<S: 'static>(
                 dispatch,
                 "mark-clear",
                 "清空标记（可撤销）",
+                zhiji_ui::Icon::Delete,
+                ToolbarAction::Clear,
                 marking.can_clear(),
-                true,
-                false,
             )
             .mx(command_inset),
         )
