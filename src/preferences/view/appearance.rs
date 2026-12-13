@@ -13,6 +13,11 @@ use crate::preferences::settings::{
 };
 use crate::preferences::{ColorEditorHost, PreferencesHost};
 
+const CHINESE_VARIANT_OPTIONS: [(&str, &str, ChineseVariant); 2] = [
+    ("simplified", "简体", ChineseVariant::Simplified),
+    ("traditional", "繁体", ChineseVariant::Traditional),
+];
+
 /// 组合外观、动效、字号、盘面配色和来因印章设置。
 pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
     let preferences = state.preferences();
@@ -21,7 +26,7 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
         .w_full()
         .radius(8.0)
         .fill(color(ColorToken::SurfaceTint))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "界面外观",
             "setting-appearance",
             &[
@@ -31,9 +36,9 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             ],
             preferences.workspace.appearance,
             preferences.workspace.appearance.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::Appearance(value)),
+            PreferenceChange::Appearance,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "动态效果",
             "setting-motion",
             &[
@@ -43,9 +48,9 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             ],
             preferences.workspace.motion,
             preferences.workspace.motion.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::Motion(value)),
+            PreferenceChange::Motion,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "界面字号",
             "setting-ui-scale",
             &[
@@ -55,33 +60,25 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             ],
             preferences.workspace.ui_scale,
             preferences.workspace.ui_scale.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::UiScale(value)),
+            PreferenceChange::UiScale,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "界面简繁体",
             "setting-chinese-variant",
-            &[
-                ("simplified", "简体", ChineseVariant::Simplified),
-                ("traditional", "繁体", ChineseVariant::Traditional),
-            ],
+            &CHINESE_VARIANT_OPTIONS,
             preferences.workspace.chinese_variant,
             preferences.workspace.chinese_variant.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::ChineseVariant(value)),
+            PreferenceChange::ChineseVariant,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "命盘简繁体",
             "setting-chart-chinese-variant",
-            &[
-                ("simplified", "简体", ChineseVariant::Simplified),
-                ("traditional", "繁体", ChineseVariant::Traditional),
-            ],
+            &CHINESE_VARIANT_OPTIONS,
             preferences.workspace.chart_chinese_variant,
             preferences.workspace.chart_chinese_variant.index(),
-            |state: &mut S, value| {
-                state.change_preference(PreferenceChange::ChartChineseVariant(value))
-            },
+            PreferenceChange::ChartChineseVariant,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "向心标记位置",
             "setting-inward-label-position",
             &[
@@ -90,9 +87,7 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             ],
             preferences.workspace.inward_label_position,
             usize::from(preferences.workspace.inward_label_position == InwardLabelPosition::Inline),
-            |state: &mut S, value| {
-                state.change_preference(PreferenceChange::InwardLabelPosition(value))
-            },
+            PreferenceChange::InwardLabelPosition,
         ))
         .child(
             row()

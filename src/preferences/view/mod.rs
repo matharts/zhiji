@@ -157,12 +157,12 @@ fn categories<S: PreferencesHost>(state: &S) -> El {
 /// 组合导出倍率、布局恢复和恢复默认等常规偏好。
 fn general_options<S: PreferencesHost>(state: &S) -> El {
     let preferences = state.preferences();
-    let card = col()
+    col()
         .transition(Transition::none())
         .w_full()
         .radius(8.0)
         .fill(color(ColorToken::SurfaceTint))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "图片倍率",
             "setting-export-scale",
             &[
@@ -172,21 +172,19 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
             ],
             preferences.workspace.export_scale,
             preferences.workspace.export_scale.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::ExportScale(value)),
+            PreferenceChange::ExportScale,
         ))
-        .child(option_row(
+        .child(bool_option_row::<S>(
             "恢复上次布局",
             "setting-restore-layout",
-            &[("off", "关闭", false), ("on", "开启", true)],
             preferences.workspace.restore_layout,
-            usize::from(preferences.workspace.restore_layout),
-            |state: &mut S, value| state.change_preference(PreferenceChange::RestoreLayout(value)),
-        ));
-    card.child(
-        reset_action::<S>(state)
-            .instant_changes()
-            .transition(Transition::none()),
-    )
+            PreferenceChange::RestoreLayout,
+        ))
+        .child(
+            reset_action::<S>(state)
+                .instant_changes()
+                .transition(Transition::none()),
+        )
 }
 
 /// 组合取数方式、换日规则和显示记忆偏好。
@@ -197,7 +195,7 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
         .w_full()
         .radius(8.0)
         .fill(color(ColorToken::SurfaceTint))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "默认取数方式",
             "setting-date-mode",
             &[
@@ -207,35 +205,29 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
             ],
             preferences.workspace.date_mode,
             preferences.workspace.date_mode.index(),
-            |state: &mut S, value| state.change_preference(PreferenceChange::DateMode(value)),
+            PreferenceChange::DateMode,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "晚子时生日",
             "setting-late",
             &[("false", "当天", false), ("true", "次日", true)],
             preferences.late_zi_next,
             usize::from(preferences.late_zi_next),
-            |state: &mut S, value| state.change_preference(PreferenceChange::LateZiNext(value)),
+            PreferenceChange::LateZiNext,
         ))
-        .child(option_row(
+        .child(option_row::<S, _>(
             "四柱日柱换日",
             "setting-pillar-day",
             &[("false", "0 点", false), ("true", "23 点", true)],
             preferences.pillar_day_start_zi,
             usize::from(preferences.pillar_day_start_zi),
-            |state: &mut S, value| {
-                state.change_preference(PreferenceChange::PillarDayStartZi(value))
-            },
+            PreferenceChange::PillarDayStartZi,
         ))
-        .child(option_row(
+        .child(bool_option_row::<S>(
             "记住显示设置",
             "setting-remember-display",
-            &[("off", "关闭", false), ("on", "开启", true)],
             preferences.workspace.remember_display,
-            usize::from(preferences.workspace.remember_display),
-            |state: &mut S, value| {
-                state.change_preference(PreferenceChange::RememberDisplay(value))
-            },
+            PreferenceChange::RememberDisplay,
         ))
 }
 
@@ -307,6 +299,23 @@ fn reset_action<S: PreferencesHost>(state: &S) -> El {
     action
 }
 
+/// 将开关型偏好绑定为“关闭 / 开启”分段组。
+pub(super) fn bool_option_row<S: PreferencesHost + 'static>(
+    label: &'static str,
+    key_prefix: &'static str,
+    selected: bool,
+    change: fn(bool) -> PreferenceChange,
+) -> El {
+    option_row::<S, _>(
+        label,
+        key_prefix,
+        &[("off", "关闭", false), ("on", "开启", true)],
+        selected,
+        usize::from(selected),
+        change,
+    )
+}
+
 /// 将有限枚举选项绑定为等宽分段组，选择后由宿主更新偏好。
 pub(super) fn option_row<S, T>(
     label: &'static str,
@@ -314,7 +323,7 @@ pub(super) fn option_row<S, T>(
     options: &[(&'static str, &'static str, T)],
     selected: T,
     selected_index: usize,
-    set: impl Fn(&mut S, T) + Copy + 'static,
+    change: fn(T) -> PreferenceChange,
 ) -> El
 where
     S: PreferencesHost + 'static,
@@ -365,7 +374,7 @@ where
                 .borderless()
                 .group_indicator()
                 .on_select_tx(move |state: &mut S, tx: &mut Tx| {
-                    set(state, value);
+                    state.change_preference(change(value));
                     tx.animated();
                 })
                 .build()
