@@ -530,14 +530,13 @@ fn color_inputs<S: ColorEditorHost>(
     state: &S,
     picker: &crate::preferences::color_editor::PickerView<'_>,
 ) -> El {
-    let field = hex_input::<S>(picker);
     let mut inputs = row()
         .gap(4.0)
         .h(24.0)
         .center_y()
         .child(color_format_selector::<S>(picker));
     if picker.format == Format::Hex {
-        inputs = inputs.child(field);
+        inputs = inputs.child(hex_input::<S>(picker));
     } else {
         for channel in Channel::ALL {
             inputs = inputs.child(color_channel_field::<S>(
