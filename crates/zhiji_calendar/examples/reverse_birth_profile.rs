@@ -1,3 +1,6 @@
+// 独立性能采样示例需要直接向标准输出打印延迟与区间结果。
+#![allow(clippy::print_stdout)]
+
 use std::{cell::Cell, sync::mpsc, thread, time::Instant};
 
 use tyme4rs::tyme::{

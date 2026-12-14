@@ -129,6 +129,8 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
 }
 
 /// 按既有图像容差比较尺寸与像素，失败返回差异诊断。
+// 视觉回归辅助函数在测试日志中输出像素差异统计，便于 CI 排查偏移。
+#[allow(clippy::print_stdout)]
 pub(crate) fn compare(expected: &Image, actual: &Image) -> Result<(), String> {
     expected.validate_rgba_buffer("reference")?;
     actual.validate_rgba_buffer("actual")?;
