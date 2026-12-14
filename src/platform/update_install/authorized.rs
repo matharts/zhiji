@@ -58,7 +58,7 @@ pub(super) fn install(
     getrandom::fill(&mut random).map_err(|_| UpdateError::InstallBeforeReplace)?;
     let token = hex(&random);
     let signals = tempfile::tempdir().map_err(|_| UpdateError::InstallBeforeReplace)?;
-    let parent = target.parent().unwrap();
+    let parent = target.parent().ok_or(UpdateError::InstallBeforeReplace)?;
     let tx = Path::new("/private/var/tmp").join(format!(".zhiji-update-{token}"));
     let mut child = Command::new("/usr/bin/osascript")
         .args(["-e", AUTHORIZE, "--", TRANSACTION, "zhiji-install"])

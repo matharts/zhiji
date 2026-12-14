@@ -223,14 +223,17 @@ fn section_heading(value: &str, size: f32) -> El {
 /// 创建随字号缩放、左对齐的说明文字。
 fn wrapped<S: 'static>(value: &str, size: f32, ink: ColorToken, leading: f32) -> El {
     static INLINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"`([^`]+)`|\[([^\]]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<>()]+)|(^|[\s(\[])#([0-9]+)\b|\*\*([^*]+)\*\*").unwrap()
+        regex::Regex::new(r"`([^`]+)`|\[([^\]]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<>()]+)|(^|[\s(\[])#([0-9]+)\b|\*\*([^*]+)\*\*")
+            .expect("inline release note pattern is valid")
     });
     let mut text = String::new();
     let mut spans = Vec::new();
     let mut links = Vec::new();
     let mut offset = 0;
     for capture in INLINE.captures_iter(value) {
-        let token = capture.get(0).unwrap();
+        let Some(token) = capture.get(0) else {
+            continue;
+        };
         text.push_str(&t(&value[offset..token.start()]));
         offset = token.end();
         if let Some(prefix) = capture.get(5) {

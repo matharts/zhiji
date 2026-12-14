@@ -1,6 +1,6 @@
 //! 三端使用相同的有界 HTTPS 请求和 Minisign 签名验证。
 
-use super::{DownloadActivity, DownloadSample, Offer, Outcome, PreparedPayload, UpdateError};
+use super::{DownloadActivity, Offer, Outcome, PreparedPayload, ProgressSlot, UpdateError};
 use crate::platform::update_install::ManualReason;
 use crate::task::Cancellation;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -10,7 +10,6 @@ use serde::Deserialize;
 use std::{
     io::Read,
     path::Path,
-    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -328,7 +327,7 @@ pub(super) fn download(
     feed: &ReleaseFeed,
     offer: &Offer,
     cancel: &Cancellation,
-    progress: &Mutex<DownloadSample>,
+    progress: &ProgressSlot,
 ) -> Result<PreparedPayload, UpdateError> {
     let mut url = mirror_asset_url(feed, offer);
     let mut bytes = Vec::new();
@@ -339,13 +338,7 @@ pub(super) fn download(
     let delays = [0, 2, 4, 8, 16, 30];
     for (index, delay) in delays.into_iter().enumerate() {
         if delay != 0 {
-            {
-                let mut sample = progress.lock().unwrap();
-                if (bytes.len() as u64) < sample.received {
-                    sample.record(Instant::now(), bytes.len() as u64, offer.size);
-                }
-                sample.activity = DownloadActivity::Reconnecting;
-            }
+            progress.enter_reconnecting(Instant::now(), bytes.len() as u64, offer.size);
             for _ in 0..delay * 10 {
                 if cancel.is_cancelled() {
                     return Err(UpdateError::Cancelled);
@@ -354,7 +347,7 @@ pub(super) fn download(
             }
         }
         // 连接已开始时恢复下载反馈；保留同一段续传的近五秒样本。
-        progress.lock().unwrap().activity = DownloadActivity::Starting;
+        progress.set_activity(DownloadActivity::Starting);
         let error = match download_from(&url, offer, &mut bytes, cancel, progress) {
             Ok(()) => return prepare(offer, bytes, cancel, progress),
             Err(error) => error,
@@ -363,16 +356,13 @@ pub(super) fn download(
             return Err(UpdateError::Cancelled);
         }
         let detail = progress
-            .lock()
-            .unwrap()
-            .failure_detail
-            .clone()
+            .failure_detail()
             .unwrap_or_else(|| "下载失败".into());
         let remaining = delays.len() - 1 - index;
         if matches!(error, AttemptError::Failed(_)) || remaining == 0 {
             if !previous_sources.is_empty() {
                 previous_sources.push(format!("{source}：{detail}"));
-                progress.lock().unwrap().failure_detail = Some(previous_sources.join("；"));
+                progress.set_failure_detail(previous_sources.join("；"));
             }
             return Err(UpdateError::Download);
         }
@@ -455,7 +445,7 @@ fn download_from(
     offer: &Offer,
     bytes: &mut Vec<u8>,
     cancel: &Cancellation,
-    progress: &Mutex<DownloadSample>,
+    progress: &ProgressSlot,
 ) -> Result<(), AttemptError> {
     let agent = http_client(url)
         .timeout_read(Duration::from_secs(30))
@@ -473,10 +463,7 @@ fn download_from(
                 return Ok(());
             }
             bytes.clear();
-            progress
-                .lock()
-                .unwrap()
-                .record(Instant::now(), 0, offer.size);
+            progress.record(Instant::now(), 0, offer.size);
             continue;
         }
         let mut request = agent
@@ -497,14 +484,14 @@ fn download_from(
             Err(ureq::Error::Status(416, _)) if have > 0 => None,
             Ok(response) => Some(response),
             Err(ureq::Error::Status(code, _)) => {
-                progress.lock().unwrap().failure_detail = Some(format!("HTTP {code}"));
+                progress.set_failure_detail(format!("HTTP {code}"));
                 return Err(match code {
                     429 | 500 | 502 | 503 | 504 => AttemptError::Busy,
                     _ => AttemptError::Failed(UpdateError::Download),
                 });
             }
             Err(ureq::Error::Transport(_)) => {
-                progress.lock().unwrap().failure_detail = Some("无法连接下载服务器".into());
+                progress.set_failure_detail("无法连接下载服务器");
                 return Err(AttemptError::Interrupted);
             }
         };
@@ -518,10 +505,7 @@ fn download_from(
         }
         // 来源不接受已有的片段时，立即不带 Range 重取一次，重新计算速度。
         bytes.clear();
-        progress
-            .lock()
-            .unwrap()
-            .record(Instant::now(), 0, offer.size);
+        progress.record(Instant::now(), 0, offer.size);
     }
 }
 
@@ -530,7 +514,7 @@ pub(super) fn receive_download(
     signed_size: Option<u64>,
     bytes: &mut Vec<u8>,
     cancel: &Cancellation,
-    progress: &Mutex<DownloadSample>,
+    progress: &ProgressSlot,
 ) -> Result<(), UpdateError> {
     let have = bytes.len() as u64;
     let partial = response.status() == 206;
@@ -542,26 +526,23 @@ pub(super) fn receive_download(
         }
         206 if have > 0 => {
             let Some(range) = resume_range(&response, have, signed_size) else {
-                progress.lock().unwrap().failure_detail = Some("服务器返回的续传范围无效".into());
+                progress.set_failure_detail("服务器返回的续传范围无效");
                 bytes.clear();
                 return Err(UpdateError::Download);
             };
             (range.total, Some(range.end + 1))
         }
         _ => {
-            progress.lock().unwrap().failure_detail = Some("下载服务器返回了意外的响应".into());
+            progress.set_failure_detail("下载服务器返回了意外的响应");
             bytes.clear();
             return Err(UpdateError::Download);
         }
     };
     if expected.is_some_and(|n| n > MAX_DOWNLOAD) {
-        progress.lock().unwrap().failure_detail = Some("更新包超过下载上限".into());
+        progress.set_failure_detail("更新包超过下载上限");
         return Err(UpdateError::Download);
     }
-    progress
-        .lock()
-        .unwrap()
-        .record(Instant::now(), bytes.len() as u64, expected);
+    progress.record(Instant::now(), bytes.len() as u64, expected);
     append_bounded(
         response.into_reader(),
         bytes,
@@ -570,32 +551,23 @@ pub(super) fn receive_download(
             .min(signed_size.unwrap_or(MAX_DOWNLOAD)),
         cancel,
         |received, _| {
-            progress
-                .lock()
-                .unwrap()
-                .record(Instant::now(), received, expected);
+            progress.record(Instant::now(), received, expected);
         },
     )
     .inspect_err(|e| match e {
-        UpdateError::Network => {
-            progress.lock().unwrap().failure_detail = Some("下载连接中断".into())
-        }
-        UpdateError::Download => {
-            progress.lock().unwrap().failure_detail = Some("更新包超过允许的长度".into())
-        }
+        UpdateError::Network => progress.set_failure_detail("下载连接中断"),
+        UpdateError::Download => progress.set_failure_detail("更新包超过允许的长度"),
         _ => {}
     })?;
     let received = bytes.len() as u64;
     if body_end.is_some_and(|n| n != received) || partial && expected.is_some_and(|n| received < n)
     {
-        progress.lock().unwrap().failure_detail = Some("下载内容不完整".into());
+        progress.set_failure_detail("下载内容不完整");
         return Err(UpdateError::Network);
     }
     // 完整收到 HTTP 响应但包与签名清单不符时应原位提示，而非按断线自动续传。
     if bytes.is_empty() || signed_size.is_some_and(|n| n != received) {
-        let mut sample = progress.lock().unwrap();
-        sample.activity = DownloadActivity::CheckingSize;
-        sample.failure_detail = Some("下载内容不完整或与签名清单的长度不符".into());
+        progress.fail_size_mismatch();
         return Err(UpdateError::Download);
     }
     Ok(())
@@ -663,24 +635,24 @@ fn prepare(
     offer: &Offer,
     bytes: Vec<u8>,
     cancel: &Cancellation,
-    progress: &Mutex<DownloadSample>,
+    progress: &ProgressSlot,
 ) -> Result<PreparedPayload, UpdateError> {
     if cancel.is_cancelled() {
         return Err(UpdateError::Cancelled);
     }
-    progress.lock().unwrap().activity = DownloadActivity::CheckingSize;
+    progress.set_activity(DownloadActivity::CheckingSize);
     if bytes.is_empty() || offer.size.is_some_and(|n| n != bytes.len() as u64) {
-        progress.lock().unwrap().failure_detail = Some("下载内容不完整".into());
+        progress.set_failure_detail("下载内容不完整");
         return Err(UpdateError::Download);
     }
     #[cfg(not(target_os = "macos"))]
     {
-        progress.lock().unwrap().activity = DownloadActivity::Verifying;
+        progress.set_activity(DownloadActivity::Verifying);
     }
     verify(&bytes, &offer.update.signature, &offer.update.config.pubkey)?;
     #[cfg(target_os = "macos")]
     {
-        progress.lock().unwrap().activity = DownloadActivity::Unpacking;
+        progress.set_activity(DownloadActivity::Unpacking);
         let directory = crate::platform::update_install::stage_mac_archive(
             &bytes,
             &offer.update.version,
@@ -689,7 +661,7 @@ fn prepare(
         if cancel.is_cancelled() {
             return Err(UpdateError::Cancelled);
         }
-        progress.lock().unwrap().activity = DownloadActivity::Verifying;
+        progress.set_activity(DownloadActivity::Verifying);
         crate::platform::update_install::verify_mac_signer(
             &directory.path().join("知几.app"),
             &offer.update.extract_path,
