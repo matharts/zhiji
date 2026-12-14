@@ -50,6 +50,104 @@ pub enum Icon {
 
 const UPDATE_PROGRESS_RADIUS: f32 = 4.85;
 
+const STATIC_ICONS: [Icon; 41] = [
+    Icon::Calendar,
+    Icon::Sparkles,
+    Icon::Columns,
+    Icon::List,
+    Icon::Sidebar,
+    Icon::Sun,
+    Icon::Moon,
+    Icon::Settings,
+    Icon::Export,
+    Icon::Copy,
+    Icon::Close,
+    Icon::Left,
+    Icon::Right,
+    Icon::Down,
+    Icon::Up,
+    Icon::Search,
+    Icon::Globe,
+    Icon::Check,
+    Icon::Update,
+    Icon::UpdateAvailable,
+    Icon::UpdateDownloadStart,
+    Icon::UpdateDownload,
+    Icon::UpdateCheckSize,
+    Icon::UpdateUnpack,
+    Icon::UpdateWaiting,
+    Icon::UpdateRestart,
+    Icon::UpdateReady,
+    Icon::UpdateVerify,
+    Icon::UpdateFailed,
+    Icon::Select,
+    Icon::Rectangle,
+    Icon::Ellipse,
+    Icon::Arrow,
+    Icon::Line,
+    Icon::Pen,
+    Icon::Highlighter,
+    Icon::Text,
+    Icon::Undo,
+    Icon::Redo,
+    Icon::Delete,
+    Icon::More,
+];
+
+impl Icon {
+    /// 返回静态图标在预计算路径表中的索引，动态进度环返回 None。
+    const fn static_index(self) -> Option<usize> {
+        match self {
+            Self::Calendar => Some(0),
+            Self::Sparkles => Some(1),
+            Self::Columns => Some(2),
+            Self::List => Some(3),
+            Self::Sidebar => Some(4),
+            Self::Sun => Some(5),
+            Self::Moon => Some(6),
+            Self::Settings => Some(7),
+            Self::Export => Some(8),
+            Self::Copy => Some(9),
+            Self::Close => Some(10),
+            Self::Left => Some(11),
+            Self::Right => Some(12),
+            Self::Down => Some(13),
+            Self::Up => Some(14),
+            Self::Search => Some(15),
+            Self::Globe => Some(16),
+            Self::Check => Some(17),
+            Self::Update => Some(18),
+            Self::UpdateAvailable => Some(19),
+            Self::UpdateDownloadStart => Some(20),
+            Self::UpdateDownload => Some(21),
+            Self::UpdateProgress(_) => None,
+            Self::UpdateCheckSize => Some(22),
+            Self::UpdateUnpack => Some(23),
+            Self::UpdateWaiting => Some(24),
+            Self::UpdateRestart => Some(25),
+            Self::UpdateReady => Some(26),
+            Self::UpdateVerify => Some(27),
+            Self::UpdateFailed => Some(28),
+            Self::Select => Some(29),
+            Self::Rectangle => Some(30),
+            Self::Ellipse => Some(31),
+            Self::Arrow => Some(32),
+            Self::Line => Some(33),
+            Self::Pen => Some(34),
+            Self::Highlighter => Some(35),
+            Self::Text => Some(36),
+            Self::Undo => Some(37),
+            Self::Redo => Some(38),
+            Self::Delete => Some(39),
+            Self::More => Some(40),
+        }
+    }
+}
+
+/// 预计算所有静态图标在 20×20 设计网格上的居中折线，避免每帧重复三角函数与路径分配。
+static STATIC_PATHS: std::sync::LazyLock<[Vec<Vec<[f32; 2]>>; STATIC_ICONS.len()]> =
+    std::sync::LazyLock::new(|| std::array::from_fn(|index| icon_paths(STATIC_ICONS[index])));
+
 /// 下载进度从圆环顶部顺时针绘制。
 fn update_arc(radius: f32, start_degrees: f32, sweep_degrees: f32) -> Vec<[f32; 2]> {
     let segments = (sweep_degrees / 9.0).ceil().max(1.0) as usize;
@@ -413,13 +511,24 @@ pub fn icon(kind: Icon, size: f32, ink: ColorToken) -> El {
             Icon::UpdateFailed => 2.0,
             _ => 1.45,
         };
+    let ink_color = color(ink);
     let mut shape = Shape::default();
-    for path in icon_paths(kind) {
-        let points = path
-            .into_iter()
-            .map(|[x, y]| [x * scale, y * scale])
-            .collect::<Vec<_>>();
-        shape = shape.stroke_with(points, false, stroke, LineCap::Round, color(ink));
+    if let Some(index) = kind.static_index() {
+        for path in &STATIC_PATHS[index] {
+            let points = path
+                .iter()
+                .map(|&[x, y]| [x * scale, y * scale])
+                .collect::<Vec<_>>();
+            shape = shape.stroke_with(points, false, stroke, LineCap::Round, ink_color);
+        }
+    } else {
+        for mut path in icon_paths(kind) {
+            for point in &mut path {
+                point[0] *= scale;
+                point[1] *= scale;
+            }
+            shape = shape.stroke_with(path, false, stroke, LineCap::Round, ink_color);
+        }
     }
     let glyph = canvas(shape).size(size, size).a11y_hidden();
     if matches!(kind, Icon::UpdateProgress(_)) {
@@ -430,7 +539,7 @@ pub fn icon(kind: Icon, size: f32, ink: ColorToken) -> El {
             .child(
                 el().size(diameter, diameter)
                     .radius(diameter / 2.0)
-                    .border(stroke, color(ink).alpha(0.32)),
+                    .border(stroke, ink_color.alpha(0.32)),
             )
             .child(glyph.absolute(0.0, 0.0))
             .a11y_hidden();

@@ -81,12 +81,14 @@ pub(super) fn inward_tail_cover(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
     let back = [tail[0] - ux * SIZE, tail[1] - uy * SIZE];
     // 与线条平端稍作重叠，避免拼接处出现细缝。
     let front = [tail[0] + ux * ARROW_WIDTH, tail[1] + uy * ARROW_WIDTH];
-    let mut polygon = vec![
-        [back[0] + normal[0], back[1] + normal[1]],
-        [front[0] + normal[0], front[1] + normal[1]],
-        [front[0] - normal[0], front[1] - normal[1]],
-        [back[0] - normal[0], back[1] - normal[1]],
-    ];
+    // 四边形经四条轴对齐边界裁切后顶点数不超过 8，全程在栈上完成裁切。
+    let mut polygon = [[0.0_f32; 2]; 8];
+    polygon[0] = [back[0] + normal[0], back[1] + normal[1]];
+    polygon[1] = [front[0] + normal[0], front[1] + normal[1]];
+    polygon[2] = [front[0] - normal[0], front[1] - normal[1]];
+    polygon[3] = [back[0] - normal[0], back[1] - normal[1]];
+    let mut len = 4usize;
+    let mut next = [[0.0_f32; 2]; 8];
     let low = CENTER_MIN - GRID_WIDTH / 2.0;
     let high = CENTER_MAX + GRID_WIDTH / 2.0;
     for (axis, bound, keep_greater) in [
@@ -95,10 +97,11 @@ pub(super) fn inward_tail_cover(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
         (1, low, true),
         (1, high, false),
     ] {
-        let input = std::mem::take(&mut polygon);
-        let Some(mut previous) = input.last().copied() else {
+        if len == 0 {
             break;
-        };
+        }
+        let mut next_len = 0usize;
+        let mut previous = polygon[len - 1];
         let inside = |point: [f32; 2]| {
             if keep_greater {
                 point[axis] >= bound
@@ -106,21 +109,25 @@ pub(super) fn inward_tail_cover(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
                 point[axis] <= bound
             }
         };
-        for current in input {
+        for &current in &polygon[..len] {
             if inside(previous) != inside(current) {
                 let t = (bound - previous[axis]) / (current[axis] - previous[axis]);
-                polygon.push([
+                next[next_len] = [
                     previous[0] + t * (current[0] - previous[0]),
                     previous[1] + t * (current[1] - previous[1]),
-                ]);
+                ];
+                next_len += 1;
             }
             if inside(current) {
-                polygon.push(current);
+                next[next_len] = current;
+                next_len += 1;
             }
             previous = current;
         }
+        polygon = next;
+        len = next_len;
     }
-    Some(polygon)
+    Some(polygon[..len].to_vec())
 }
 
 /// 按向心或离心类型对齐完整箭头描边和目标边界，零长度线段不生成箭头。
@@ -312,27 +319,35 @@ pub(super) fn outward(
         1 | 2 => {
             let exit = -local_x - 8.0;
             (
-                vec![[8.0, side_start], [8.0, arrow_y], [exit, arrow_y]],
+                vec![
+                    [x + 8.0, y + side_start],
+                    [x + 8.0, y + arrow_y],
+                    [x + exit, y + arrow_y],
+                ],
                 [margin_center, y + arrow_y],
             )
         }
         7 | 8 => {
             let exit = PALACE - local_x + 8.0;
             (
-                vec![[8.0, side_start], [8.0, arrow_y], [exit, arrow_y]],
+                vec![
+                    [x + 8.0, y + side_start],
+                    [x + 8.0, y + arrow_y],
+                    [x + exit, y + arrow_y],
+                ],
                 [SIZE - margin_center, y + arrow_y],
             )
         }
-        3..=6 => (vec![[8.0, 0.0], [8.0, -13.0]], [x + 8.0, margin_center]),
+        3..=6 => (
+            vec![[x + 8.0, y], [x + 8.0, y - 13.0]],
+            [x + 8.0, margin_center],
+        ),
         _ => (
-            vec![[8.0, bottom_start], [8.0, 154.0]],
+            vec![[x + 8.0, y + bottom_start], [x + 8.0, y + 154.0]],
             [x + 8.0, SIZE - margin_center],
         ),
     };
-    (
-        points.into_iter().map(|p| [x + p[0], y + p[1]]).collect(),
-        label_center,
-    )
+    (points, label_center)
 }
 
 #[cfg(test)]

@@ -199,29 +199,52 @@ pub(super) fn bounds(mark: &Mark, measure: impl FnOnce(TextLayout<'_>) -> [f32; 
     }
 }
 
-/// 使用已计算的边界返回缩放柄，避免重复扫描长路径。
-pub(crate) fn handles_with_bounds(mark: &Mark, bounds: Rect) -> Vec<(Handle, Point)> {
+/// 栈上缩放柄缓冲，供悬停检测和缩放热路径零堆分配复用。
+struct HandleList {
+    items: [(Handle, Point); 8],
+    len: usize,
+}
+
+impl HandleList {
+    fn as_slice(&self) -> &[(Handle, Point)] {
+        &self.items[..self.len]
+    }
+}
+
+/// 在栈上生成缩放柄列表，避免悬停检测和拖动缩放时重复分配 Vec。
+fn stack_handles(mark: &Mark, bounds: Rect) -> HandleList {
     match &mark.kind {
         MarkKind::Line(a, b) | MarkKind::Arrow(a, b) => {
-            vec![(Handle::Start, *a), (Handle::End, *b)]
+            let mut items = [(Handle::Start, [0.0; 2]); 8];
+            items[0] = (Handle::Start, *a);
+            items[1] = (Handle::End, *b);
+            HandleList { items, len: 2 }
         }
         _ => {
             let rect = bounds.with_minimum_size();
             let [l, t] = rect.min;
             let [r, b] = rect.max;
             let [x, y] = [(l + r) / 2.0, (t + b) / 2.0];
-            vec![
-                (Handle::NorthWest, [l, t]),
-                (Handle::North, [x, t]),
-                (Handle::NorthEast, [r, t]),
-                (Handle::East, [r, y]),
-                (Handle::SouthEast, [r, b]),
-                (Handle::South, [x, b]),
-                (Handle::SouthWest, [l, b]),
-                (Handle::West, [l, y]),
-            ]
+            HandleList {
+                items: [
+                    (Handle::NorthWest, [l, t]),
+                    (Handle::North, [x, t]),
+                    (Handle::NorthEast, [r, t]),
+                    (Handle::East, [r, y]),
+                    (Handle::SouthEast, [r, b]),
+                    (Handle::South, [x, b]),
+                    (Handle::SouthWest, [l, b]),
+                    (Handle::West, [l, y]),
+                ],
+                len: 8,
+            }
         }
     }
+}
+
+/// 使用已计算的边界返回缩放柄，避免重复扫描长路径。
+pub(crate) fn handles_with_bounds(mark: &Mark, bounds: Rect) -> Vec<(Handle, Point)> {
+    stack_handles(mark, bounds).as_slice().to_vec()
 }
 
 /// 找到容差内最近的缩放柄，为小对象中心保留可拖动区域。
@@ -233,32 +256,36 @@ pub(super) fn handle_at(mark: &Mark, rect: Rect, p: Point) -> Option<Handle> {
     // 小文字和点的缩放柄可能重叠，中心仍须能启动平移。
     if (rect.width() < HANDLE_RADIUS * 2.0 || rect.height() < HANDLE_RADIUS * 2.0)
         && rect.contains(p, 0.0)
-        && distance(center, p) < 2.5
+        && distance_squared(center, p) < 2.5 * 2.5
     {
         return None;
     }
-    handles_with_bounds(mark, rect)
-        .into_iter()
-        .map(|(handle, point)| (handle, distance(point, p)))
-        .filter(|(_, distance)| *distance <= HANDLE_RADIUS)
+    let radius_sq = HANDLE_RADIUS * HANDLE_RADIUS;
+    stack_handles(mark, rect)
+        .as_slice()
+        .iter()
+        .map(|&(handle, point)| (handle, distance_squared(point, p)))
+        .filter(|(_, dist_sq)| *dist_sq <= radius_sq)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(handle, _)| handle)
 }
 
-/// 计算两点的欧氏距离。
-fn distance(a: Point, b: Point) -> f32 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+/// 计算两点的欧氏距离平方，避免在命中热路径中反复求平方根。
+fn distance_squared(a: Point, b: Point) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    dx * dx + dy * dy
 }
 
-/// 求点到有限线段的最短距离，退化线段按单点处理。
-fn distance_to_segment(p: Point, a: Point, b: Point) -> f32 {
+/// 求点到有限线段的最短距离平方，退化线段按单点处理。
+fn distance_to_segment_squared(p: Point, a: Point, b: Point) -> f32 {
     let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     let length_squared = dx * dx + dy * dy;
     if length_squared < f32::EPSILON {
-        return distance(p, a);
+        return distance_squared(p, a);
     }
     let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length_squared).clamp(0.0, 1.0);
-    distance(p, [a[0] + t * dx, a[1] + t * dy])
+    distance_squared(p, [a[0] + t * dx, a[1] + t * dy])
 }
 
 /// 描边半径和点击留量共同决定命中距离。
@@ -274,19 +301,20 @@ pub(super) fn path_may_hit(mark: &Mark, bounds: Rect, position: Point) -> bool {
 /// 按实际描边与容差命中对象，矩形和椭圆空心内部不视为描边命中。
 pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) -> [f32; 2]) -> bool {
     let tolerance = hit_tolerance(mark);
+    let tolerance_sq = tolerance * tolerance;
     match &mark.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
-            distance(p, points[0]) <= tolerance
+            distance_squared(p, points[0]) <= tolerance_sq
         }
         MarkKind::Pen(points) | MarkKind::Highlighter(points) => points
             .windows(2)
-            .any(|pair| distance_to_segment(p, pair[0], pair[1]) <= tolerance),
-        MarkKind::Line(a, b) => distance_to_segment(p, *a, *b) <= tolerance,
+            .any(|pair| distance_to_segment_squared(p, pair[0], pair[1]) <= tolerance_sq),
+        MarkKind::Line(a, b) => distance_to_segment_squared(p, *a, *b) <= tolerance_sq,
         MarkKind::Arrow(a, b) => {
-            distance_to_segment(p, *a, *b) <= tolerance
+            distance_to_segment_squared(p, *a, *b) <= tolerance_sq
                 || arrow_wings(*a, *b).is_some_and(|w| {
-                    distance_to_segment(p, w[0], *b) <= tolerance
-                        || distance_to_segment(p, w[1], *b) <= tolerance
+                    distance_to_segment_squared(p, w[0], *b) <= tolerance_sq
+                        || distance_to_segment_squared(p, w[1], *b) <= tolerance_sq
                 })
         }
         MarkKind::Rectangle(a, b) => {
@@ -303,7 +331,7 @@ pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) ->
             let rx = r.width() / 2.0;
             let ry = r.height() / 2.0;
             if rx < 0.5 || ry < 0.5 {
-                return distance_to_segment(p, *a, *b) <= tolerance;
+                return distance_to_segment_squared(p, *a, *b) <= tolerance_sq;
             }
             let dx = (p[0] - (r.min[0] + r.max[0]) / 2.0) / rx;
             let dy = (p[1] - (r.min[1] + r.max[1]) / 2.0) / ry;
@@ -316,11 +344,13 @@ pub(super) fn hit(mark: &Mark, p: Point, measure: impl FnOnce(TextLayout<'_>) ->
                 return true;
             }
             // 在扁椭圆内部，梯度近似可能漏掉可见描边；只补上实际描边覆盖的部分。
+            let stroke_half = mark.stroke_width / 2.0;
+            let stroke_half_sq = stroke_half * stroke_half;
             let points = ellipse(*a, *b);
             points
                 .iter()
                 .zip(points.iter().cycle().skip(1))
-                .any(|(&a, &b)| distance_to_segment(p, a, b) <= mark.stroke_width / 2.0)
+                .any(|(&a, &b)| distance_to_segment_squared(p, a, b) <= stroke_half_sq)
         }
         MarkKind::Text { .. } => bounds(mark, measure).contains(p, 3.0),
     }
@@ -442,8 +472,9 @@ pub(super) fn resize(
     }
     let original_bounds = bounds(original, &measure);
     let old = original_bounds.with_minimum_size();
-    let Some((_, point)) = handles_with_bounds(original, original_bounds)
-        .into_iter()
+    let Some(&(_, point)) = stack_handles(original, original_bounds)
+        .as_slice()
+        .iter()
         .find(|(kind, _)| *kind == handle)
     else {
         return result;

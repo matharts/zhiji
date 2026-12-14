@@ -131,15 +131,17 @@ impl Drawing {
         fill: Option<ColorToken>,
         border: f32,
     ) {
-        let corners = vec![
-            [x, y],
-            [x + width, y],
-            [x + width, y + height],
-            [x, y + height],
-        ];
         let mut shape = std::mem::take(&mut self.shape);
         if let Some(fill) = fill {
-            shape = shape.fill(corners.clone(), fill.resolve(self.night));
+            shape = shape.fill(
+                vec![
+                    [x, y],
+                    [x + width, y],
+                    [x + width, y + height],
+                    [x, y + height],
+                ],
+                fill.resolve(self.night),
+            );
         }
         if border > 0.0 {
             // Rune 闭合描边使用斜角连接，改用填充条以保持参考 SVG 的方角。
@@ -225,7 +227,7 @@ impl Drawing {
     /// 逐字水平居中并以整列笔画上下边缘垂直居中，保留原有字距。
     fn vertical_labels(
         &mut self,
-        glyphs: impl IntoIterator<Item = String>,
+        glyphs: impl IntoIterator<Item = impl Into<String>>,
         [x, y]: [f32; 2],
         spacing: f32,
         ink: ColorToken,
@@ -235,6 +237,7 @@ impl Drawing {
         let mut top = f32::INFINITY;
         let mut bottom = f32::NEG_INFINITY;
         for (index, value) in glyphs.into_iter().enumerate() {
+            let value = value.into();
             let [left, ink_top, width, height] = ink_bounds(&value, style);
             let row = index as f32 * spacing;
             top = top.min(row + ink_top);
@@ -376,6 +379,7 @@ fn chart_drawing_with_motion(
     inward_label_position: InwardLabelPosition,
 ) -> Drawing {
     let mut out = Drawing {
+        labels: Vec::with_capacity(144),
         night,
         animated,
         // 低倍率文字栅格化时，逐字排版的笔画比高倍率测量结果向上取整。
