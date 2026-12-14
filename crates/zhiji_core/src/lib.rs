@@ -23,18 +23,43 @@ const DECADE_NAMES: [&str; 12] = [
 const YEARLY_NAMES: [&str; 12] = [
     "流命", "流兄", "流夫", "流子", "流財", "流疾", "流遷", "流友", "流官", "流田", "流福", "流父",
 ];
-const WATER_TWO: FiveElement = FiveElement { number: 2, name: "水二局" };
-const WOOD_THREE: FiveElement = FiveElement { number: 3, name: "木三局" };
-const METAL_FOUR: FiveElement = FiveElement { number: 4, name: "金四局" };
-const EARTH_FIVE: FiveElement = FiveElement { number: 5, name: "土五局" };
-const FIRE_SIX: FiveElement = FiveElement { number: 6, name: "火六局" };
+const WATER_TWO: FiveElement = FiveElement {
+    number: 2,
+    name: "水二局",
+};
+const WOOD_THREE: FiveElement = FiveElement {
+    number: 3,
+    name: "木三局",
+};
+const METAL_FOUR: FiveElement = FiveElement {
+    number: 4,
+    name: "金四局",
+};
+const EARTH_FIVE: FiveElement = FiveElement {
+    number: 5,
+    name: "土五局",
+};
+const FIRE_SIX: FiveElement = FiveElement {
+    number: 6,
+    name: "火六局",
+};
 
 const FIVE_ELEMENTS: [[FiveElement; 6]; 5] = [
-    [WATER_TWO, FIRE_SIX, WOOD_THREE, EARTH_FIVE, METAL_FOUR, FIRE_SIX],
-    [FIRE_SIX, EARTH_FIVE, METAL_FOUR, WOOD_THREE, WATER_TWO, EARTH_FIVE],
-    [EARTH_FIVE, WOOD_THREE, WATER_TWO, METAL_FOUR, FIRE_SIX, WOOD_THREE],
-    [WOOD_THREE, METAL_FOUR, FIRE_SIX, WATER_TWO, EARTH_FIVE, METAL_FOUR],
-    [METAL_FOUR, WATER_TWO, EARTH_FIVE, FIRE_SIX, WOOD_THREE, WATER_TWO],
+    [
+        WATER_TWO, FIRE_SIX, WOOD_THREE, EARTH_FIVE, METAL_FOUR, FIRE_SIX,
+    ],
+    [
+        FIRE_SIX, EARTH_FIVE, METAL_FOUR, WOOD_THREE, WATER_TWO, EARTH_FIVE,
+    ],
+    [
+        EARTH_FIVE, WOOD_THREE, WATER_TWO, METAL_FOUR, FIRE_SIX, WOOD_THREE,
+    ],
+    [
+        WOOD_THREE, METAL_FOUR, FIRE_SIX, WATER_TWO, EARTH_FIVE, METAL_FOUR,
+    ],
+    [
+        METAL_FOUR, WATER_TWO, EARTH_FIVE, FIRE_SIX, WOOD_THREE, WATER_TWO,
+    ],
 ];
 const LAIYIN: [u8; 10] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 11];
 /// 从甲开始编号的天干。

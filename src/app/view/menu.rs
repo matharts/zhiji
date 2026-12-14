@@ -195,8 +195,12 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
             .feedback()
             .or_else(|| marking.history_error().map(|error| (false, error)))?
     };
-    let feedback = feedback_toast("marking-feedback", message, pending, success, false)
-        .anchored("mark-more", Side::Top, Align::End, 8.0);
+    let feedback = feedback_toast("marking-feedback", message, pending, success, false).anchored(
+        "mark-more",
+        Side::Top,
+        Align::End,
+        8.0,
+    );
     if !marking.has_rejected_draw() || marking.text().is_some() {
         return Some(feedback);
     }

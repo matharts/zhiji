@@ -1,8 +1,7 @@
 //! macOS 应用包定位、归档校验、代码签名核验与暂存替换。
 
 use super::{
-    InstallMode, Installed, ManualReason, authorized,
-    restart_command,
+    InstallMode, Installed, ManualReason, authorized, restart_command,
     unix::{copy_tree, exchange, replaceable_parent, with_recovery_checked},
 };
 use crate::updates::UpdateError;

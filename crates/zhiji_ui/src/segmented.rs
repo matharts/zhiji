@@ -87,15 +87,15 @@ impl Segmented {
         spec: SelectionIndicator,
     ) -> Self {
         if let Some(index) = index {
-            let mut indicator =
-                el().key(key)
-                    .size(spec.width, spec.height)
-                    .radius(spec.radius)
-                    .fill(color(if self.neutral {
-                        ColorToken::Canvas
-                    } else {
-                        ColorToken::AccentSurface
-                    }));
+            let mut indicator = el()
+                .key(key)
+                .size(spec.width, spec.height)
+                .radius(spec.radius)
+                .fill(color(if self.neutral {
+                    ColorToken::Canvas
+                } else {
+                    ColorToken::AccentSurface
+                }));
             if !spec.borderless {
                 indicator = indicator.border(1.0, color(ColorToken::BorderSoft));
             }

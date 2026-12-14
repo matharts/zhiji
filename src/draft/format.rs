@@ -208,18 +208,24 @@ macro_rules! mirror_enum_from {
     };
 }
 
-mirror_struct_from!(Display, DraftDisplay {
-    direct: [laiyin, stem, branch, palace, yearly, birth, self_transform],
-    into: [self_direction],
-    vec: [],
-});
+mirror_struct_from!(
+    Display,
+    DraftDisplay {
+        direct: [laiyin, stem, branch, palace, yearly, birth, self_transform],
+        into: [self_direction],
+        vec: [],
+    }
+);
 
-mirror_enum_from!(SelfDirection, DraftSelfDirection {
-    All,
-    None,
-    Inward,
-    Outward,
-});
+mirror_enum_from!(
+    SelfDirection,
+    DraftSelfDirection {
+        All,
+        None,
+        Inward,
+        Outward,
+    }
+);
 
 impl From<Palette> for DraftPalette {
     /// 按四化顺序把调色板转换为磁盘数组。
@@ -247,11 +253,14 @@ impl From<DraftPalette> for Palette {
     }
 }
 
-mirror_struct_from!(Mark, DraftMark {
-    direct: [stroke_width],
-    into: [ink, weight, kind],
-    vec: [],
-});
+mirror_struct_from!(
+    Mark,
+    DraftMark {
+        direct: [stroke_width],
+        into: [ink, weight, kind],
+        vec: [],
+    }
+);
 
 mirror_enum_from!(Ink, DraftInk {
     Red,
@@ -269,11 +278,14 @@ mirror_enum_from!(Ink, DraftInk {
     Custom(red, green, blue),
 });
 
-mirror_enum_from!(Weight, DraftWeight {
-    Thin,
-    Medium,
-    Thick,
-});
+mirror_enum_from!(
+    Weight,
+    DraftWeight {
+        Thin,
+        Medium,
+        Thick,
+    }
+);
 
 mirror_enum_from!(MarkKind, DraftMarkKind {
     Pen(points),
@@ -285,11 +297,14 @@ mirror_enum_from!(MarkKind, DraftMarkKind {
     Text { origin, value, size },
 });
 
-mirror_struct_from!(Comment, DraftComment {
-    direct: [position, title, body, visible],
-    into: [],
-    vec: [marks],
-});
+mirror_struct_from!(
+    Comment,
+    DraftComment {
+        direct: [position, title, body, visible],
+        into: [],
+        vec: [marks],
+    }
+);
 
 #[cfg(test)]
 #[path = "../../tests/unit/draft/format.rs"]
