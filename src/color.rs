@@ -5,10 +5,9 @@ use zhiji_core::Transformation;
 use crate::transformation;
 
 /// 256 级 sRGB 字节到线性浮点色值的查找表，避免反复调用 powf(2.4)。
-static SRGB_DECODE_LUT: std::sync::LazyLock<[f32; 256]> =
-    std::sync::LazyLock::new(|| {
-        std::array::from_fn(|channel| rune::color::srgb_decode(channel as f32 / 255.0))
-    });
+static SRGB_DECODE_LUT: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|channel| rune::color::srgb_decode(channel as f32 / 255.0))
+});
 
 impl From<Rgb> for rune::Color {
     /// 将存储的 sRGB 字节通过查找表解码为 Rune 使用的线性色值。

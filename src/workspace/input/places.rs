@@ -646,9 +646,7 @@ impl PlaceCatalog {
                             None => city.name.as_str(),
                             Some(county_index) => city.counties[county_index].name.as_str(),
                         };
-                        let name_hit = queries
-                            .iter()
-                            .any(|query| entry.name_lower.contains(query));
+                        let name_hit = queries.iter().any(|query| entry.name_lower.contains(query));
                         candidates.push((name_hit, index, name, entry.context.as_str()));
                     }
                 }
@@ -698,9 +696,7 @@ impl PlaceCatalog {
                         .iter()
                         .any(|query| entry.search_text.contains(query))
                     {
-                        let name_hit = queries
-                            .iter()
-                            .any(|query| entry.name_lower.contains(query));
+                        let name_hit = queries.iter().any(|query| entry.name_lower.contains(query));
                         candidates.push((
                             name_hit,
                             index,

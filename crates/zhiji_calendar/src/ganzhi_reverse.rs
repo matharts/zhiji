@@ -374,11 +374,7 @@ pub fn reverse_birth_pillars_cancellable(
         let branch = i64::from(target.hour.branch());
         let zi_slots = [(0, 3600), (23 * 3600, DAY)];
         let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
-        let slots: &[(i64, i64)] = if branch == 0 {
-            &zi_slots
-        } else {
-            &single_slot
-        };
+        let slots: &[(i64, i64)] = if branch == 0 { &zi_slots } else { &single_slot };
         for &(a, b) in slots {
             let begin = solar_lower_bound(i64::from(jdn) * DAY + a, longitude)?;
             let finish = solar_lower_bound(i64::from(jdn) * DAY + b, longitude)?;
@@ -496,11 +492,7 @@ pub fn reverse_four_pillars(
         let branch = i64::from(target.hour.branch());
         let zi_slots = [(0, 3600), (23 * 3600, DAY)];
         let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
-        let slots: &[(i64, i64)] = if branch == 0 {
-            &zi_slots
-        } else {
-            &single_slot
-        };
+        let slots: &[(i64, i64)] = if branch == 0 { &zi_slots } else { &single_slot };
         for &(a, b) in slots {
             let mut cuts = Vec::with_capacity(4);
             cuts.push(day + a);
