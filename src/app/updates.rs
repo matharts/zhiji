@@ -175,11 +175,7 @@ impl AppState {
         let UpdateStatus::ManualDownload { release, .. } = self.updates.status() else {
             return false;
         };
-        tx.open_url(&format!(
-            "https://github.com/matharts/zhiji/releases/tag/v{}",
-            release.version
-        ))
-        .expect("signed release has a semantic version");
+        let _ = tx.open_url(&release_tag_url(&release.version));
         true
     }
 
@@ -244,10 +240,7 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
                 })
                 .child(notes.restart_summary::<AppState>())
         } else {
-            let url = format!(
-                "https://github.com/matharts/zhiji/releases/tag/v{}",
-                release.version
-            );
+            let url = release_tag_url(&release.version);
             rune::col()
                 .gap(8.0)
                 .child(label("此版本未提供更新说明。", 14.0, ColorToken::InkBody))
@@ -367,4 +360,8 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
             .child(label(message, 13.0, ColorToken::InkBody).a11y_hidden())
             .anchored("open-settings", Side::Bottom, Align::End, 6.0)
     })
+}
+
+fn release_tag_url(version: &str) -> String {
+    format!("https://github.com/matharts/zhiji/releases/tag/v{version}")
 }
