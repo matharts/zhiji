@@ -131,58 +131,16 @@ fn chart_summary(state: &AppState) -> El {
         )
 }
 
-/// 解析主题、字号和动效环境，组合工作区及各功能弹层。
-pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    crate::fonts::begin_frame(state.workspace.chinese_variant().tag());
-    let _locale = crate::i18n::scope(state.workspace.chinese_variant());
-    let night = state.workspace.appearance().resolve(cx.system_dark());
-    state.workspace.set_effective_night(night);
-    let _theme = zhiji_ui::theme_scope(night);
-    // Windows 窗口按钮跟随应用实际主题，避免系统深色模式下在浅色标题栏绘制白色图标。
-    cx.caption_color(zhiji_ui::color(zhiji_ui::ColorToken::InkNavigation));
-    let _font_scale = zhiji_ui::font_scope(state.workspace.ui_scale().factor());
-    cx.reduced_motion(state.workspace.motion().resolve(cx.system_reduced_motion()));
-    let collapsed = state.workspace.presentation().sidebar_collapsed();
-    let background = zhiji_ui::color(zhiji_ui::ColorToken::Window);
-    let window_width = cx
-        .layout_size("window-root")
-        .map(|size| size[0])
-        .or(state.window_size.map(|size| size.0))
-        .unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE.0);
-    let columns = WorkspaceColumns::new(window_width, collapsed);
-    let chart_layout = if collapsed {
-        cx.layout_with("chart-pane", move |[_, _, width, height]| {
-            chart::Layout::fit_collapsed(width, height - marking_toolbar::RESERVED_HEIGHT)
-        })
-    } else {
-        cx.layout_with("chart-pane", move |[_, _, width, height]| {
-            let fit = chart::Layout::fit(width, height - marking_toolbar::RESERVED_HEIGHT);
-            let expanded = chart::Layout::fit_expanded(
-                width - CHART_SIDE_CLEARANCE,
-                height - marking_toolbar::RESERVED_HEIGHT - CHART_VERTICAL_CLEARANCE,
-            );
-            if expanded.side() > fit.side() {
-                expanded
-            } else {
-                fit
-            }
-        })
-    }
-    .unwrap_or_default();
-    let pane_height = cx.layout_size("chart-pane").map_or(800.0, |size| size[1]);
-    let chart_top = (pane_height - chart_layout.side() - marking_toolbar::RESERVED_HEIGHT) / 2.0;
-    // 为上方摘要留空间时保持放大命盘完整。
-    let collapsed_shift = if collapsed {
-        (42.0 - chart_top).clamp(0.0, 18.0)
-    } else {
-        0.0
-    };
-    let chart_shift = if collapsed {
-        collapsed_shift
-    } else {
-        (pane_height - chart_top - chart_layout.side() - marking_toolbar::RESERVED_HEIGHT)
-            .clamp(0.0, 24.0)
-    };
+/// 构建主工作区两栏：居中命盘区与可选侧栏（设置面板或排盘控制）。
+fn workspace_content(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    columns: WorkspaceColumns,
+    chart_layout: chart::Layout,
+    chart_shift: f32,
+    collapsed: bool,
+    background: rune::Color,
+) -> El {
     // 侧栏变化可触发命盘动画，直接调整窗口尺寸必须即时跟随指针。
     let window_is_resizing = cx
         .layout_size("window-root")
@@ -250,108 +208,46 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(panel.w_full().transition(page_transition)),
         );
     }
-    let mut root = el()
-        .key("window-root")
-        .w_full()
-        .h_full()
-        .fill(background)
-        .on_screen_layout(|state: &mut AppState, [x, y, _, _]| {
-            state.window_position = Some((x, y));
-        })
-        .on_layout_tx(|state: &mut AppState, [_, _, width, height], tx| {
-            let restored_size = state.take_pending_window_size();
-            if let Some(size) = restored_size {
-                tx.resize_window_instant(size);
-            }
-            if state
-                .window_size
-                .replace((width, height))
-                .is_some_and(|old| (old.0 - width).abs() > 0.5 || (old.1 - height).abs() > 0.5)
-            {
-                state.workspace.stop_layout_animation();
-                tx.instant();
-            } else if restored_size.is_some() {
-                tx.instant();
-            } else {
-                tx.live_only();
-            }
-        });
-    if state.workspace.color_editor().active_target().is_some()
-        || state.workspace.marking().text().is_some()
-        || state.workspace.marking().palette_open()
-    {
-        root = root.child(
-            el().key("dismiss-color")
-                .transition(Transition::none())
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .role("none")
-                .on_press_tx(|state: &mut AppState, tx| {
-                    state.workspace.finish_transient_edits();
-                    tx.instant();
-                }),
-        );
+    content
+}
+
+/// 叠加批注侧栏索引、悬停预览及操作菜单；不参与命盘布局计算。
+fn attach_comment_layers(
+    mut root: El,
+    state: &AppState,
+    columns: WorkspaceColumns,
+    chart_layout: chart::Layout,
+    chart_y: f32,
+    viewport: [f32; 2],
+) -> El {
+    if !state.workspace.comments_visible() {
+        return root;
     }
-    let draft_status = state.restart_draft_status();
-    // 保存回执和文件名共用标题行。只在两行过近时下移摘要，保持命盘和 A 位原位。
-    let summary_gap = if draft_status.is_some() {
-        (chart_top + chart_shift - SUMMARY_HEIGHT - (TITLEBAR_HEIGHT - 8.0)).min(12.0)
-    } else {
-        12.0
-    };
-    root = root
-        .child(content)
-        .child(titlebar::render(
-            state,
-            cx.chrome_insets(),
-            columns,
-            draft_status,
-        ))
-        .child(chart_summary(state).anchored(
-            "chart-workspace",
-            Side::Top,
-            Align::Center,
-            summary_gap,
-        ))
-        .child(
-            marking_toolbar::render(
-                state.workspace.marking(),
-                toolbar_action,
-                export_control::button(
-                    state.tasks.export.is_busy(),
-                    state.tasks.export.is_busy() || state.document.is_busy(),
-                    TOOLBAR_BUTTON_SIZE,
-                    AppState::request_export,
-                ),
-                export_control::feedback(state.tasks.export.status()),
-                ((chart_layout.side() - TOOLBAR_SPREAD_START) / TOOLBAR_SPREAD_RANGE)
-                    .clamp(0.0, 1.0),
-            )
-            .anchored("chart-toolbar-anchor", Side::Top, Align::Center, 0.0),
-        );
-    if state.workspace.comments_visible() {
-        // 索引和预览叠在已有留白上，批注状态不参与命盘布局计算。
-        let side = chart_layout.side();
-        let chart_left = (columns.chart_width() - side) / 2.0;
-        let (rail, preview_side) = comments::rail::<AppState>(
-            &state.workspace,
-            [chart_left, chart_top + chart_shift],
-            side,
-            marking_toolbar::RESERVED_HEIGHT - marking_toolbar::HEIGHT,
-        );
-        root = root.child(rail);
-        if let Some(preview) = comments::preview::<AppState>(
-            &state.workspace,
-            [window_width, pane_height],
-            preview_side,
-        ) {
-            root = root.child(preview);
-        }
-        if let Some(menu) = comments::actions_menu::<AppState>(&state.workspace) {
-            root = root.child(menu);
-        }
+    let side = chart_layout.side();
+    let chart_left = (columns.chart_width() - side) / 2.0;
+    let (rail, preview_side) = comments::rail::<AppState>(
+        &state.workspace,
+        [chart_left, chart_y],
+        side,
+        marking_toolbar::RESERVED_HEIGHT - marking_toolbar::HEIGHT,
+    );
+    root = root.child(rail);
+    if let Some(preview) = comments::preview::<AppState>(&state.workspace, viewport, preview_side) {
+        root = root.child(preview);
     }
+    if let Some(menu) = comments::actions_menu::<AppState>(&state.workspace) {
+        root = root.child(menu);
+    }
+    root
+}
+
+/// 叠加右键/更多/占卜菜单、操作反馈条、更新浮层及设置未保存提示。
+fn attach_menus_and_feedback(
+    mut root: El,
+    state: &AppState,
+    draft_status: Option<super::files::RestartDraftStatus>,
+    viewport: [f32; 2],
+) -> El {
     if state.workspace.menu_open() && state.workspace.divination_menu().is_none() {
         root = root.child(
             el().key("dismiss-marking-menu")
@@ -399,7 +295,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(feedback) = menu::document_feedback(state, draft_status.is_some()) {
         root = root.child(feedback);
     }
-    if let Some(update) = crate::app::updates::overlay(state, [window_width, pane_height]) {
+    if let Some(update) = crate::app::updates::overlay(state, viewport) {
         root = root.child(update);
     }
     if state.preferences_error {
@@ -437,6 +333,11 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     {
         root = root.child(feedback);
     }
+    root
+}
+
+/// 叠加标注调色盘、自定义取色器以及偏好配色弹层。
+fn attach_color_and_palette_overlays(mut root: El, state: &AppState, cx: &Cx<AppState>) -> El {
     if let Some(palette) = marking_toolbar::palette(
         state.workspace.marking(),
         toolbar_action,
@@ -463,6 +364,11 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
             root = root.child(menu.focus_return("color-format"));
         }
     }
+    root
+}
+
+/// 按层叠顺序叠加导出、草稿、批注、日期取数、帮助与未保存确认弹窗。
+fn attach_modal_dialogs(mut root: El, state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(confirmation) = export_confirm::render(
         state.tasks.export.conflict(),
         AppState::confirm_export,
@@ -494,25 +400,181 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(dialog) = crate::app::preferences::dialog(state) {
         root = root.child(dialog);
     }
-    if state.launch.active() {
-        // 开场目标跟随实际绘制偏移和缩放，布局读取本身不含偏移。
-        let pane_rect = cx.window_layout("chart-pane").unwrap_or([
-            0.0,
-            0.0,
-            columns.chart_width(),
-            pane_height,
-        ]);
-        let factor = chart_layout.side() / chart::SIZE;
-        let launch_target = [
-            pane_rect[0] + (pane_rect[2] - chart_layout.side()) / 2.0 + 30.0 * factor,
-            pane_rect[1] + chart_top + chart_shift + 30.0 * factor,
-            600.0 * factor,
-            600.0 * factor,
-        ];
-        if let Some(launch) = crate::app::launch::overlay(state, cx, launch_target) {
-            root = root.child(launch);
-        }
+    root
+}
+
+/// 叠加首次启动或重播时的开场动画层，对齐实际命盘绘制区域。
+fn attach_launch_overlay(
+    mut root: El,
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    columns: WorkspaceColumns,
+    chart_layout: chart::Layout,
+    chart_y: f32,
+    pane_height: f32,
+) -> El {
+    if !state.launch.active() {
+        return root;
     }
+    let pane_rect =
+        cx.window_layout("chart-pane")
+            .unwrap_or([0.0, 0.0, columns.chart_width(), pane_height]);
+    let factor = chart_layout.side() / chart::SIZE;
+    let launch_target = [
+        pane_rect[0] + (pane_rect[2] - chart_layout.side()) / 2.0 + 30.0 * factor,
+        pane_rect[1] + chart_y + 30.0 * factor,
+        600.0 * factor,
+        600.0 * factor,
+    ];
+    if let Some(launch) = crate::app::launch::overlay(state, cx, launch_target) {
+        root = root.child(launch);
+    }
+    root
+}
+
+/// 解析主题、字号和动效环境，组合工作区及各功能弹层。
+pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    crate::fonts::begin_frame(state.workspace.chinese_variant().tag());
+    let _locale = crate::i18n::scope(state.workspace.chinese_variant());
+    let night = state.workspace.appearance().resolve(cx.system_dark());
+    state.workspace.set_effective_night(night);
+    let _theme = zhiji_ui::theme_scope(night);
+    // Windows 窗口按钮跟随应用实际主题，避免系统深色模式下在浅色标题栏绘制白色图标。
+    cx.caption_color(zhiji_ui::color(zhiji_ui::ColorToken::InkNavigation));
+    let _font_scale = zhiji_ui::font_scope(state.workspace.ui_scale().factor());
+    cx.reduced_motion(state.workspace.motion().resolve(cx.system_reduced_motion()));
+    let collapsed = state.workspace.presentation().sidebar_collapsed();
+    let background = zhiji_ui::color(zhiji_ui::ColorToken::Window);
+    let window_width = cx
+        .layout_size("window-root")
+        .map(|size| size[0])
+        .or(state.window_size.map(|size| size.0))
+        .unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE.0);
+    let columns = WorkspaceColumns::new(window_width, collapsed);
+    let chart_layout = if collapsed {
+        cx.layout_with("chart-pane", move |[_, _, width, height]| {
+            chart::Layout::fit_collapsed(width, height - marking_toolbar::RESERVED_HEIGHT)
+        })
+    } else {
+        cx.layout_with("chart-pane", move |[_, _, width, height]| {
+            let fit = chart::Layout::fit(width, height - marking_toolbar::RESERVED_HEIGHT);
+            let expanded = chart::Layout::fit_expanded(
+                width - CHART_SIDE_CLEARANCE,
+                height - marking_toolbar::RESERVED_HEIGHT - CHART_VERTICAL_CLEARANCE,
+            );
+            if expanded.side() > fit.side() {
+                expanded
+            } else {
+                fit
+            }
+        })
+    }
+    .unwrap_or_default();
+    let pane_height = cx.layout_size("chart-pane").map_or(800.0, |size| size[1]);
+    let chart_top = (pane_height - chart_layout.side() - marking_toolbar::RESERVED_HEIGHT) / 2.0;
+    // 为上方摘要留空间时保持放大命盘完整。
+    let chart_shift = if collapsed {
+        (42.0 - chart_top).clamp(0.0, 18.0)
+    } else {
+        (pane_height - chart_top - chart_layout.side() - marking_toolbar::RESERVED_HEIGHT)
+            .clamp(0.0, 24.0)
+    };
+    let chart_y = chart_top + chart_shift;
+    let content = workspace_content(
+        state,
+        cx,
+        columns,
+        chart_layout,
+        chart_shift,
+        collapsed,
+        background,
+    );
+    let mut root = el()
+        .key("window-root")
+        .w_full()
+        .h_full()
+        .fill(background)
+        .on_screen_layout(|state: &mut AppState, [x, y, _, _]| {
+            state.window_position = Some((x, y));
+        })
+        .on_layout_tx(|state: &mut AppState, [_, _, width, height], tx| {
+            let restored_size = state.take_pending_window_size();
+            if let Some(size) = restored_size {
+                tx.resize_window_instant(size);
+            }
+            if state
+                .window_size
+                .replace((width, height))
+                .is_some_and(|old| (old.0 - width).abs() > 0.5 || (old.1 - height).abs() > 0.5)
+            {
+                state.workspace.stop_layout_animation();
+                tx.instant();
+            } else if restored_size.is_some() {
+                tx.instant();
+            } else {
+                tx.live_only();
+            }
+        });
+    if state.workspace.color_editor().active_target().is_some()
+        || state.workspace.marking().text().is_some()
+        || state.workspace.marking().palette_open()
+    {
+        root = root.child(
+            el().key("dismiss-color")
+                .transition(Transition::none())
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .role("none")
+                .on_press_tx(|state: &mut AppState, tx| {
+                    state.workspace.finish_transient_edits();
+                    tx.instant();
+                }),
+        );
+    }
+    let draft_status = state.restart_draft_status();
+    // 保存回执和文件名共用标题行。只在两行过近时下移摘要，保持命盘和 A 位原位。
+    let summary_gap = if draft_status.is_some() {
+        (chart_y - SUMMARY_HEIGHT - (TITLEBAR_HEIGHT - 8.0)).min(12.0)
+    } else {
+        12.0
+    };
+    let viewport = [window_width, pane_height];
+    root = root
+        .child(content)
+        .child(titlebar::render(
+            state,
+            cx.chrome_insets(),
+            columns,
+            draft_status,
+        ))
+        .child(chart_summary(state).anchored(
+            "chart-workspace",
+            Side::Top,
+            Align::Center,
+            summary_gap,
+        ))
+        .child(
+            marking_toolbar::render(
+                state.workspace.marking(),
+                toolbar_action,
+                export_control::button(
+                    state.tasks.export.is_busy(),
+                    state.tasks.export.is_busy() || state.document.is_busy(),
+                    TOOLBAR_BUTTON_SIZE,
+                    AppState::request_export,
+                ),
+                export_control::feedback(state.tasks.export.status()),
+                ((chart_layout.side() - TOOLBAR_SPREAD_START) / TOOLBAR_SPREAD_RANGE)
+                    .clamp(0.0, 1.0),
+            )
+            .anchored("chart-toolbar-anchor", Side::Top, Align::Center, 0.0),
+        );
+    root = attach_comment_layers(root, state, columns, chart_layout, chart_y, viewport);
+    root = attach_menus_and_feedback(root, state, draft_status, viewport);
+    root = attach_color_and_palette_overlays(root, state, cx);
+    root = attach_modal_dialogs(root, state, cx);
+    root = attach_launch_overlay(root, state, cx, columns, chart_layout, chart_y, pane_height);
     if matches!(
         state.updates.status(),
         crate::updates::UpdateStatus::Installing

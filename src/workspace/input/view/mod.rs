@@ -6,7 +6,9 @@ mod solar;
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use rune::{Cx, El, Key, Phase, ScrollSpec, Spring, SpringPair, Transition, Vec2, col, el, row};
 use zhiji_core::Gender;
-use zhiji_ui::{Button, ChoiceOption, ColorToken, IconButton, ModalDialog, Segmented};
+use zhiji_ui::{
+    Button, ChoiceOption, ColorToken, IconButton, ModalDialog, Segmented, SelectionIndicator,
+};
 
 use super::{
     InputEditorHost, InputStep, SubmitOutcome,
@@ -502,11 +504,13 @@ fn mode_row<S: InputEditorHost>(state: &S, width: f32) -> El {
                 DateMode::Lunar => 1,
                 DateMode::Pillars => 2,
             }),
-            5.0,
-            (mode_width - 8.0) / 3.0,
-            30.0,
-            (mode_width - 8.0) / 3.0 + 2.0,
-            true,
+            SelectionIndicator {
+                radius: 5.0,
+                width: (mode_width - 8.0) / 3.0,
+                height: 30.0,
+                pitch: (mode_width - 8.0) / 3.0 + 2.0,
+                borderless: true,
+            },
         );
     for (mode, key, title) in [
         (DateMode::Solar, "solar", "公历"),

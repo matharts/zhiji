@@ -1,6 +1,6 @@
 use rune::{
-    Align, Color, Effect, El, Key, LineCap, Shape, Side, Spring, SpringPair, Transition, canvas,
-    col, el, row,
+    Align, Color, Effect, El, Key, LineCap, Shape, Side, Spring, SpringPair, TextEdit, Transition,
+    canvas, col, el, row,
 };
 
 use super::super::{ColorEditorHost, PreferencesHost};
@@ -242,27 +242,25 @@ fn color_stepper<S: ColorEditorHost>(field: NumberField, width: f32) -> El {
     )
 }
 
-/// 按 RGB 或 HSB 格式生成通道输入框及其范围名称。
-fn color_channel_field<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-    channel: Channel,
-    hovered: bool,
+struct InputSpec<'a> {
+    edit: &'a TextEdit,
+    key: String,
+    width: f32,
+    px: f32,
+    accessible: &'static str,
+}
+
+/// 构建共享样式的颜色单行文本输入框。
+fn styled_color_input<S: ColorEditorHost>(
+    spec: InputSpec<'_>,
+    field: ColorField,
+    submit: bool,
 ) -> El {
-    let index = channel.index();
-    let accessible = match (picker.format, index) {
-        (Format::Rgb, 0) => "红色通道",
-        (Format::Rgb, 1) => "绿色通道",
-        (Format::Rgb, _) => "蓝色通道",
-        (Format::Hsb, 0) => "色相角度",
-        (Format::Hsb, 1) => "饱和度百分比",
-        (Format::Hsb, _) => "亮度百分比",
-        (Format::Hex, _) => unreachable!(),
-    };
-    let mut field = bind_text_input::<S>(
-        input(&picker.channel_edits[index], font(12.0, 400.0))
-            .key(format!("color-channel-{index}"))
-            .size(35.0, 24.0)
-            .px(3.0)
+    bind_text_input::<S>(
+        input(spec.edit, font(12.0, 400.0))
+            .key(spec.key)
+            .size(spec.width, 24.0)
+            .px(spec.px)
             .pt(COLOR_INPUT_TOP_INSET)
             .single_line()
             .fill(color(ColorToken::Canvas))
@@ -270,36 +268,81 @@ fn color_channel_field<S: ColorEditorHost>(
             .border(1.0, color(ColorToken::Border))
             .color(color(ColorToken::InkTitle))
             .role("textbox")
-            .local_label(accessible),
-        ColorField::Channel(channel),
-        true,
+            .local_label(spec.accessible),
+        field,
+        submit,
     )
-    .on_input_key(move |state: &mut S, event, tx| {
-        let delta = match event.key {
-            Key::Up => 1,
-            Key::Down => -1,
-            _ => return false,
-        };
-        state
-            .edit_colors()
-            .step(ColorField::Channel(channel), delta);
-        tx.instant();
-        true
-    });
-    if picker.format == Format::Hsb
-        && index != 0
-        && !picker.channel_edits[index].text.ends_with('%')
-    {
-        field = field.child(
+}
+
+/// 构建支持方向键步进、可选百分号后缀与悬停步进器的数值输入框。
+fn number_input_field<S: ColorEditorHost>(
+    spec: InputSpec<'_>,
+    field: NumberField,
+    percent_x: Option<f32>,
+    hovered: bool,
+) -> El {
+    let width = spec.width;
+    let show_percent = percent_x.filter(|_| !spec.edit.text.ends_with('%'));
+    let color_field = field.color_field();
+    let mut element = styled_color_input::<S>(spec, color_field, true).on_input_key(
+        move |state: &mut S, event, tx| {
+            let delta = match event.key {
+                Key::Up => 1,
+                Key::Down => -1,
+                _ => return false,
+            };
+            state.edit_colors().step(color_field, delta);
+            tx.instant();
+            true
+        },
+    );
+    if let Some(x) = show_percent {
+        element = element.child(
             regular_label("%", 10.0, ColorToken::InkHint)
-                .absolute(25.0, 6.0)
+                .absolute(x, 6.0)
                 .a11y_hidden(),
         );
     }
     if hovered {
-        field = field.child(color_stepper::<S>(NumberField::Channel(channel), 35.0));
+        element = element.child(color_stepper::<S>(field, width));
     }
-    color_field_hover::<S>(field, ColorField::Channel(channel))
+    color_field_hover::<S>(element, color_field)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChannelFormat {
+    Rgb,
+    Hsb,
+}
+
+/// 按 RGB 或 HSB 格式生成通道输入框及其范围名称。
+fn color_channel_field<S: ColorEditorHost>(
+    picker: &crate::preferences::color_editor::PickerView<'_>,
+    format: ChannelFormat,
+    channel: Channel,
+    hovered: bool,
+) -> El {
+    let index = channel.index();
+    let accessible = match (format, index) {
+        (ChannelFormat::Rgb, 0) => "红色通道",
+        (ChannelFormat::Rgb, 1) => "绿色通道",
+        (ChannelFormat::Rgb, _) => "蓝色通道",
+        (ChannelFormat::Hsb, 0) => "色相角度",
+        (ChannelFormat::Hsb, 1) => "饱和度百分比",
+        (ChannelFormat::Hsb, _) => "亮度百分比",
+    };
+    number_input_field::<S>(
+        InputSpec {
+            edit: &picker.channel_edits[index],
+            key: format!("color-channel-{index}"),
+            width: 35.0,
+            px: 3.0,
+            accessible,
+        },
+        NumberField::Channel(channel),
+        (format == ChannelFormat::Hsb && index != 0).then_some(25.0),
+        hovered,
+    )
 }
 
 /// 格式菜单展开时提供可键盘选择的颜色格式列表。
@@ -458,26 +501,21 @@ fn opacity_slider<S: ColorEditorHost>(
 
 /// 构建十六进制输入及固定井号装饰，编辑状态仍由业务层持有。
 fn hex_input<S: ColorEditorHost>(picker: &crate::preferences::color_editor::PickerView<'_>) -> El {
-    bind_text_input::<S>(
-        input(picker.edit, font(12.0, 400.0))
-            .key("color-hex")
-            .size(113.0, 24.0)
-            .px(20.0)
-            .pt(COLOR_INPUT_TOP_INSET)
-            .single_line()
-            .fill(color(ColorToken::Canvas))
-            .radius(4.0)
-            .border(1.0, color(ColorToken::Border))
-            .color(color(ColorToken::InkTitle))
-            .role("textbox")
-            .local_label("十六进制颜色")
-            .child(
-                regular_label("#", 12.0, ColorToken::InkPlaceholder)
-                    .absolute(8.0, 6.0)
-                    .a11y_hidden(),
-            ),
+    styled_color_input::<S>(
+        InputSpec {
+            edit: picker.edit,
+            key: "color-hex".to_owned(),
+            width: 113.0,
+            px: 20.0,
+            accessible: "十六进制颜色",
+        },
         ColorField::Hex,
         false,
+    )
+    .child(
+        regular_label("#", 12.0, ColorToken::InkPlaceholder)
+            .absolute(8.0, 6.0)
+            .a11y_hidden(),
     )
 }
 
@@ -486,43 +524,18 @@ fn opacity_input<S: ColorEditorHost>(
     picker: &crate::preferences::color_editor::PickerView<'_>,
     hovered: bool,
 ) -> El {
-    let mut opacity_field = bind_text_input::<S>(
-        input(picker.opacity_edit, font(12.0, 400.0))
-            .key("color-opacity-text")
-            .size(44.0, 24.0)
-            .px(4.0)
-            .pt(COLOR_INPUT_TOP_INSET)
-            .single_line()
-            .fill(color(ColorToken::Canvas))
-            .radius(4.0)
-            .border(1.0, color(ColorToken::Border))
-            .color(color(ColorToken::InkTitle))
-            .role("textbox")
-            .local_label("透明度百分比"),
-        ColorField::Opacity,
-        true,
+    number_input_field::<S>(
+        InputSpec {
+            edit: picker.opacity_edit,
+            key: "color-opacity-text".to_owned(),
+            width: 44.0,
+            px: 4.0,
+            accessible: "透明度百分比",
+        },
+        NumberField::Opacity,
+        Some(31.0),
+        hovered,
     )
-    .on_input_key(|state: &mut S, event, tx| {
-        let delta = match event.key {
-            Key::Up => 1,
-            Key::Down => -1,
-            _ => return false,
-        };
-        state.edit_colors().step(ColorField::Opacity, delta);
-        tx.instant();
-        true
-    });
-    if !picker.opacity_edit.text.ends_with('%') {
-        opacity_field = opacity_field.child(
-            regular_label("%", 10.0, ColorToken::InkHint)
-                .absolute(31.0, 6.0)
-                .a11y_hidden(),
-        );
-    }
-    if hovered {
-        opacity_field = opacity_field.child(color_stepper::<S>(NumberField::Opacity, 44.0));
-    }
-    color_field_hover::<S>(opacity_field, ColorField::Opacity)
 }
 
 /// 按格式组合十六进制或三通道输入，只为飞宫显示透明度。
@@ -535,15 +548,22 @@ fn color_inputs<S: ColorEditorHost>(
         .h(24.0)
         .center_y()
         .child(color_format_selector::<S>(picker));
-    if picker.format == Format::Hex {
-        inputs = inputs.child(hex_input::<S>(picker));
-    } else {
-        for channel in Channel::ALL {
-            inputs = inputs.child(color_channel_field::<S>(
-                picker,
-                channel,
-                state.color_editor().hovered_field() == Some(ColorField::Channel(channel)),
-            ));
+    match picker.format {
+        Format::Hex => inputs = inputs.child(hex_input::<S>(picker)),
+        Format::Rgb | Format::Hsb => {
+            let format = if picker.format == Format::Rgb {
+                ChannelFormat::Rgb
+            } else {
+                ChannelFormat::Hsb
+            };
+            for channel in Channel::ALL {
+                inputs = inputs.child(color_channel_field::<S>(
+                    picker,
+                    format,
+                    channel,
+                    state.color_editor().hovered_field() == Some(ColorField::Channel(channel)),
+                ));
+            }
         }
     }
     if picker.target.allows_opacity() {

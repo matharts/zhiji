@@ -103,65 +103,59 @@ impl Marking {
         true
     }
 
-    /// 在盘面范围内平移选择，仅实际移动时记录历史。
-    pub(crate) fn nudge_selected(&mut self, delta: Point) -> bool {
+    /// 对选中标注应用纯几何变换，仅在内容变化时写回并记录历史。
+    fn transform_selected(&mut self, transform: impl FnOnce(&Mark) -> Mark) -> bool {
         let Some(index) = self.selected else {
             return false;
         };
         let Some(before) = self.marks.get(index).cloned() else {
             return false;
         };
-        let moved = geometry::translate(&before, delta, measure_text);
-        if moved == before {
+        let after = transform(&before);
+        if after == before {
             return false;
         }
-        self.marks[index] = moved;
+        self.marks[index] = after;
         self.record_changed(index, before);
         true
+    }
+
+    /// 在盘面范围内平移选择，仅实际移动时记录历史。
+    pub(crate) fn nudge_selected(&mut self, delta: Point) -> bool {
+        self.transform_selected(|before| geometry::translate(before, delta, measure_text))
     }
 
     /// 线和箭头调整终点，其余对象调整右下角；无变化不记录历史。
     pub(crate) fn resize_selected(&mut self, delta: Point) -> bool {
-        let Some(index) = self.selected else {
-            return false;
-        };
-        let Some(before) = self.marks.get(index).cloned() else {
-            return false;
-        };
-        let handle = if matches!(before.kind, MarkKind::Line(..) | MarkKind::Arrow(..)) {
-            Handle::End
-        } else {
-            Handle::SouthEast
-        };
-        let resized = geometry::resize(&before, handle, delta, measure_text);
-        if resized == before {
-            return false;
+        self.transform_selected(|before| {
+            let handle = if matches!(before.kind, MarkKind::Line(..) | MarkKind::Arrow(..)) {
+                Handle::End
+            } else {
+                Handle::SouthEast
+            };
+            geometry::resize(before, handle, delta, measure_text)
+        })
+    }
+
+    /// 提交文字并取消手势后执行指定方向的历史回放。
+    fn run_history(&mut self, direction: HistoryDirection) {
+        if self.history_request.is_some() || !self.commit_text() {
+            return;
         }
-        self.marks[index] = resized;
-        self.record_changed(index, before);
-        true
+        self.cancel_interaction();
+        self.history_error = None;
+        self.edit_error = None;
+        self.apply_history(direction);
     }
 
     /// 提交文字并取消手势后撤销一步，将反向操作放入重做栈。
     pub(crate) fn undo(&mut self) {
-        if self.history_request.is_some() || !self.commit_text() {
-            return;
-        }
-        self.cancel_interaction();
-        self.history_error = None;
-        self.edit_error = None;
-        self.apply_history(HistoryDirection::Undo);
+        self.run_history(HistoryDirection::Undo);
     }
 
     /// 提交文字并取消手势后重做一步，将反向操作放回撤销栈。
     pub(crate) fn redo(&mut self) {
-        if self.history_request.is_some() || !self.commit_text() {
-            return;
-        }
-        self.cancel_interaction();
-        self.history_error = None;
-        self.edit_error = None;
-        self.apply_history(HistoryDirection::Redo);
+        self.run_history(HistoryDirection::Redo);
     }
 
     /// 仅在完整历史可用后修改文档；等待期间锁住重复历史命令，其他编辑可作废请求。

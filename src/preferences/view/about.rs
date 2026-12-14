@@ -3,7 +3,7 @@
 use rune::{El, Shape, Tx, canvas, col, el, row};
 use zhiji_ui::{ColorToken, color};
 
-use super::{option_row, updates};
+use super::{bool_option_row, updates};
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use crate::preferences::settings::PreferenceChange;
 use crate::preferences::{AboutHost, PreferencesHost};
@@ -58,15 +58,11 @@ pub(super) fn render<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: 
     );
     let automatic = state.preferences().automatic_updates;
     let app_info = app_info.child(
-        option_row(
+        bool_option_row::<S>(
             "自动更新",
             "settings-automatic-updates",
-            &[("off", "关闭", false), ("on", "开启", true)],
             automatic,
-            usize::from(automatic),
-            |state: &mut S, enabled| {
-                state.change_preference(PreferenceChange::AutomaticUpdates(enabled))
-            },
+            PreferenceChange::AutomaticUpdates,
         )
         .child(
             zhiji_ui::IconButton::new(
