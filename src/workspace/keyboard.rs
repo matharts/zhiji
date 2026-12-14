@@ -93,7 +93,7 @@ impl Workspace {
                 self.marking_mut().select_index(index);
             }
             let step = if event.mods.shift { 10.0 } else { 1.0 };
-            let handled = if let Some(delta) = direction_delta(event.key, step) {
+            let handled = if let Some(delta) = direction_delta(&event.key, step) {
                 if event.mods.cmd || event.mods.ctrl || event.mods.logo {
                     false
                 } else if event.mods.alt {
@@ -118,7 +118,7 @@ impl Workspace {
 }
 
 /// 将方向键映射为对应步长位移，避免重复匹配按键。
-fn direction_delta(key: Key, step: f32) -> Option<[f32; 2]> {
+fn direction_delta(key: &Key, step: f32) -> Option<[f32; 2]> {
     match key {
         Key::Left => Some([-step, 0.0]),
         Key::Right => Some([step, 0.0]),

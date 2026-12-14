@@ -1,0 +1,2 @@
+# 测试和基准用例需要通过标准输出汇报测量结果，生产代码仍禁止 print_stdout。
+allow-print-in-tests = true

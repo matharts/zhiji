@@ -354,7 +354,7 @@ fn visibility<S: WorkspaceHost>(
 /// 构建图例分组右上角的「全部」切换按钮。
 fn bulk_legend<S: WorkspaceHost>(
     key: impl Into<String>,
-    accessible: impl Into<String>,
+    accessible: impl AsRef<str>,
     all: bool,
     action: Action,
 ) -> El {
@@ -579,9 +579,11 @@ pub(crate) fn render<S: WorkspaceHost>(state: &S, _scale: f32) -> El {
         }
     }
     let visibility_row = |items: [(&'static str, Visibility, &'static str); 3]| {
-        items.into_iter().fold(row().w_full().gap(8.0), |line, (name, flag, key)| {
-            line.child(visibility::<S>(workspace, name, flag, key))
-        })
+        items
+            .into_iter()
+            .fold(row().w_full().gap(8.0), |line, (name, flag, key)| {
+                line.child(visibility::<S>(workspace, name, flag, key))
+            })
     };
     let display = col()
         .w_full()

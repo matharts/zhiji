@@ -15,16 +15,14 @@ mod windows;
 pub(crate) use linux::{install, managed_by_deb};
 #[cfg(target_os = "macos")]
 use macos::MacBundle;
-#[cfg(all(target_os = "macos", test))]
-use macos::mac_destination;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{
-    StagedMac, install_staged_mac, stage_mac_archive, validate_mac_archive, verify_mac_signer,
-};
-#[cfg(all(unix, test))]
-use unix::{copy_tree, exchange, with_recovery};
+pub(crate) use macos::{StagedMac, install_staged_mac, stage_mac_archive, verify_mac_signer};
+#[cfg(all(target_os = "macos", test))]
+use macos::{mac_destination, validate_mac_archive};
 #[cfg(unix)]
 use unix::wait_for_parent;
+#[cfg(all(unix, test))]
+use unix::{copy_tree, exchange, with_recovery};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::install;
 #[cfg(target_os = "windows")]
