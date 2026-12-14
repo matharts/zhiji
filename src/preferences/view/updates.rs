@@ -4,7 +4,7 @@ use rune::{El, Tx, col, el, row};
 use zhiji_ui::{ColorToken, color};
 
 use super::about::{about_row_action, about_row_surface};
-use super::option_row;
+use super::{bool_option_row, option_row};
 use crate::i18n::{LocalizedEl, label, regular_label, t};
 use crate::preferences::settings::PreferenceChange;
 use crate::preferences::{AboutHost, PreferencesHost};
@@ -252,31 +252,27 @@ pub(super) fn settings_card<S: PreferencesHost + AboutHost>(state: &S, automatic
         .radius(8.0)
         .fill(color(ColorToken::SurfaceTint))
         .child(
-            option_row(
+            option_row::<S, _>(
                 "检查间隔",
                 "settings-update-interval",
                 &interval_options,
                 interval,
                 interval_index,
-                |s: &mut S, v| s.change_preference(PreferenceChange::UpdateInterval(v)),
+                PreferenceChange::UpdateInterval,
             )
             .opacity(if automatic { 1.0 } else { 0.55 }),
         )
-        .child(option_row(
+        .child(bool_option_row::<S>(
             "自动下载更新",
             "settings-update-download",
-            &[("off", "关闭", false), ("on", "开启", true)],
             preferences.auto_download,
-            usize::from(preferences.auto_download),
-            |s: &mut S, v| s.change_preference(PreferenceChange::AutoDownload(v)),
+            PreferenceChange::AutoDownload,
         ))
-        .child(option_row(
+        .child(bool_option_row::<S>(
             "顶栏更新提示",
             "settings-update-badge",
-            &[("off", "关闭", false), ("on", "开启", true)],
             preferences.show_update_badge,
-            usize::from(preferences.show_update_badge),
-            |s: &mut S, v| s.change_preference(PreferenceChange::ShowUpdateBadge(v)),
+            PreferenceChange::ShowUpdateBadge,
         ))
         .child(if state.update_notice_dismissed() {
             let status = if state.confirming_update_snooze() {
@@ -311,22 +307,18 @@ pub(super) fn settings_card<S: PreferencesHost + AboutHost>(state: &S, automatic
         } else {
             el().key("settings-update-restore-placeholder")
         })
-        .child(option_row(
+        .child(bool_option_row::<S>(
             "更新后显示版本说明",
             "settings-update-show-changes",
-            &[("off", "关闭", false), ("on", "开启", true)],
             preferences.show_update_changes,
-            usize::from(preferences.show_update_changes),
-            |s: &mut S, v| s.change_preference(PreferenceChange::ShowUpdateChanges(v)),
+            PreferenceChange::ShowUpdateChanges,
         ))
         .child(
-            option_row(
+            bool_option_row::<S>(
                 "空闲时自动重启",
                 "settings-update-auto-restart",
-                &[("off", "关闭", false), ("on", "开启", true)],
                 preferences.auto_restart,
-                usize::from(preferences.auto_restart),
-                |s: &mut S, v| s.change_preference(PreferenceChange::AutoRestart(v)),
+                PreferenceChange::AutoRestart,
             )
             .opacity(if automatic { 1.0 } else { 0.55 }),
         )

@@ -22,6 +22,7 @@ pub(crate) enum ReadError {
     Invalid,
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum AppearanceMode {
@@ -42,15 +43,12 @@ impl AppearanceMode {
     }
 
     /// 返回外观选项在分段控件中的顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::System => 0,
-            Self::Light => 1,
-            Self::Dark => 2,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum MotionMode {
@@ -71,15 +69,12 @@ impl MotionMode {
     }
 
     /// 返回动态效果选项在分段控件中的顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::System => 0,
-            Self::On => 1,
-            Self::Off => 2,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum DateModePreference {
@@ -91,15 +86,12 @@ pub(crate) enum DateModePreference {
 
 impl DateModePreference {
     /// 返回公历、农历、干支的固定控件顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Solar => 0,
-            Self::Lunar => 1,
-            Self::Pillars => 2,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum UiScale {
@@ -120,15 +112,12 @@ impl UiScale {
     }
 
     /// 返回字号档位的控件顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Base => 0,
-            Self::Medium => 1,
-            Self::Large => 2,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ExportScale {
@@ -140,21 +129,13 @@ pub(crate) enum ExportScale {
 
 impl ExportScale {
     /// 返回图片输出的整数倍率。
-    pub(crate) fn factor(self) -> u32 {
-        match self {
-            Self::Base => 1,
-            Self::High => 2,
-            Self::Ultra => 3,
-        }
+    pub(crate) const fn factor(self) -> u32 {
+        self as u32 + 1
     }
 
     /// 返回导出倍率档位的控件顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Base => 0,
-            Self::High => 1,
-            Self::Ultra => 2,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 
@@ -203,7 +184,7 @@ impl Default for WorkspacePreferences {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
     #[serde(flatten)]
@@ -261,18 +242,6 @@ impl Default for PreferenceValues {
             workspace: WorkspacePreferences::default(),
             late_zi_next: false,
             pillar_day_start_zi: false,
-        }
-    }
-}
-
-impl Default for Preferences {
-    /// 普通设置默认值由 PreferenceValues 与 WorkspacePreferences 共同定义，文件格式仍保持扁平 JSON。
-    fn default() -> Self {
-        Self {
-            values: PreferenceValues::default(),
-            palette: Palette::default(),
-            display: Display::default(),
-            window: WindowLayout::default(),
         }
     }
 }

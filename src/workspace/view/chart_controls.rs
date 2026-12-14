@@ -351,6 +351,27 @@ fn visibility<S: WorkspaceHost>(
         .local_help(format!("{}{title}", if on { "隐藏" } else { "显示" }))
 }
 
+/// 构建图例分组右上角的「全部」切换按钮。
+fn bulk_legend<S: WorkspaceHost>(
+    key: impl Into<String>,
+    accessible: impl AsRef<str>,
+    all: bool,
+    action: Action,
+) -> El {
+    LegendOption::new(key, t("全部"), dot(all, 6.0), all)
+        .selection_fill(ColorToken::Canvas)
+        .hover_fill(ColorToken::LegendNeutral)
+        .ink(ColorToken::InkMuted)
+        .size(56.0, 24.0)
+        .on_select_tx(move |state: &mut S, tx| {
+            state.workspace_mut().apply_display_action(action);
+            tx.animated();
+            tx.color_motion(rune::Spring::new(0.16, 0.0));
+        })
+        .build()
+        .local_label(accessible)
+}
+
 /// 构建四化组及全选图例，颜色从当前会话配色读取。
 fn transformations<S: WorkspaceHost>(
     workspace: &Workspace,
@@ -361,20 +382,12 @@ fn transformations<S: WorkspaceHost>(
     let title = t(title);
     let flags = workspace.session().display().transforms(group);
     let all = flags.iter().all(|v| *v);
-    let bulk = LegendOption::new(format!("{key}-all"), t("全部"), dot(all, 6.0), all)
-        .selection_fill(ColorToken::Canvas)
-        .hover_fill(ColorToken::LegendNeutral)
-        .ink(ColorToken::InkMuted)
-        .size(56.0, 24.0)
-        .on_select_tx(move |state: &mut S, tx| {
-            state
-                .workspace_mut()
-                .apply_display_action(Action::ToggleAll(group));
-            tx.animated();
-            tx.color_motion(rune::Spring::new(0.16, 0.0));
-        })
-        .build()
-        .local_label(format!("{title}全部"));
+    let bulk = bulk_legend::<S>(
+        format!("{key}-all"),
+        format!("{title}全部"),
+        all,
+        Action::ToggleAll(group),
+    );
     let mut items = row().w_full().gap(6.0);
     for value in Transformation::ALL {
         let index = transformation::index(value);
@@ -433,24 +446,16 @@ fn transformations<S: WorkspaceHost>(
 fn directions<S: WorkspaceHost>(workspace: &Workspace) -> El {
     let current = workspace.session().display().self_direction;
     let all = current == SelfDirection::All;
-    let bulk = LegendOption::new("self-direction-all", t("全部"), dot(all, 6.0), all)
-        .size(56.0, 24.0)
-        .selection_fill(ColorToken::Canvas)
-        .hover_fill(ColorToken::LegendNeutral)
-        .ink(ColorToken::InkMuted)
-        .on_select_tx(move |state: &mut S, tx| {
-            state
-                .workspace_mut()
-                .apply_display_action(Action::SetSelfDirection(if all {
-                    SelfDirection::None
-                } else {
-                    SelfDirection::All
-                }));
-            tx.animated();
-            tx.color_motion(rune::Spring::new(0.16, 0.0));
-        })
-        .build()
-        .local_label("显示全部自化向性");
+    let bulk = bulk_legend::<S>(
+        "self-direction-all",
+        "显示全部自化向性",
+        all,
+        Action::SetSelfDirection(if all {
+            SelfDirection::None
+        } else {
+            SelfDirection::All
+        }),
+    );
     let mut choices = row().w_full().gap(6.0);
     for (kind, title) in [
         (SelfDirection::Inward, "向心"),
@@ -573,55 +578,28 @@ pub(crate) fn render<S: WorkspaceHost>(state: &S, _scale: f32) -> El {
             inputs = inputs.child(picker::<S>(workspace, picker_type));
         }
     }
+    let visibility_row = |items: [(&'static str, Visibility, &'static str); 3]| {
+        items
+            .into_iter()
+            .fold(row().w_full().gap(8.0), |line, (name, flag, key)| {
+                line.child(visibility::<S>(workspace, name, flag, key))
+            })
+    };
     let display = col()
         .w_full()
         .gap(12.0)
+        .child(visibility_row([
+            ("来因", Visibility::Laiyin, "show-laiyin"),
+            ("宫干", Visibility::Stem, "show-stem"),
+            ("宫支", Visibility::Branch, "show-branch"),
+        ]))
         .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(visibility::<S>(
-                    workspace,
-                    "来因",
-                    Visibility::Laiyin,
-                    "show-laiyin",
-                ))
-                .child(visibility::<S>(
-                    workspace,
-                    "宫干",
-                    Visibility::Stem,
-                    "show-stem",
-                ))
-                .child(visibility::<S>(
-                    workspace,
-                    "宫支",
-                    Visibility::Branch,
-                    "show-branch",
-                )),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(visibility::<S>(
-                    workspace,
-                    "宫职",
-                    Visibility::Palace,
-                    "show-palace",
-                ))
-                .child(visibility::<S>(
-                    workspace,
-                    "流年",
-                    Visibility::Yearly,
-                    "show-yearly",
-                ))
-                .child(visibility::<S>(
-                    workspace,
-                    "位星",
-                    Visibility::LocationStars,
-                    "show-location-stars",
-                ))
-                .mt(-8.0),
+            visibility_row([
+                ("宫职", Visibility::Palace, "show-palace"),
+                ("流年", Visibility::Yearly, "show-yearly"),
+                ("位星", Visibility::LocationStars, "show-location-stars"),
+            ])
+            .mt(-8.0),
         )
         .child(
             row()

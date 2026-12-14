@@ -139,6 +139,44 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
     )
 }
 
+/// 构造统一动效与阴影的操作反馈浮层。
+fn feedback_toast(
+    key: &'static str,
+    message: &str,
+    pending: bool,
+    success: bool,
+    role_on_container: bool,
+) -> El {
+    let role = if success { "status" } else { "alert" };
+    let ink = if pending {
+        ColorToken::InkMuted
+    } else if success {
+        ColorToken::StatusSuccess
+    } else {
+        ColorToken::StatusDanger
+    };
+    let text = regular_label(crate::i18n::message(message), 13.0, ink);
+    let container = el()
+        .key(key)
+        .transition(
+            Transition::offset(0.0, 6.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(
+                    Spring::new(0.16, 0.0),
+                    Spring::new(0.14, 0.0),
+                )),
+        )
+        .padding(8.0)
+        .radius(6.0)
+        .fill(zhiji_ui::color(ColorToken::Canvas))
+        .shadow(2.0, 8.0, Color::BLACK.alpha(0.12));
+    if role_on_container {
+        container.role(role).child(text)
+    } else {
+        container.child(text.role(role))
+    }
+}
+
 /// 更多菜单关闭时显示标注编辑、复制或历史反馈。
 pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
     if state.workspace.menu_open() {
@@ -157,35 +195,12 @@ pub(crate) fn marking_feedback(state: &AppState) -> Option<El> {
             .feedback()
             .or_else(|| marking.history_error().map(|error| (false, error)))?
     };
-    let feedback = el()
-        .key("marking-feedback")
-        .transition(
-            Transition::offset(0.0, 6.0)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(
-                    Spring::new(0.16, 0.0),
-                    Spring::new(0.14, 0.0),
-                )),
-        )
-        .padding(8.0)
-        .radius(6.0)
-        .fill(zhiji_ui::color(zhiji_ui::ColorToken::Canvas))
-        .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-        .child(
-            regular_label(
-                crate::i18n::message(message),
-                13.0,
-                if pending {
-                    ColorToken::InkMuted
-                } else if success {
-                    zhiji_ui::ColorToken::StatusSuccess
-                } else {
-                    zhiji_ui::ColorToken::StatusDanger
-                },
-            )
-            .role(if success { "status" } else { "alert" }),
-        )
-        .anchored("mark-more", Side::Top, Align::End, 8.0);
+    let feedback = feedback_toast("marking-feedback", message, pending, success, false).anchored(
+        "mark-more",
+        Side::Top,
+        Align::End,
+        8.0,
+    );
     if !marking.has_rejected_draw() || marking.text().is_some() {
         return Some(feedback);
     }
@@ -236,31 +251,11 @@ pub(super) fn document_feedback(state: &AppState, inline_status: bool) -> Option
         state.document.feedback()?
     };
     Some(
-        el().key("document-feedback")
-            .transition(
-                Transition::offset(0.0, 6.0)
-                    .combined(Transition::opacity())
-                    .springs(SpringPair::new(
-                        Spring::new(0.16, 0.0),
-                        Spring::new(0.14, 0.0),
-                    )),
-            )
-            .padding(8.0)
-            .radius(6.0)
-            .fill(zhiji_ui::color(zhiji_ui::ColorToken::Canvas))
-            .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-            .role(if success { "status" } else { "alert" })
-            .child(regular_label(
-                crate::i18n::message(message),
-                13.0,
-                if pending {
-                    ColorToken::InkMuted
-                } else if success {
-                    zhiji_ui::ColorToken::StatusSuccess
-                } else {
-                    zhiji_ui::ColorToken::StatusDanger
-                },
-            ))
-            .anchored("document-title", Side::Bottom, Align::Start, 6.0),
+        feedback_toast("document-feedback", message, pending, success, true).anchored(
+            "document-title",
+            Side::Bottom,
+            Align::Start,
+            6.0,
+        ),
     )
 }

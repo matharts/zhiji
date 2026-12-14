@@ -312,6 +312,31 @@ pub fn reverse_birth_pillars(
     })
 }
 
+/// 判断候选日干支是否可命中目标日柱（含晚子时换日）。
+fn day_matches(day: i64, target: FourPillars, rules: PillarRules) -> bool {
+    let target_day = i64::from(target.day.index());
+    let late_zi = target.hour.branch() == 0 && rules.day_boundary == DayBoundary::StartOfZi;
+    day == target_day || (late_zi && (day + 1) % 60 == target_day)
+}
+
+/// 返回目标时支在单日内对应的秒级时段（子时分早晚两段，其余单段）。
+fn hour_slots(branch: u8) -> ([(i64, i64); 2], usize) {
+    let branch = i64::from(branch);
+    if branch == 0 {
+        ([(0, 3600), (23 * 3600, DAY)], 2)
+    } else {
+        ([(branch * 7200 - 3600, branch * 7200 + 3600), (0, 0)], 1)
+    }
+}
+
+/// 按年份缓存并借用节气边界表。
+fn cached_terms(cache: &mut HashMap<i32, Vec<Jie>>, year: i32) -> Result<&[Jie]> {
+    if let std::collections::hash_map::Entry::Vacant(entry) = cache.entry(year) {
+        entry.insert(terms(year)?);
+    }
+    Ok(&cache[&year])
+}
+
 /// 与出生时间反推相同，但在每日筛选和逐秒计算之间检查协作取消。
 /// 取消返回 `Error::Cancelled`，不暴露不完整候选，也不依赖线程或桌面运行时。
 pub fn reverse_birth_pillars_cancellable(
@@ -344,6 +369,8 @@ pub fn reverse_birth_pillars_cancellable(
     let end = SolarDate::new(end_year + 1, 1, 1, CivilCalendar::ProlepticGregorian)?
         .julian_day_number()
         + 2;
+    let (slot_buf, slot_count) = hour_slots(target.hour.branch());
+    let slots = &slot_buf[..slot_count];
     let mut cache = HashMap::new();
     let mut ranges: Vec<(i64, i64, i64, i64, crate::UtcOffset, i64)> = Vec::new();
     for jdn in first..end {
@@ -351,12 +378,10 @@ pub fn reverse_birth_pillars_cancellable(
             return Err(Error::Cancelled);
         }
         let raw = i64::from(jdn) - JIA_ZI_JDN;
-        let late = target.hour.branch() == 0 && rules.day_boundary == DayBoundary::StartOfZi;
-        if !day_shifts.iter().any(|shift| {
-            let day = (raw + shift).rem_euclid(60);
-            day == i64::from(target.day.index())
-                || (late && (day + 1) % 60 == i64::from(target.day.index()))
-        }) {
+        if !day_shifts
+            .iter()
+            .any(|shift| day_matches((raw + shift).rem_euclid(60), target, rules))
+        {
             continue;
         }
         let date = datetime(i64::from(jdn) * DAY)?.date;
@@ -367,14 +392,7 @@ pub fn reverse_birth_pillars_cancellable(
         {
             continue;
         }
-        if let std::collections::hash_map::Entry::Vacant(e) = cache.entry(year) {
-            e.insert(terms(year)?);
-        }
-        let jie = &cache[&year];
-        let branch = i64::from(target.hour.branch());
-        let zi_slots = [(0, 3600), (23 * 3600, DAY)];
-        let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
-        let slots: &[(i64, i64)] = if branch == 0 { &zi_slots } else { &single_slot };
+        let jie = cached_terms(&mut cache, year)?;
         for &(a, b) in slots {
             let begin = solar_lower_bound(i64::from(jdn) * DAY + a, longitude)?;
             let finish = solar_lower_bound(i64::from(jdn) * DAY + b, longitude)?;
@@ -467,14 +485,13 @@ pub fn reverse_four_pillars(
         SolarDate::new(start_year, 1, 1, CivilCalendar::ProlepticGregorian)?.julian_day_number();
     let end =
         SolarDate::new(end_year + 1, 1, 1, CivilCalendar::ProlepticGregorian)?.julian_day_number();
+    let (slot_buf, slot_count) = hour_slots(target.hour.branch());
+    let slots = &slot_buf[..slot_count];
     let mut cache = HashMap::new();
     let mut results: Vec<(i64, i64)> = Vec::new();
     for jdn in first..end {
         let raw_day = (i64::from(jdn) - JIA_ZI_JDN).rem_euclid(60);
-        let late_zi = target.hour.branch() == 0 && rules.day_boundary == DayBoundary::StartOfZi;
-        if raw_day != i64::from(target.day.index())
-            && !(late_zi && (raw_day + 1) % 60 == i64::from(target.day.index()))
-        {
+        if !day_matches(raw_day, target, rules) {
             continue;
         }
         let native = backend::native_day(jdn)?;
@@ -484,15 +501,8 @@ pub fn reverse_four_pillars(
         {
             continue;
         }
-        if let std::collections::hash_map::Entry::Vacant(e) = cache.entry(native_year) {
-            e.insert(terms(native_year)?);
-        }
-        let jie = &cache[&native_year];
+        let jie = cached_terms(&mut cache, native_year)?;
         let day = i64::from(jdn) * DAY;
-        let branch = i64::from(target.hour.branch());
-        let zi_slots = [(0, 3600), (23 * 3600, DAY)];
-        let single_slot = [(branch * 7200 - 3600, branch * 7200 + 3600)];
-        let slots: &[(i64, i64)] = if branch == 0 { &zi_slots } else { &single_slot };
         for &(a, b) in slots {
             let mut cuts = Vec::with_capacity(4);
             cuts.push(day + a);
