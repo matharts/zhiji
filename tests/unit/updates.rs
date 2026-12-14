@@ -378,10 +378,7 @@ fn progress_and_verification_follow_refresh_deadlines_while_completion_is_immedi
     let progress = progress.clone();
     let due = *next_progress;
     let millisecond = Duration::from_millis(1);
-    progress
-        .lock()
-        .unwrap()
-        .record(due - PROGRESS_REFRESH, 48, Some(100));
+    progress.record(due - PROGRESS_REFRESH, 48, Some(100));
     assert!(!updates.poll_at(due - millisecond));
     assert!(updates.poll_at(due));
     assert!(matches!(
@@ -391,7 +388,7 @@ fn progress_and_verification_follow_refresh_deadlines_while_completion_is_immedi
             ..
         }
     ));
-    progress.lock().unwrap().activity = DownloadActivity::Verifying;
+    progress.set_activity(DownloadActivity::Verifying);
     let second = due + Duration::from_millis(700);
     assert!(!updates.poll_at(second - millisecond));
     assert!(updates.poll_at(second));
@@ -1167,7 +1164,7 @@ fn packaged_update_signatures_match_client() {
 #[test]
 fn unsigned_header_size_controls_progress_but_never_the_download_cap() {
     let cancel = Cancellation::default();
-    let progress = Mutex::new(DownloadSample::default());
+    let progress = ProgressSlot::default();
     let mut bytes = Vec::new();
     for (headers, want) in [("", None), ("Content-Length: 3\r\n", Some(100))] {
         let response = format!("HTTP/1.1 200 OK\r\n{headers}\r\nabc")
@@ -1175,7 +1172,7 @@ fn unsigned_header_size_controls_progress_but_never_the_download_cap() {
             .unwrap();
         transport::receive_download(response, None, &mut bytes, &cancel, &progress).unwrap();
         assert_eq!(bytes, b"abc");
-        assert_eq!(progress.lock().unwrap().percent, want);
+        assert_eq!(progress.percent(), want);
     }
     let response =
         "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-4/5\r\nContent-Length: 2\r\n\r\nde"
@@ -1183,7 +1180,7 @@ fn unsigned_header_size_controls_progress_but_never_the_download_cap() {
             .unwrap();
     transport::receive_download(response, None, &mut bytes, &cancel, &progress).unwrap();
     assert_eq!(bytes, b"abcde");
-    assert_eq!(progress.lock().unwrap().percent, Some(100));
+    assert_eq!(progress.percent(), Some(100));
     let response = "HTTP/1.1 200 OK\r\nContent-Length: 268435457\r\n\r\n"
         .parse()
         .unwrap();
