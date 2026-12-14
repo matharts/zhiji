@@ -46,7 +46,7 @@ pub(crate) fn accessible_object<S: 'static>(
         })
         .checked(selected)
         .focusable(true)
-        .on_press_tx(move |state: &mut S, tx| {
+        .on_press(move |state: &mut S, tx: &mut rune::Tx| {
             if dispatch(state, SelectionAction::Select(index)) {
                 tx.instant();
             }

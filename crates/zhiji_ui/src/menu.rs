@@ -52,7 +52,7 @@ pub fn menu_item<S: 'static>(
             item.focus_fill(color(ColorToken::SurfaceHover))
                 .hover(color(ColorToken::SurfaceHover)),
         )
-        .on_press_tx(action)
+        .on_press(action)
     } else {
         item
     }

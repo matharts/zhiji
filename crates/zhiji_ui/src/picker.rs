@@ -132,7 +132,7 @@ impl CalendarGrid {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             element: el()
-                .key(key)
+                .key(key.into())
                 .w_full()
                 .equal_columns(7)
                 .gap(2.0)
@@ -247,7 +247,7 @@ impl SelectList {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             element: col()
-                .key(key)
+                .key(key.into())
                 .w_full()
                 .h(224.0)
                 .min_h(0.0)
@@ -292,7 +292,7 @@ impl CascadeColumns {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             element: el()
-                .key(key)
+                .key(key.into())
                 .w_full()
                 .min_h(0.0)
                 .equal_columns(3)

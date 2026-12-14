@@ -17,7 +17,7 @@ fn button<S: 'static>(
     confirm: fn(&mut S, RequestId, bool, &mut Tx),
 ) -> El {
     dialog_button(key, t(title), replace)
-        .on_press_tx(move |state: &mut S, tx| confirm(state, id, replace, tx))
+        .on_press(move |state: &mut S, tx: &mut Tx| confirm(state, id, replace, tx))
 }
 
 /// 有冲突时呈现目标路径和替换后果，Escape 取消对应请求。

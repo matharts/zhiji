@@ -165,7 +165,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, target: [f32; 4]) ->
                 .press(tint([140, 122, 160], 0.28))
                 .focusable(true)
                 .focus_ring(2.0, 2.0, tint([190, 166, 231], 1.0))
-                .on_press_tx(AppState::finish_launch)
+                .on_press(AppState::finish_launch)
                 .child(
                     text(crate::i18n::t("跳过"))
                         .font(zhiji_ui::font(13.0, 400.0))

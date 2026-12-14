@@ -66,7 +66,7 @@ fn palette_button<S: 'static>(
         )
         .press_scale(0.97)
         .child(content)
-        .on_press_tx(move |state: &mut S, tx| {
+        .on_press(move |state: &mut S, tx: &mut rune::Tx| {
             dispatch(state, action);
             tx.instant();
         })
@@ -150,13 +150,13 @@ fn tool_button<S: 'static>(
                 .center()
                 .a11y_hidden()
                 .child(icon(tool))
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                     dispatch(state, ToolbarAction::Select(tool));
                     tx.motion(rune::Spring::NONE);
                     tx.color_motion(rune::Spring::NONE);
                 }),
         )
-        .on_press_tx(move |state: &mut S, tx| {
+        .on_press(move |state: &mut S, tx: &mut rune::Tx| {
             dispatch(state, ToolbarAction::Select(tool));
             tx.motion(rune::Spring::NONE);
             tx.color_motion(rune::Spring::NONE);
@@ -400,7 +400,7 @@ pub(crate) fn palette<S: 'static>(
                     )
                     .child(custom_icon),
             )
-            .on_press_tx(move |state: &mut S, tx| {
+            .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                 dispatch(state, ToolbarAction::CustomToggle);
                 tx.instant();
             }),
@@ -511,7 +511,7 @@ pub(crate) fn custom_picker<S: 'static>(
                         ColorToken::InkDisabledSoft
                     },
                 ))
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                     dispatch(state, ToolbarAction::CustomApply);
                     tx.instant();
                 }),

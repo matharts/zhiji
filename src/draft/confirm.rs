@@ -85,13 +85,13 @@ pub(crate) fn render<S: 'static>(
                 .wrap(),
             );
         let overwrite = button("draft-confirm", t(action_title), false)
-            .on_press_tx(move |s: &mut S, tx| confirm(s, true, tx));
+            .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, true, tx));
         let cancel_button = button("draft-cancel", t("取消"), !external)
-            .on_press_tx(move |s: &mut S, tx| confirm(s, false, tx));
+            .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, false, tx));
         let (secondary, default) = if external {
             (
                 cancel_button,
-                button("draft-save-as", t("另存为…"), true).on_press_tx(save_as),
+                button("draft-save-as", t("另存为…"), true).on_press(save_as),
             )
         } else {
             (rune::el(), cancel_button)
@@ -111,11 +111,11 @@ pub(crate) fn render<S: 'static>(
         );
     }
     let cancel_button = dialog_button("draft-cancel", t("取消"), false)
-        .on_press_tx(move |s: &mut S, tx| confirm(s, false, tx));
+        .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, false, tx));
     let secondary = if matches!(confirmation, Confirmation::ExternalChange(_)) {
         row()
             .gap(12.0)
-            .child(dialog_button("draft-save-as", t("另存为…"), false).on_press_tx(save_as))
+            .child(dialog_button("draft-save-as", t("另存为…"), false).on_press(save_as))
             .child(cancel_button)
     } else {
         cancel_button
@@ -128,7 +128,7 @@ pub(crate) fn render<S: 'static>(
             regular_label(detail, 14.0, zhiji_ui::ColorToken::InkBody).w(392.0),
             secondary,
             dialog_button("draft-confirm", t(action_title), true)
-                .on_press_tx(move |s: &mut S, tx| confirm(s, true, tx)),
+                .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, true, tx)),
         )
         .path(path)
         .modal("mark-more", cancel),

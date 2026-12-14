@@ -43,7 +43,7 @@ impl Segmented {
 
     /// 设置跨帧稳定键，使布局和动效状态可被复用。
     pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.element = self.element.key(key);
+        self.element = self.element.key(key.into());
         self
     }
 
@@ -88,7 +88,7 @@ impl Segmented {
     ) -> Self {
         if let Some(index) = index {
             let mut indicator = el()
-                .key(key)
+                .key(key.into())
                 .size(spec.width, spec.height)
                 .radius(spec.radius)
                 .fill(color(if self.neutral {

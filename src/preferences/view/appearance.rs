@@ -179,7 +179,7 @@ fn seal_options<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             .focus_ring(2.0, 1.0, color(ColorToken::Accent))
             .child(regular_label("自定义", 12.0, ColorToken::InkBody).a11y_hidden())
             .child(seal_swatch(custom_surface).key("seal-custom-anchor"))
-            .on_press_tx(move |state: &mut S, tx| {
+            .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                 state.edit_colors().open_seal(night);
                 tx.animated();
             }),

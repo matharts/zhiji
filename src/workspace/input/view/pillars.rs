@@ -326,6 +326,6 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
             ),
         )
         .anchored("pillar-cycle-trigger", Side::Top, Align::Center, 8.0)
-        .on_press_tx(|_: &mut S, _| {})
+        .on_press(|_: &mut S| {})
         .focus_return("pillar-cycle-trigger")
 }

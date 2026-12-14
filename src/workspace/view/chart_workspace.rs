@@ -162,7 +162,7 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
                 .checked(view.flying.is_some_and(|flying| flying.branch == branch))
                 .focusable(true)
                 .focus_ring(2.0, -2.0, zhiji_ui::color(zhiji_ui::ColorToken::Accent))
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut Tx| {
                     state.workspace_mut().toggle_flying(branch);
                     tx.instant();
                 });
