@@ -47,10 +47,10 @@ pub fn input(edit: &TextEdit, style: TextStyle) -> El {
 
 /// 创建采用共享字体和语义颜色的半粗标签。
 pub fn label(value: impl Into<String>, size: f32, ink: ColorToken) -> El {
-    text(value).font(font(size, 600.0)).color(color(ink))
+    text(value.into()).font(font(size, 600.0)).color(color(ink))
 }
 
 /// 创建常规字重标签，字号遵循当前界面倍率。
 pub fn regular_label(value: impl Into<String>, size: f32, ink: ColorToken) -> El {
-    text(value).font(font(size, 400.0)).color(color(ink))
+    text(value.into()).font(font(size, 400.0)).color(color(ink))
 }

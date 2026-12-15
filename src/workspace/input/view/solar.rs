@@ -353,7 +353,7 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, select: SolarSelect, below: b
         .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.14))
         .child(list)
         .anchored(select_key(select), Side::Bottom, Align::Start, 6.0)
-        .on_press_tx(|_: &mut S, _| {})
+        .on_press(|_: &mut S| {})
         .focus_return(select_key(select))
 }
 

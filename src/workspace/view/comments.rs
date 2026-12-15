@@ -113,7 +113,7 @@ pub(crate) fn rail<S: WorkspaceHost>(
                         tx.live_only();
                     }
                 })
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut Tx| {
                     let workspace = state.workspace_mut();
                     let next = (workspace.comments.selected != Some(index)).then_some(index);
                     let focus = if workspace.select_comment(next) {
@@ -387,14 +387,14 @@ fn delete_confirmation<S: WorkspaceHost>(index: usize, revision: DialogRevision)
             14.0,
             ColorToken::InkBody,
         ),
-        dialog_button("comment-delete-cancel", t("取消"), false).on_press_tx(
-            move |state: &mut S, tx| {
+        dialog_button("comment-delete-cancel", t("取消"), false).on_press(
+            move |state: &mut S, tx: &mut Tx| {
                 state.workspace_mut().comments.cancel_dialog(revision);
                 tx.instant();
             },
         ),
-        dialog_button("comment-delete-confirm", t("删除"), true).on_press_tx(
-            move |state: &mut S, tx| {
+        dialog_button("comment-delete-confirm", t("删除"), true).on_press(
+            move |state: &mut S, tx: &mut Tx| {
                 if let Some(next) = state.workspace_mut().comments.confirm_delete(revision) {
                     tx.focus(next.map_or_else(|| "mark-more".to_owned(), row_key), true);
                     tx.instant();

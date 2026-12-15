@@ -82,7 +82,7 @@ pub(super) fn controls<S: InputEditorHost>(state: &S, width: f32) -> El {
                             .child(canvas(cross).size(12.0, 12.0).absolute(0.0, 0.0))
                             .a11y_hidden(),
                     )
-                    .on_press_tx(|state: &mut S, tx| {
+                    .on_press(|state: &mut S, tx: &mut Tx| {
                         let source = state.input_editor_mut();
                         source.clear_birthplace();
                         source.request_focus("birthplace-trigger");
@@ -267,7 +267,7 @@ pub(super) fn popup<S: InputEditorHost>(
         .child(el().h(12.0))
         .child(actions)
         .anchored("birthplace-control", Side::Top, Align::Start, 8.0)
-        .on_press_tx(|_: &mut S, _| {})
+        .on_press(|_: &mut S| {})
         .focus_return(if overseas {
             "birthplace-overseas"
         } else {

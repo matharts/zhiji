@@ -175,8 +175,6 @@ fn run(binary: &Path, script: &Path, export_root: &Path, probe: &Path) -> String
             script.to_str().unwrap(),
             "--snap",
             export_root.join("final.png").to_str().unwrap(),
-            "--at",
-            "45",
             "--crop",
             "chart",
             "--size",
@@ -319,12 +317,15 @@ fn typesetting_lock_releases_between_window_frames_and_offscreen_work() {
         close > last_export,
         "close was processed before the last export finished"
     );
-    let frames_after_close = lines
-        .iter()
-        .filter(|line| line.event == "frame" && line.at > close)
-        .count();
-    assert!(
-        frames_after_close > 0,
-        "close produced no further window frame to check"
-    );
+    // macOS 关窗仅隐藏窗口，无头循环继续跑完后续帧；Linux/Windows 关窗触发 tx.quit() 立即退出。
+    if cfg!(target_os = "macos") {
+        let frames_after_close = lines
+            .iter()
+            .filter(|line| line.event == "frame" && line.at > close)
+            .count();
+        assert!(
+            frames_after_close > 0,
+            "close produced no further window frame to check"
+        );
+    }
 }

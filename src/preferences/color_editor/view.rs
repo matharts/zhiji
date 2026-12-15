@@ -75,7 +75,7 @@ pub(crate) fn color_controls<S: ColorEditorHost>(state: &S) -> El {
                                 ),
                         ),
                 )
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                     state.edit_colors().open_color(value);
                     // 新版 Rune 会先聚焦触发按钮；打开弹层仍需明确保留淡入。
                     tx.animated();
@@ -100,7 +100,7 @@ pub(crate) fn color_reset<S: ColorEditorHost>() -> El {
             .focus_ring(2.0, 1.0, color(ColorToken::Accent))
             .focusable(true)
             .child(regular_label("重置", 12.0, ColorToken::InkMuted))
-            .on_press_tx(|state: &mut S, tx| {
+            .on_press(|state: &mut S, tx: &mut rune::Tx| {
                 state.edit_colors().reset_colors();
                 tx.instant();
             }),
@@ -136,7 +136,7 @@ fn color_format_selector<S: ColorEditorHost>(
                 8.0,
                 ColorToken::InkDisabled,
             ))
-            .on_press_tx(|state: &mut S, _tx| {
+            .on_press(|state: &mut S| {
                 state
                     .edit_colors()
                     .format_menu_action(FormatMenuAction::Toggle);
@@ -228,7 +228,7 @@ fn color_stepper<S: ColorEditorHost>(field: NumberField, width: f32) -> El {
                     8.0,
                     ColorToken::InkDisabled,
                 ))
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                     state.edit_colors().step(field.color_field(), delta);
                     tx.instant();
                 }),
@@ -390,7 +390,7 @@ pub(crate) fn color_format_overlay<S: ColorEditorHost>(state: &S) -> Option<El> 
                 } else {
                     regular_label(format.name(), 12.0, ColorToken::InkBody)
                 })
-                .on_press_tx(move |state: &mut S, tx| {
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
                     state.edit_colors().select_color_format(format);
                     tx.instant();
                 }),
@@ -426,7 +426,7 @@ pub(crate) fn color_arrow<S: ColorEditorHost>(state: &S) -> Option<El> {
                     .absolute(4.0, 0.0)
                     .a11y_hidden(),
             )
-            .on_press_tx(|state: &mut S, tx| {
+            .on_press(|state: &mut S, tx: &mut rune::Tx| {
                 state.edit_colors().prepare_interaction();
                 tx.instant();
             })
@@ -611,7 +611,7 @@ pub(crate) fn color_overlay<S: ColorEditorHost + PreferencesHost>(state: &S) -> 
         .radius(8.0)
         .border(1.0, color(ColorToken::BorderSoft))
         .shadow(3.0, 12.0, rune::Color::BLACK.alpha(0.15))
-        .on_press_tx(|state: &mut S, tx| {
+        .on_press(|state: &mut S, tx: &mut rune::Tx| {
             state.edit_colors().prepare_interaction();
             tx.instant();
         })

@@ -247,7 +247,7 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
                 .child(
                     dialog_button("update-release-page", t("查看发行页"), false)
                         .w(108.0)
-                        .on_press_tx(move |_: &mut AppState, tx| {
+                        .on_press(move |_: &mut AppState, tx: &mut Tx| {
                             let _ = tx.open_url(&url);
                         }),
                 )
@@ -324,7 +324,7 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
                 dialog_button("update-confirm-restart", t("重启并更新"), true)
                     .autofocus()
                     .w(108.0)
-                    .on_press_tx(|s: &mut AppState, tx| {
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
                         s.updates.close_confirm();
                         s.begin_restart_feedback(RestartClick::Confirm, tx);
                         s.restart_when_safe(tx);

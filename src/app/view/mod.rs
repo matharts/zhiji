@@ -255,7 +255,7 @@ fn attach_menus_and_feedback(
                 .w_full()
                 .h_full()
                 .role("none")
-                .on_press_tx(|state: &mut AppState, tx| {
+                .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
                     state.workspace.dismiss_menus();
                     tx.instant();
                 })
@@ -526,7 +526,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .w_full()
                 .h_full()
                 .role("none")
-                .on_press_tx(|state: &mut AppState, tx| {
+                .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
                     state.workspace.finish_transient_edits();
                     tx.instant();
                 }),

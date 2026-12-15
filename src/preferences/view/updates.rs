@@ -93,23 +93,24 @@ pub(super) fn status_card<S: PreferencesHost + AboutHost>(state: &S) -> El {
         header = header.child(if disabled {
             button
         } else {
-            button.on_press_tx(action)
+            button.on_press(action)
         });
     }
     if let UpdateStatus::ManualDownload { download_url, .. } = update {
         let mut links = row().gap(4.0).center_y();
         if let Some(url) = download_url.clone() {
             links = links.child(
-                zhiji_ui::about_update_button("update-manual-download", t("下载"), false)
-                    .on_press_tx(move |_: &mut S, tx| {
+                zhiji_ui::about_update_button("update-manual-download", t("下载"), false).on_press(
+                    move |_: &mut S, tx: &mut Tx| {
                         let _ = tx.open_url(&url);
-                    }),
+                    },
+                ),
             );
         }
         header = header.child(
             links.child(
                 zhiji_ui::about_update_button("update-open-release", t("打开发行页"), false)
-                    .on_press_tx(S::advance_update),
+                    .on_press(S::advance_update),
             ),
         );
     }
@@ -193,7 +194,7 @@ pub(super) fn status_card<S: PreferencesHost + AboutHost>(state: &S) -> El {
                 false,
             )
             .expanded(open)
-            .on_press_tx(S::toggle_update_notes)
+            .on_press(S::toggle_update_notes)
             .child(
                 regular_label(NOTES_TITLE, 12.0, ColorToken::InkBody)
                     .font(zhiji_ui::font(12.0, 600.0))
@@ -302,7 +303,7 @@ pub(super) fn settings_card<S: PreferencesHost + AboutHost>(state: &S, automatic
                         false,
                     )
                     .label(t("重新显示更新提示"))
-                    .on_press_tx(S::restore_update_notice),
+                    .on_press(S::restore_update_notice),
                 )
         } else {
             el().key("settings-update-restore-placeholder")

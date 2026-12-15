@@ -438,13 +438,13 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
         },
         false,
     )
-    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Discard, tx));
+    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Discard, tx));
     let cancel = action(
         "document-cancel",
         if updating { "取消重启" } else { "取消" },
         false,
     )
-    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Cancel, tx));
+    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Cancel, tx));
     let save = action(
         "document-save",
         if updating {
@@ -454,7 +454,7 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
         },
         true,
     )
-    .on_press_tx(|s: &mut AppState, tx| s.resolve_unsaved(UnsavedChoice::Save, tx));
+    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Save, tx));
 
     let panel = if updating {
         let name = restart_draft_name(state);
@@ -526,7 +526,7 @@ fn restart_save_error_dialog(state: &AppState) -> Option<El> {
                 .w(112.0)
                 .disabled(!enabled)
                 .focusable(enabled)
-                .on_press_tx(|s: &mut AppState, tx| s.save_draft_with_path(true, tx)),
+                .on_press(|s: &mut AppState, tx: &mut Tx| s.save_draft_with_path(true, tx)),
         )
     } else {
         (el(), back)

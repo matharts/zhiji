@@ -93,7 +93,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
     };
     let mut alternatives = row().gap(12.0).child(
         dialog_button("preferences-continue", t("继续使用"), false)
-            .on_press_tx(|state: &mut AppState, tx| {
+            .on_press(|state: &mut AppState, tx: &mut Tx| {
                 state.dismiss_preferences_prompt();
                 tx.instant();
             })
@@ -113,7 +113,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
             row().w_full().justify_end().child(
                 dialog_button("preferences-reload", t("重新读取"), false)
                     .w(92.0)
-                    .on_press_tx(AppState::reload_preferences),
+                    .on_press(AppState::reload_preferences),
             ),
         );
     }
@@ -121,7 +121,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
         alternatives = alternatives.child(
             dialog_button("preferences-discard", t("放弃设置并退出"), false)
                 .w(144.0)
-                .on_press_tx(AppState::discard_preferences_on_exit),
+                .on_press(AppState::discard_preferences_on_exit),
         );
     }
     Some(
@@ -133,7 +133,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
             alternatives,
             dialog_button("preferences-retry", t(action), true)
                 .w(if read_error.is_some() { 110.0 } else { 92.0 })
-                .on_press_tx(AppState::retry_preferences),
+                .on_press(AppState::retry_preferences),
         )
         .modal("night-mode", AppState::dismiss_preferences_prompt),
     )

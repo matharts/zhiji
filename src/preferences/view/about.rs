@@ -206,7 +206,7 @@ pub(super) fn about_row_action<S: AboutHost>(
     if disabled {
         button
     } else {
-        button.on_press_tx(action)
+        button.on_press(action)
     }
 }
 
@@ -247,7 +247,7 @@ fn about_action<S: AboutHost>(
             button
                 .hover(color(ColorToken::SurfaceHoverStrong))
                 .press(color(ColorToken::SurfacePressed))
-                .on_press_tx(action),
+                .on_press(action),
         )
     }
 }

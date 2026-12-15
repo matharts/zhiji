@@ -54,7 +54,7 @@ pub fn hover_feedback(element: El) -> El {
 
 /// 将带事务的状态动作封装为延迟绑定，供组件构建时安装。
 fn press<S: 'static>(action: impl Fn(&mut S, &mut Tx) + 'static) -> Action {
-    Box::new(move |element| element.on_press_tx(action))
+    Box::new(move |element| element.on_press(action))
 }
 
 /// 仅在组件启用且提供动作时绑定事件，避免禁用控件响应激活。

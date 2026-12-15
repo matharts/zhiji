@@ -98,8 +98,8 @@ blake3 = "1.8"
 zhiji_core = { path = "crates/zhiji_core" }
 zhiji_ui = { path = "crates/zhiji_ui" }
 zhiji_calendar = { path = "crates/zhiji_calendar" }
-# Rune 将 X11 后端改为可选功能，Linux 桌面和视觉 CI 仍需启用。
-rune = { workspace = true, features = ["accessibility", "svg", "native-file-dialog", "x11"] }
+# Rune 将平台渲染后端、PNG 解码与启动帧等能力拆为可选功能，三端桌面构建需显式启用。
+rune = { workspace = true, features = ["accessibility", "cpu-boot", "gles", "metal-backend", "native-file-dialog", "png", "svg", "x11"] }
 # Enable CJK-aware segmentation for Rune's Parley dependency.
 parley = { version = "0.12", default-features = false, features = ["complex-scripts"] }
 png = "0.18"
@@ -139,7 +139,7 @@ dispatch = "0.2"
 raw-window-handle = "0.6"
 objc2 = "0.5.2"
 objc2-foundation = { version = "0.2.2", features = ["NSString", "NSThread", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSProcessInfo", "NSURL"] }
-objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "NSView"] }
+objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSWindow", "NSView"] }
 
 [build-dependencies]
 embed-resource = "3.0.12"
@@ -154,19 +154,15 @@ members = [".", "crates/zhiji_core", "crates/zhiji_ui", "crates/zhiji_calendar"]
 resolver = "3"
 
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63", default-features = false }
 
 # Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交。
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "a4221e7e3eada1a06d8eae755a554f3cb21d9329" }
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
 
 [workspace.package]
 edition = "2024"

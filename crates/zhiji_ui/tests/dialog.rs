@@ -19,15 +19,17 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     if !state.open {
         return root;
     }
-    let cancel = dialog_button("cancel", "取消", false).on_press_tx(|state: &mut State, tx| {
-        state.open = false;
-        tx.instant();
-    });
-    let confirm = dialog_button("confirm", "替换", true).on_press_tx(|state: &mut State, tx| {
-        state.confirmed = true;
-        state.open = false;
-        tx.instant();
-    });
+    let cancel =
+        dialog_button("cancel", "取消", false).on_press(|state: &mut State, tx: &mut rune::Tx| {
+            state.open = false;
+            tx.instant();
+        });
+    let confirm =
+        dialog_button("confirm", "替换", true).on_press(|state: &mut State, tx: &mut rune::Tx| {
+            state.confirmed = true;
+            state.open = false;
+            tx.instant();
+        });
     root.child(
         ConfirmationDialog::new(
             "dialog",
