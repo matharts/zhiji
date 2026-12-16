@@ -58,16 +58,11 @@ impl WorkspaceColumns {
             chart_fraction: chart_width / window_width,
         }
     }
+}
 
-    /// 返回命盘区占窗口宽度的比例，标题栏拖动区也使用同一值。
-    fn chart_fraction(self) -> f32 {
-        self.chart_fraction
-    }
-
-    /// 返回宽屏命盘区宽度；布局尚未就绪时用于定位兜底。
-    fn chart_width(self) -> f32 {
-        self.chart_width
-    }
+/// 依次挂载非空的可选覆盖层，保持声明顺序即层叠顺序。
+fn attach_optional(root: El, layers: impl IntoIterator<Item = Option<El>>) -> El {
+    layers.into_iter().flatten().fold(root, El::child)
 }
 
 /// 分发标注工具栏动作。
@@ -92,12 +87,13 @@ fn chart_summary(state: &AppState) -> El {
         .stem
         .map_or("", |stem| if stem.index() % 2 == 0 { "阳" } else { "阴" });
     let mut parts = vec![format!("{yin_yang}{gender}")];
+    use std::fmt::Write;
     let mut placement = String::new();
     if let (Some(stem), Some(branch)) = (input.stem, input.branch) {
-        placement.push_str(&format!("{}{}年", stem.name(), branch.name()));
+        let _ = write!(placement, "{}{}年", stem.name(), branch.name());
     }
     if let Some(ziwei) = input.ziwei {
-        placement.push_str(&format!("紫微在{}", ziwei.name()));
+        let _ = write!(placement, "紫微在{}", ziwei.name());
     }
     if !placement.is_empty() {
         parts.push(placement);
@@ -158,7 +154,7 @@ fn workspace_content(
     );
     let pane = col()
         .key("chart-pane")
-        .w_frac(columns.chart_fraction())
+        .w_frac(columns.chart_fraction)
         .h_full()
         .center()
         .fill(background)
@@ -213,7 +209,7 @@ fn workspace_content(
 
 /// 叠加批注侧栏索引、悬停预览及操作菜单；不参与命盘布局计算。
 fn attach_comment_layers(
-    mut root: El,
+    root: El,
     state: &AppState,
     columns: WorkspaceColumns,
     chart_layout: chart::Layout,
@@ -224,21 +220,20 @@ fn attach_comment_layers(
         return root;
     }
     let side = chart_layout.side();
-    let chart_left = (columns.chart_width() - side) / 2.0;
+    let chart_left = (columns.chart_width - side) / 2.0;
     let (rail, preview_side) = comments::rail::<AppState>(
         &state.workspace,
         [chart_left, chart_y],
         side,
         marking_toolbar::RESERVED_HEIGHT - marking_toolbar::HEIGHT,
     );
-    root = root.child(rail);
-    if let Some(preview) = comments::preview::<AppState>(&state.workspace, viewport, preview_side) {
-        root = root.child(preview);
-    }
-    if let Some(menu) = comments::actions_menu::<AppState>(&state.workspace) {
-        root = root.child(menu);
-    }
-    root
+    attach_optional(
+        root.child(rail),
+        [
+            comments::preview::<AppState>(&state.workspace, viewport, preview_side),
+            comments::actions_menu::<AppState>(&state.workspace),
+        ],
+    )
 }
 
 /// 叠加右键/更多/占卜菜单、操作反馈条、更新浮层及设置未保存提示。
@@ -265,39 +260,30 @@ fn attach_menus_and_feedback(
                 }),
         );
     }
-    if let Some(menu) = menu::more(state) {
-        root = root.child(menu);
-    }
-    if let Some(menu) = menu::divination(state) {
-        root = root.child(menu);
-    }
-    if let Some(anchor) = state.workspace.marking_context_menu() {
-        root = root.child(marking_menu::context(
-            anchor.window,
-            state.window_size,
-            state.workspace.marking(),
-            context_action,
-            chart_workspace::comment_entry::<AppState>(
-                &state.workspace,
-                anchor.chart,
-                "annotation-surface".to_owned(),
-            ),
-        ));
-    }
-    if let Some(menu) =
-        chart_workspace::chart_context::<AppState>(&state.workspace, state.window_size)
-    {
-        root = root.child(menu);
-    }
-    if let Some(feedback) = menu::marking_feedback(state) {
-        root = root.child(feedback);
-    }
-    if let Some(feedback) = menu::document_feedback(state, draft_status.is_some()) {
-        root = root.child(feedback);
-    }
-    if let Some(update) = crate::app::updates::overlay(state, viewport) {
-        root = root.child(update);
-    }
+    root = attach_optional(
+        root,
+        [
+            menu::more(state),
+            menu::divination(state),
+            state.workspace.marking_context_menu().map(|anchor| {
+                marking_menu::context(
+                    anchor.window,
+                    state.window_size,
+                    state.workspace.marking(),
+                    context_action,
+                    chart_workspace::comment_entry::<AppState>(
+                        &state.workspace,
+                        anchor.chart,
+                        "annotation-surface".to_owned(),
+                    ),
+                )
+            }),
+            chart_workspace::chart_context::<AppState>(&state.workspace, state.window_size),
+            menu::marking_feedback(state),
+            menu::document_feedback(state, draft_status.is_some()),
+            crate::app::updates::overlay(state, viewport),
+        ],
+    );
     if state.preferences_error {
         root = root.child(
             el().key("preferences-error")
@@ -326,9 +312,7 @@ fn attach_menus_and_feedback(
                 .anchored("night-mode", Side::Bottom, Align::End, 6.0),
         );
     }
-    if state.workspace.presentation().settings_open()
-        && !state.workspace.presentation().sidebar_collapsed()
-        && state.workspace.settings_category() == crate::preferences::Category::About
+    if state.about_page_visible()
         && let Some(feedback) = crate::app::text_copy::overlay(state)
     {
         root = root.child(feedback);
@@ -337,70 +321,60 @@ fn attach_menus_and_feedback(
 }
 
 /// 叠加标注调色盘、自定义取色器以及偏好配色弹层。
-fn attach_color_and_palette_overlays(mut root: El, state: &AppState, cx: &Cx<AppState>) -> El {
-    if let Some(palette) = marking_toolbar::palette(
-        state.workspace.marking(),
-        toolbar_action,
-        cx.window_layout("mark-tool-rectangle").map(|rect| rect[0]),
-        cx.layout_size("window-root").map_or(1180.0, |size| size[0]),
-    ) {
-        root = root.child(palette);
-    }
-    if let Some(picker) = marking_toolbar::custom_picker(
-        state.workspace.marking(),
-        toolbar_action,
-        |state: &mut AppState| state.workspace.marking_color_edit(),
-    ) {
-        root = root.child(picker);
-    }
-    if let Some(target) = state.workspace.color_editor().active_target() {
-        if let Some(panel) = color_editor::color_overlay(state) {
-            root = root.child(panel.focus_return(target.trigger()));
-        }
-        if let Some(arrow) = color_editor::color_arrow(state) {
-            root = root.child(arrow);
-        }
-        if let Some(menu) = color_editor::color_format_overlay(state) {
-            root = root.child(menu.focus_return("color-format"));
-        }
-    }
-    root
+fn attach_color_and_palette_overlays(root: El, state: &AppState, cx: &Cx<AppState>) -> El {
+    let root = attach_optional(
+        root,
+        [
+            marking_toolbar::palette(
+                state.workspace.marking(),
+                toolbar_action,
+                cx.window_layout("mark-tool-rectangle").map(|rect| rect[0]),
+                cx.layout_size("window-root").map_or(1180.0, |size| size[0]),
+            ),
+            marking_toolbar::custom_picker(
+                state.workspace.marking(),
+                toolbar_action,
+                |state: &mut AppState| state.workspace.marking_color_edit(),
+            ),
+        ],
+    );
+    let Some(target) = state.workspace.color_editor().active_target() else {
+        return root;
+    };
+    attach_optional(
+        root,
+        [
+            color_editor::color_overlay(state).map(|panel| panel.focus_return(target.trigger())),
+            color_editor::color_arrow(state),
+            color_editor::color_format_overlay(state).map(|menu| menu.focus_return("color-format")),
+        ],
+    )
 }
 
 /// 按层叠顺序叠加导出、草稿、批注、日期取数、帮助与未保存确认弹窗。
-fn attach_modal_dialogs(mut root: El, state: &AppState, cx: &mut Cx<AppState>) -> El {
-    if let Some(confirmation) = export_confirm::render(
-        state.tasks.export.conflict(),
-        AppState::confirm_export,
-        AppState::cancel_export_confirmation,
-    ) {
-        root = root.child(confirmation);
-    }
-    if let Some(confirmation) = draft_confirm::render(
-        state.document.confirmation(),
-        state.file_flow.preparing_update_exit(),
-        AppState::confirm_draft,
-        AppState::cancel_draft_confirmation,
-        AppState::save_conflict_as,
-    ) {
-        root = root.child(confirmation);
-    }
-    if let Some(dialog) = comments::dialog::<AppState>(&state.workspace) {
-        root = root.child(dialog);
-    }
-    if let Some(dialog) = crate::workspace::input::render(state, cx) {
-        root = root.child(dialog);
-    }
-    if let Some(dialog) = crate::app::help::overlay(state, cx) {
-        root = root.child(dialog);
-    }
-    if let Some(dialog) = crate::app::files::unsaved_dialog(state) {
-        root = root.child(dialog);
-    }
-    if let Some(dialog) = crate::app::preferences::dialog(state) {
-        root = root.child(dialog);
-    }
-    root
+fn attach_modal_dialogs(root: El, state: &AppState, cx: &mut Cx<AppState>) -> El {
+    attach_optional(
+        root,
+        [
+            export_confirm::render(
+                state.tasks.export.conflict(),
+                AppState::confirm_export,
+                AppState::cancel_export_confirmation,
+            ),
+            draft_confirm::render(
+                state.document.confirmation(),
+                state.file_flow.preparing_update_exit(),
+                AppState::confirm_draft,
+                AppState::cancel_draft_confirmation,
+                AppState::save_conflict_as,
+            ),
+            comments::dialog::<AppState>(&state.workspace),
+            crate::workspace::input::render(state, cx),
+            crate::app::help::overlay(state, cx),
+            crate::app::files::unsaved_dialog(state),
+            crate::app::preferences::dialog(state),
+        ],
+    )
 }
 
 /// 叠加首次启动或重播时的开场动画层，对齐实际命盘绘制区域。
@@ -418,7 +392,7 @@ fn attach_launch_overlay(
     }
     let pane_rect =
         cx.window_layout("chart-pane")
-            .unwrap_or([0.0, 0.0, columns.chart_width(), pane_height]);
+            .unwrap_or([0.0, 0.0, columns.chart_width, pane_height]);
     let factor = chart_layout.side() / chart::SIZE;
     let launch_target = [
         pane_rect[0] + (pane_rect[2] - chart_layout.side()) / 2.0 + 30.0 * factor,
@@ -575,10 +549,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     root = attach_color_and_palette_overlays(root, state, cx);
     root = attach_modal_dialogs(root, state, cx);
     root = attach_launch_overlay(root, state, cx, columns, chart_layout, chart_y, pane_height);
-    if matches!(
-        state.updates.status(),
-        crate::updates::UpdateStatus::Installing
-    ) {
+    if state.updates.is_installing() {
         // 安装已经提交，保留最后一帧并避免退出前再写入草稿。
         el().w_full()
             .h_full()

@@ -35,6 +35,18 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         );
     let previous_disabled = solar.year() == 1 && solar.month() == 1;
     let next_disabled = solar.year() == 9999 && solar.month() == 12;
+    let month_nav =
+        |key: &'static str, title: &'static str, next: bool, disabled: bool, delta: i8| {
+            super::page_button(key, title, next, disabled)
+                .on_press_tx(move |state: &mut S, _tx| {
+                    let source = state.input_editor_mut();
+                    source.dismiss_popup();
+                    source.draft.solar.move_month(i16::from(delta));
+                    source.month_direction = delta;
+                    source.draft.status.clear();
+                })
+                .build()
+        };
     let period = row()
         .w_full()
         .h(32.0)
@@ -53,30 +65,20 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
             80.0,
         ))
         .child(el().grow(1.0))
-        .child(
-            super::page_button("solar-prev-month", "上个月", false, previous_disabled)
-                .on_press_tx(|state: &mut S, tx| {
-                    let source = state.input_editor_mut();
-                    source.dismiss_popup();
-                    source.draft.solar.move_month(-1);
-                    source.month_direction = -1;
-                    source.draft.status.clear();
-                    let _ = tx;
-                })
-                .build(),
-        )
-        .child(
-            super::page_button("solar-next-month", "下个月", true, next_disabled)
-                .on_press_tx(|state: &mut S, tx| {
-                    let source = state.input_editor_mut();
-                    source.dismiss_popup();
-                    source.draft.solar.move_month(1);
-                    source.month_direction = 1;
-                    source.draft.status.clear();
-                    let _ = tx;
-                })
-                .build(),
-        );
+        .child(month_nav(
+            "solar-prev-month",
+            "上个月",
+            false,
+            previous_disabled,
+            -1,
+        ))
+        .child(month_nav(
+            "solar-next-month",
+            "下个月",
+            true,
+            next_disabled,
+            1,
+        ));
     let mut weekdays = CalendarGrid::new("solar-weekdays", t("星期")).gap(2.0);
     for title in ["日", "一", "二", "三", "四", "五", "六"] {
         weekdays = weekdays.cell(el().h(24.0).center().child(regular_label(
@@ -163,39 +165,25 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
             tx.instant();
             true
         });
+    let time_part = |select: SolarSelect, value: Option<u8>, unit: &'static str| {
+        row()
+            .gap(8.0)
+            .items_center()
+            .child(trigger::<S>(
+                state,
+                select,
+                value.map_or_else(|| t("选择"), |v| format!("{v:02}")),
+                80.0,
+            ))
+            .child(regular_label(unit, 13.0, ColorToken::InkHint))
+    };
     let time = row()
         .w_full()
         .gap(16.0)
         .items_center()
         .child(label("时间", 14.0, ColorToken::InkBody).w(84.0))
-        .child(
-            row()
-                .gap(8.0)
-                .items_center()
-                .child(trigger::<S>(
-                    state,
-                    SolarSelect::Hour,
-                    solar
-                        .hour()
-                        .map_or_else(|| t("选择"), |value| format!("{value:02}")),
-                    80.0,
-                ))
-                .child(regular_label("时", 13.0, ColorToken::InkHint)),
-        )
-        .child(
-            row()
-                .gap(8.0)
-                .items_center()
-                .child(trigger::<S>(
-                    state,
-                    SolarSelect::Minute,
-                    solar
-                        .minute()
-                        .map_or_else(|| t("选择"), |value| format!("{value:02}")),
-                    80.0,
-                ))
-                .child(regular_label("分", 13.0, ColorToken::InkHint)),
-        );
+        .child(time_part(SolarSelect::Hour, solar.hour(), "时"))
+        .child(time_part(SolarSelect::Minute, solar.minute(), "分"));
     col()
         .key("date-panel-solar")
         .transition(rune::Transition::none())
@@ -273,18 +261,14 @@ fn toggle<S: InputEditorHost>(state: &mut S, select: SolarSelect, tx: &mut Tx) {
 /// 按字段有效范围构建选择弹层，长年份列表沿用虚拟化和键盘定位。
 pub(super) fn popup<S: InputEditorHost>(state: &S, select: SolarSelect, below: bool) -> El {
     let source = state.input_editor();
-    let (first, count, width) = match select {
-        SolarSelect::Year => (1, 9999, 112.0),
-        SolarSelect::Month => (1, 12, 80.0),
-        SolarSelect::Hour => (0, 24, 80.0),
-        SolarSelect::Minute => (0, 60, 80.0),
+    let (first, last) = select.bounds();
+    let (first, count) = (usize::from(first), usize::from(last - first) + 1);
+    let width = if select == SolarSelect::Year {
+        112.0
+    } else {
+        80.0
     };
-    let selected = match select {
-        SolarSelect::Year => Some(source.draft.solar.year()),
-        SolarSelect::Month => Some(u16::from(source.draft.solar.month())),
-        SolarSelect::Hour => source.draft.solar.hour().map(u16::from),
-        SolarSelect::Minute => source.draft.solar.minute().map(u16::from),
-    };
+    let selected = select.current(&source.draft.solar);
     let night = zhiji_ui::is_night();
     let rows = col()
         .key("solar-options")
@@ -302,29 +286,23 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, select: SolarSelect, below: b
                     SolarSelect::Month => format!("{value} 月"),
                     _ => format!("{value:02}"),
                 };
-                ChoiceOption::new(
-                    format!("solar-option-{value}"),
-                    t(text),
-                    selected == Some(value),
-                )
-                .list_item()
-                .on_select_tx(move |state: &mut S, _tx| {
-                    state.input_editor_mut().choose_solar(select, value);
-                })
-                .build()
-                .focusable(false)
-                .focus_selected(state.input_editor().solar_menu().active() == value)
-                .fill(color(
-                    if state.input_editor().solar_menu().active() == value
-                        && selected != Some(value)
-                    {
+                let is_selected = selected == Some(value);
+                let is_active = state.input_editor().solar_menu().active() == value;
+                ChoiceOption::new(format!("solar-option-{value}"), t(text), is_selected)
+                    .list_item()
+                    .on_select_tx(move |state: &mut S, _tx| {
+                        state.input_editor_mut().choose_solar(select, value);
+                    })
+                    .build()
+                    .focusable(false)
+                    .focus_selected(is_active)
+                    .fill(color(if is_active && !is_selected {
                         ColorToken::BorderSoft
-                    } else if selected == Some(value) {
+                    } else if is_selected {
                         ColorToken::AccentSurface
                     } else {
                         ColorToken::Canvas
-                    },
-                ))
+                    }))
             },
         );
     let list = SelectList::new(
@@ -338,22 +316,11 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, select: SolarSelect, below: b
     .no_focus_ring()
     .child(rows)
     .on_key(menu_key::<S>);
-    col()
-        .key("solar-select-popup")
-        .instant_changes()
-        .transition(super::surface_motion(
-            if below { -4.0 } else { 4.0 },
-            0.97,
-            if below { 0.0 } else { 1.0 },
-        ))
+    super::popup_surface::<S>("solar-select-popup", below, 0.97, 8.0, 0.14)
         .w(width)
         .padding(6.0)
-        .radius(8.0)
-        .fill(color(ColorToken::Canvas))
-        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.14))
         .child(list)
         .anchored(select_key(select), Side::Bottom, Align::Start, 6.0)
-        .on_press(|_: &mut S| {})
         .focus_return(select_key(select))
 }
 
@@ -367,22 +334,12 @@ fn menu_key<S: InputEditorHost>(state: &mut S, event: &KeyEvent, tx: &mut Tx) ->
         return false;
     };
     match source.solar_menu_mut().handle_key(select, key) {
-        SolarMenuAction::Move(active) => {
-            tx.scroll_into_view(format!("solar-option-{active}"));
-            tx.instant();
-            true
-        }
-        SolarMenuAction::Choose(value) => {
-            source.choose_solar(select, value);
-            tx.instant();
-            true
-        }
-        SolarMenuAction::Dismiss => {
-            source.dismiss_popup();
-            tx.instant();
-            true
-        }
+        SolarMenuAction::Move(active) => tx.scroll_into_view(format!("solar-option-{active}")),
+        SolarMenuAction::Choose(value) => source.choose_solar(select, value),
+        SolarMenuAction::Dismiss => source.dismiss_popup(),
     }
+    tx.instant();
+    true
 }
 
 /// 将 Rune 按键映射为与界面无关的弹层语义。

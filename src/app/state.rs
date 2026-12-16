@@ -4,6 +4,7 @@ use rune::{Image, Tx, Waker};
 use std::time::{Duration, Instant};
 use zhiji_core::Input;
 
+use super::preferences::Recovery;
 use crate::chart::{SealAppearance, SealImages, seal_images};
 use crate::diagnostics::{DiagnosticEvent, PreferenceReadFailure};
 use crate::preferences::PreferencesHost;
@@ -31,7 +32,7 @@ pub(crate) struct AppState {
     pub(super) preference_writer: crate::preferences::persistence::PreferenceWriter,
     pub(crate) preferences_error: bool,
     notice_before_save: Option<([u64; 3], u64)>,
-    pub(super) preferences_recovery: super::preferences::Recovery,
+    pub(super) preferences_recovery: Recovery,
     pub(crate) preferences_dialog: bool,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) help: Option<super::help::HelpPage>,
@@ -87,7 +88,8 @@ impl crate::preferences::AboutHost for AppState {
     }
 
     fn toggle_update_notes(&mut self, tx: &mut Tx) {
-        AppState::toggle_update_notes(self, tx);
+        self.updates.toggle_notes();
+        tx.instant();
     }
 
     fn update_notice_dismissed(&self) -> bool {
@@ -139,19 +141,26 @@ impl crate::preferences::AboutHost for AppState {
     }
 
     fn advance_update(&mut self, tx: &mut Tx) {
-        AppState::advance_update(self, tx);
+        if !self.open_manual_download(tx) {
+            self.updates.advance();
+            tx.instant();
+        }
     }
 
     fn cancel_update(&mut self, tx: &mut Tx) {
-        AppState::cancel_update(self, tx);
+        self.updates.cancel();
+        tx.instant();
     }
 
     fn retry_update(&mut self, tx: &mut Tx) {
-        AppState::retry_update(self, tx);
+        self.updates.check();
+        tx.instant();
     }
 
     fn copy_update_backup_path(&mut self, tx: &mut Tx) {
-        AppState::copy_update_backup_path(self, tx);
+        if let Some(path) = self.updates.status().recovery_path() {
+            tx.copy(path.to_string_lossy());
+        }
     }
 
     /// 关于页和系统菜单共用离线帮助。
@@ -364,7 +373,7 @@ impl AppState {
         state.document.mark_clean(state.workspace.draft_snapshot());
         if !headless {
             crate::diagnostics::enable();
-            if let super::preferences::Recovery::Blocked(error) = state.preferences_recovery {
+            if let Recovery::Blocked(error) = state.preferences_recovery {
                 crate::diagnostics::record(DiagnosticEvent::PreferencesReadFailed(match error {
                     ReadError::Missing => PreferenceReadFailure::Missing,
                     ReadError::Io(kind) => PreferenceReadFailure::Io(kind),
@@ -396,10 +405,10 @@ impl AppState {
             .preferences_path
             .as_deref()
             .map(crate::preferences::settings::read)
-            .unwrap_or(Err(crate::preferences::settings::ReadError::Missing));
+            .unwrap_or(Err(ReadError::Missing));
         let (preferences, recovery) = match loaded {
-            Ok(preferences) => (preferences, super::preferences::Recovery::Healthy),
-            Err(crate::preferences::settings::ReadError::Missing) => {
+            Ok(preferences) => (preferences, Recovery::Healthy),
+            Err(ReadError::Missing) => {
                 let mut preferences = Preferences::default();
                 if let Some(path) = crate::preferences::appearance::path()
                     && path.exists()
@@ -411,17 +420,17 @@ impl AppState {
                             AppearanceMode::Light
                         };
                 }
-                (preferences, super::preferences::Recovery::Healthy)
+                (preferences, Recovery::Healthy)
             }
             Err(error) => {
                 let mut temporary = Preferences::default();
                 temporary.values.automatic_updates = false;
-                (temporary, super::preferences::Recovery::Blocked(error))
+                (temporary, Recovery::Blocked(error))
             }
         };
         self.apply_preferences(preferences);
         self.preferences_recovery = recovery;
-        self.preferences_error = !matches!(recovery, super::preferences::Recovery::Healthy);
+        self.preferences_error = !matches!(recovery, Recovery::Healthy);
     }
 
     /// 安装偏好并校验窗口恢复值，不直接移动尚未创建的原生窗口。
@@ -438,13 +447,13 @@ impl AppState {
         for change in preferences.values.changes() {
             self.apply_preference(change);
         }
-        self.workspace.set_palette(preferences.palette.clone());
-        if preferences.values.workspace.remember_display {
-            self.workspace.set_display(preferences.display);
-        } else {
-            self.workspace
-                .set_display(crate::session::Display::default());
-        }
+        self.workspace.set_palette(preferences.palette);
+        self.workspace
+            .set_display(if preferences.values.workspace.remember_display {
+                preferences.display
+            } else {
+                crate::session::Display::default()
+            });
         if preferences.values.workspace.restore_layout {
             self.workspace.apply_layout(preferences.window);
             self.pending_window_size = preferences.window.size.and_then(|[width, height]| {
@@ -525,10 +534,7 @@ impl AppState {
             preferences.palette.clone(),
             preferences.values.workspace.seal_appearance,
         ));
-        if matches!(
-            self.preferences_recovery,
-            super::preferences::Recovery::Blocked(_)
-        ) {
+        if matches!(self.preferences_recovery, Recovery::Blocked(_)) {
             self.preferences_error = true;
             self.finish_notice_save();
             return;
@@ -538,10 +544,7 @@ impl AppState {
             self.finish_notice_save();
             return;
         };
-        if matches!(
-            self.preferences_recovery,
-            super::preferences::Recovery::Approved(_)
-        ) {
+        if matches!(self.preferences_recovery, Recovery::Approved) {
             self.preference_writer
                 .recover(path, preferences, self.waker.clone());
         } else {
@@ -555,28 +558,45 @@ impl AppState {
     fn report_preferences_result(&mut self) {
         if !self.preference_writer.is_busy()
             && self.preference_writer.failure().is_none()
-            && matches!(
-                self.preferences_recovery,
-                super::preferences::Recovery::Approved(_)
-            )
+            && matches!(self.preferences_recovery, Recovery::Approved)
         {
             self.preference_writer.complete_recovery();
-            self.preferences_recovery = super::preferences::Recovery::Healthy;
+            self.preferences_recovery = Recovery::Healthy;
         }
         self.preferences_error = self.preference_writer.failure().is_some()
-            || !matches!(
-                self.preferences_recovery,
-                super::preferences::Recovery::Healthy
-            );
+            || !matches!(self.preferences_recovery, Recovery::Healthy);
         self.finish_notice_save();
         if let Some(kind) = self.preference_writer.failure() {
             crate::diagnostics::record(DiagnosticEvent::PreferencesWriteFailed(kind));
         }
     }
 
-    /// 在关闭收尾时保存最新窗口布局及偏好。
-    pub(super) fn save_preferences_on_close(&mut self) {
-        self.persist_preferences();
+    /// 返回当前草稿文件名，未命名时为空。
+    pub(super) fn document_file_name(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.document
+            .path()?
+            .file_name()
+            .map(|name| name.to_string_lossy())
+    }
+
+    /// 判断是否存在正在进行的草稿、导出或图片复制任务。
+    pub(super) fn has_busy_work(&self) -> bool {
+        self.document.is_busy() || self.tasks.export.is_busy() || self.tasks.copy_image.is_busy()
+    }
+
+    /// 判断设置面板的关于页当前是否可见。
+    pub(super) fn about_page_visible(&self) -> bool {
+        let presentation = self.workspace.presentation();
+        presentation.settings_open()
+            && !presentation.sidebar_collapsed()
+            && self.workspace.settings_category() == crate::preferences::Category::About
+    }
+
+    /// 打开或激活主窗口（如已有平台句柄）。
+    pub(super) fn open_window(&self) {
+        if let Some(handle) = &self.app_handle {
+            handle.open();
+        }
     }
 
     /// 取走尚未应用的窗口尺寸，确保同一恢复请求只消费一次。
@@ -617,7 +637,7 @@ impl AppState {
             preference_writer: crate::preferences::persistence::PreferenceWriter::default(),
             preferences_error: false,
             notice_before_save: None,
-            preferences_recovery: super::preferences::Recovery::Healthy,
+            preferences_recovery: Recovery::Healthy,
             preferences_dialog: false,
             diagnostics: crate::diagnostics::Diagnostics::default(),
             help: None,
@@ -744,10 +764,8 @@ impl AppState {
         let options = rune::FileDialogOptions {
             title: crate::i18n::t("保存命盘草稿"),
             file_name: Some(
-                self.document
-                    .path()
-                    .and_then(|p| p.file_name())
-                    .map(|s| s.to_string_lossy().into_owned())
+                self.document_file_name()
+                    .map(std::borrow::Cow::into_owned)
                     .unwrap_or_else(|| format!("{}.ziwei", crate::i18n::t("命盘草稿"))),
             ),
             ..Default::default()
@@ -835,11 +853,7 @@ impl AppState {
             || self.updates.installed_notes.is_some()
             || self.help.is_some();
         self.updates.observe_input(rune::last_input(), editing);
-        self.updates.observe_work(
-            self.document.is_busy()
-                || self.tasks.export.is_busy()
-                || self.tasks.copy_image.is_busy(),
-        );
+        self.updates.observe_work(self.has_busy_work());
         let previous_download = self.updates.schedule.last_download;
         let previous_urgent = self.updates.known_urgent;
         let other_dialog_open = !self.updates.confirm_open

@@ -42,25 +42,15 @@ impl SolarMenu {
 
     /// 打开弹层时定位到已有值，并清除上一次数字前缀。
     pub(super) fn open(&mut self, select: SolarSelect, solar: &SolarDraft) {
-        let active = match select {
-            SolarSelect::Year => solar.year(),
-            SolarSelect::Month => u16::from(solar.month()),
-            SolarSelect::Hour => u16::from(solar.hour().unwrap_or(0)),
-            SolarSelect::Minute => u16::from(solar.minute().unwrap_or(0)),
-        };
-        self.active = active;
+        self.active = select.current(solar).unwrap_or(0);
         self.typed.clear();
         self.typed_at = None;
     }
 
     /// 处理年月时分列表的键盘导航和数字前缀定位。
     pub(super) fn handle_key(&mut self, select: SolarSelect, key: SolarMenuKey) -> SolarMenuAction {
-        let (first, last) = match select {
-            SolarSelect::Year => (1, 9999),
-            SolarSelect::Month => (1, 12),
-            SolarSelect::Hour => (0, 23),
-            SolarSelect::Minute => (0, 59),
-        };
+        let (first, last) = select.bounds();
+        let (first, last) = (i32::from(first), i32::from(last));
         let target = match key {
             SolarMenuKey::Up => i32::from(self.active) - 1,
             SolarMenuKey::Down => i32::from(self.active) + 1,

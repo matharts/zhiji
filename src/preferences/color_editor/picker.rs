@@ -3,14 +3,15 @@
 use rune::TextEdit;
 
 use super::Channel;
-use crate::color::{HsvHue, Rgb};
+use crate::color::Rgb;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(usize)]
 pub(crate) enum Format {
     #[default]
-    Hex,
-    Hsb,
-    Rgb,
+    Hex = 0,
+    Hsb = 1,
+    Rgb = 2,
 }
 
 impl Format {
@@ -27,13 +28,22 @@ impl Format {
 
     /// 在颜色格式间循环移动键盘高亮。
     pub(crate) fn moved(self, delta: i32) -> Self {
-        let index = match self {
-            Self::Hex => 0,
-            Self::Hsb => 1,
-            Self::Rgb => 2,
-        };
-        Self::ALL[(index + delta).rem_euclid(Self::ALL.len() as i32) as usize]
+        Self::ALL[(self as i32 + delta).rem_euclid(Self::ALL.len() as i32) as usize]
     }
+}
+
+/// 将 0 至 255 的不透明度换算为四舍五入的整数百分比。
+fn opacity_percent(opacity: u8) -> u8 {
+    (f32::from(opacity) * 100.0 / 255.0).round() as u8
+}
+
+/// 解析通道或透明度输入中的有限数值，自动忽略首尾空白与百分号。
+fn parse_finite_number(text: &str) -> Option<f32> {
+    text.trim()
+        .trim_end_matches('%')
+        .parse::<f32>()
+        .ok()
+        .filter(|number| number.is_finite())
 }
 
 pub(super) struct Picker {
@@ -57,6 +67,15 @@ pub(super) enum PendingEdit {
     Opacity,
 }
 
+impl PendingEdit {
+    pub(super) fn field(self) -> super::ColorField {
+        match self {
+            Self::Channel(channel) => super::ColorField::Channel(channel),
+            Self::Opacity => super::ColorField::Opacity,
+        }
+    }
+}
+
 /// 拖动前快照；灰色或黑色仅凭 RGB 无法恢复用户原先选择的色相。
 #[derive(Clone, Copy)]
 pub(super) struct DragSnapshot {
@@ -68,6 +87,24 @@ pub(super) struct DragSnapshot {
 }
 
 impl Picker {
+    /// 按颜色字段返回对应的文本编辑状态。
+    pub(super) fn field_edit(&self, field: super::ColorField) -> &TextEdit {
+        match field {
+            super::ColorField::Hex => &self.edit,
+            super::ColorField::Channel(channel) => &self.channel_edits[channel.index()],
+            super::ColorField::Opacity => &self.opacity_edit,
+        }
+    }
+
+    /// 按颜色字段返回对应的可变文本编辑状态。
+    pub(super) fn field_edit_mut(&mut self, field: super::ColorField) -> &mut TextEdit {
+        match field {
+            super::ColorField::Hex => &mut self.edit,
+            super::ColorField::Channel(channel) => &mut self.channel_edits[channel.index()],
+            super::ColorField::Opacity => &mut self.opacity_edit,
+        }
+    }
+
     /// 捕获颜色及完整 HSV 和透明度，供手势取消时精确恢复。
     pub(super) fn drag_snapshot(&self, color: Rgb) -> DragSnapshot {
         DragSnapshot {
@@ -86,12 +123,8 @@ impl Picker {
         self.value = snapshot.value;
         self.opacity = snapshot.opacity;
         self.pending_edit = None;
-        self.edit.replace_text(&snapshot.color.hex()[1..]);
-        self.opacity_edit.replace_text(
-            ((f32::from(snapshot.opacity) * 100.0 / 255.0).round() as u8).to_string(),
-        );
-        self.refresh_plane();
-        self.refresh_channel_edits();
+        self.sync_opacity_edit();
+        self.sync_color_edits(snapshot.color);
     }
 
     /// 从生效配色初始化各格式文本及颜色像素缓存。
@@ -107,28 +140,31 @@ impl Picker {
             edit: TextEdit::new(&color.hex()[1..]),
             channel_edits: std::array::from_fn(|_| TextEdit::new("")),
             opacity,
-            opacity_edit: TextEdit::new(format!(
-                "{}",
-                (f32::from(opacity) * 100.0 / 255.0).round() as u8
-            )),
+            opacity_edit: TextEdit::new(opacity_percent(opacity).to_string()),
             pending_edit: None,
-            pixels: zhiji_ui::ColorPickerPixels::new(|hue| {
-                let Rgb(r, g, b) = Rgb::from_hsv(hue, 1.0, 1.0);
-                [r, g, b]
-            }),
+            pixels: crate::color::picker_pixels(),
         };
         picker.refresh_channel_edits();
         picker.refresh_plane();
         picker
     }
 
+    /// 将当前不透明度同步到百分比输入框。
+    fn sync_opacity_edit(&mut self) {
+        self.opacity_edit
+            .replace_text(opacity_percent(self.opacity).to_string());
+    }
+
+    /// 将指定 RGB 同步到十六进制输入框、颜色面板及三通道输入框。
+    fn sync_color_edits(&mut self, color: Rgb) {
+        self.edit.replace_text(&color.hex()[1..]);
+        self.refresh_plane();
+        self.refresh_channel_edits();
+    }
+
     /// 仅在色相变化时重建饱和度和明度面板。
     fn refresh_plane(&mut self) {
-        let hue = HsvHue::new(self.hue);
-        self.pixels.update_plane(self.hue, |saturation, value| {
-            let Rgb(r, g, b) = hue.rgb(saturation, value);
-            [r, g, b]
-        });
+        crate::color::refresh_picker_plane(&mut self.pixels, self.hue);
     }
 
     /// 限制色相到滑条范围并同步面板和颜色文本。
@@ -179,11 +215,8 @@ impl Picker {
         self.saturation = saturation;
         self.value = value;
         self.opacity = opacity;
-        self.opacity_edit
-            .replace_text(((f32::from(opacity) * 100.0 / 255.0).round() as u8).to_string());
-        self.edit.replace_text(&color.hex()[1..]);
-        self.refresh_plane();
-        self.refresh_channel_edits();
+        self.sync_opacity_edit();
+        self.sync_color_edits(color);
         Some((color, opacity))
     }
 
@@ -192,19 +225,16 @@ impl Picker {
         self.format = format;
         self.format_highlight = format;
         self.format_menu_open = false;
-        self.edit
-            .replace_text(&Rgb::from_hsv(self.hue, self.saturation, self.value).hex()[1..]);
-        self.refresh_channel_edits();
+        self.changed_color();
     }
 
     /// 返回当前格式的整数显示通道，HEX 不使用三通道输入。
     fn channel_values(&self) -> Option<[u32; 3]> {
         Some(match self.format {
             Format::Hex => return None,
-            Format::Rgb => {
-                let Rgb(r, g, b) = Rgb::from_hsv(self.hue, self.saturation, self.value);
-                [u32::from(r), u32::from(g), u32::from(b)]
-            }
+            Format::Rgb => Rgb::from_hsv(self.hue, self.saturation, self.value)
+                .bytes()
+                .map(u32::from),
             Format::Hsb => [
                 (self.hue * 360.0).round() as u32,
                 (self.saturation * 100.0).round() as u32,
@@ -253,16 +283,13 @@ impl Picker {
             self.saturation = 0.0;
             self.value = 0.0;
             self.opacity = 255;
-            self.opacity_edit.replace_text("100");
-            self.edit.replace_text("000000");
-            self.refresh_plane();
-            self.refresh_channel_edits();
+            self.sync_opacity_edit();
+            self.sync_color_edits(Rgb(0, 0, 0));
             return Some(Rgb(0, 0, 0));
         }
         let color = match self.format {
             Format::Rgb => {
-                let Rgb(r, g, b) = Rgb::from_hsv(self.hue, self.saturation, self.value);
-                let mut channels = [r, g, b];
+                let mut channels = Rgb::from_hsv(self.hue, self.saturation, self.value).bytes();
                 channels[index] = number.round() as u8;
                 let color = Rgb(channels[0], channels[1], channels[2]);
                 (self.hue, self.saturation, self.value) = color.hsv();
@@ -290,14 +317,7 @@ impl Picker {
     /// 提交通道时截断越界数值；无效文本恢复当前颜色对应的显示值。
     pub(crate) fn commit_channel(&mut self, index: usize) -> Option<Rgb> {
         let max = self.channel_max(index)?;
-        let number = self.channel_edits[index]
-            .text
-            .trim()
-            .trim_end_matches('%')
-            .parse::<f32>()
-            .ok()
-            .filter(|number| number.is_finite());
-        let Some(number) = number else {
+        let Some(number) = parse_finite_number(&self.channel_edits[index].text) else {
             if let Some(values) = self.channel_values() {
                 self.channel_edits[index].replace_text(values[index].to_string());
             }
@@ -310,15 +330,8 @@ impl Picker {
     /// 从有效编辑值或当前颜色步进通道，再按范围提交。
     pub(crate) fn step_channel(&mut self, index: usize, delta: i32) -> Option<Rgb> {
         let max = self.channel_max(index)?;
-        let number = self
-            .channel_edits
-            .get(index)?
-            .text
-            .trim()
-            .trim_end_matches('%')
-            .parse::<f32>()
-            .ok()
-            .filter(|number| number.is_finite() && (0.0..=max).contains(number))
+        let number = parse_finite_number(&self.channel_edits.get(index)?.text)
+            .filter(|number| (0.0..=max).contains(number))
             .unwrap_or(self.channel_values()?[index] as f32);
         self.channel_edits[index].replace_text((number + delta as f32).to_string());
         self.commit_channel(index)
@@ -327,10 +340,7 @@ impl Picker {
     /// 将归一化不透明度转换为字节并同步百分比文本。
     pub(crate) fn set_opacity(&mut self, value: f32) -> u8 {
         self.opacity = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-        self.opacity_edit.replace_text(format!(
-            "{}",
-            (f32::from(self.opacity) * 100.0 / 255.0).round() as u8
-        ));
+        self.sync_opacity_edit();
         self.opacity
     }
 
@@ -346,36 +356,22 @@ impl Picker {
             return None;
         }
         self.opacity = (value * 255.0 / 100.0).round() as u8;
-        self.opacity_edit
-            .replace_text(((f32::from(self.opacity) * 100.0 / 255.0).round() as u8).to_string());
+        self.sync_opacity_edit();
         Some(self.opacity)
     }
 
     /// 提交透明度时限制到有效范围，无效文本回退到已有不透明度。
     pub(crate) fn commit_opacity_text(&mut self) -> u8 {
-        let number = self
-            .opacity_edit
-            .text
-            .trim()
-            .trim_end_matches('%')
-            .parse::<f32>()
-            .ok()
-            .filter(|number| number.is_finite())
+        let number = parse_finite_number(&self.opacity_edit.text)
             .unwrap_or(f32::from(self.opacity) * 100.0 / 255.0);
         self.set_opacity(number / 100.0)
     }
 
     /// 按整数百分比步进，并同步最终字节和显示值。
     pub(crate) fn step_opacity(&mut self, delta: i32) -> u8 {
-        let number = self
-            .opacity_edit
-            .text
-            .trim()
-            .trim_end_matches('%')
-            .parse::<f32>()
-            .ok()
-            .filter(|number| number.is_finite() && (0.0..=100.0).contains(number))
-            .unwrap_or((f32::from(self.opacity) * 100.0 / 255.0).round());
+        let number = parse_finite_number(&self.opacity_edit.text)
+            .filter(|number| (0.0..=100.0).contains(number))
+            .unwrap_or(f32::from(opacity_percent(self.opacity)));
         self.set_opacity((number + delta as f32) / 100.0)
     }
 }

@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use rune::{Align, Cursor, El, Key, LineCap, ScrollSpec, Shape, Side, Tx, canvas, col, el, row};
+use rune::{
+    Align, Cursor, El, Key, LineCap, ScrollSpec, Shape, Side, TextEdit, Tx, canvas, col, el, row,
+};
 use zhiji_ui::{
     Button, ColorToken, ConfirmationDialog, Icon, IconButton, color, dialog_button, font, icon,
     input, menu_item, menu_panel, regular_label,
@@ -11,7 +13,7 @@ use zhiji_ui::{
 use super::WorkspaceHost;
 use crate::i18n::{LocalizedEl, label, t};
 use crate::workspace::Workspace;
-use crate::workspace::comments::{Dialog, DialogRevision, MenuAction, MenuTarget, Preview};
+use crate::workspace::comments::{Dialog, DialogRevision, Editor, MenuAction, MenuTarget, Preview};
 
 pub(crate) const TOGGLE: &str = "comment-sidebar-toggle";
 const LIST: &str = "comment-list";
@@ -422,41 +424,29 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
     let body_height = paragraph.line_px() * 4.0 + 16.0;
     let validation = editor.validate();
     let can_save = validation.is_ok();
-    let field_base = |field: El| {
-        field
+    let text_input = |value: &TextEdit, text_font, pick: fn(&mut Editor) -> &mut TextEdit| {
+        input(value, text_font)
             .w_full()
             .px(11.0)
             .py(8.0)
             .color(color(ColorToken::InkBody))
             .no_focus_ring()
+            .on_edit(move |state: &mut S| state.workspace_mut().comments.edit_field(revision, pick))
+            .on_input_change(|_: &mut S, tx| tx.instant())
     };
     let title_field = editor_field_surface(
-        field_base(input(&editor.title, style.lh(style.size * 1.3)))
+        text_input(&editor.title, style.lh(style.size * 1.3), |e| &mut e.title)
             .key(TITLE)
             .local_label("主题")
             .h((style.size * 1.3 + 16.0).max(36.0))
-            .single_line()
-            .on_edit(move |state: &mut S| {
-                state
-                    .workspace_mut()
-                    .comments
-                    .edit_field(revision, |editor| &mut editor.title)
-            })
-            .on_input_change(|_: &mut S, tx| tx.instant()),
+            .single_line(),
         editor.title.focused,
     );
-    let body_field = field_base(input(&editor.body, paragraph))
+    let body_field = text_input(&editor.body, paragraph, |e| &mut e.body)
         .key("comment-editor-body")
         .local_label("判断")
         .min_h(body_height)
         .wrap_anywhere()
-        .on_edit(move |state: &mut S| {
-            state
-                .workspace_mut()
-                .comments
-                .edit_field(revision, |editor| &mut editor.body)
-        })
-        .on_input_change(|_: &mut S, tx| tx.instant())
         .on_submit(move |state: &mut S, tx| {
             state
                 .workspace_mut()

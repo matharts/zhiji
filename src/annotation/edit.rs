@@ -68,11 +68,8 @@ impl Marking {
         } else {
             self.edit_selected(|mark| {
                 mark.weight = weight;
-                mark.stroke_width = if matches!(mark.kind, MarkKind::Highlighter(_)) {
-                    weight.highlighter_stroke()
-                } else {
-                    weight.stroke()
-                };
+                mark.stroke_width =
+                    weight.stroke_for(matches!(mark.kind, MarkKind::Highlighter(_)));
                 if let MarkKind::Text { size, .. } = &mut mark.kind {
                     *size = weight.text_size();
                 }
@@ -158,20 +155,22 @@ impl Marking {
         self.run_history(HistoryDirection::Redo);
     }
 
+    fn history_stack_mut(&mut self, direction: HistoryDirection) -> &mut super::history::History {
+        match direction {
+            HistoryDirection::Undo => &mut self.undo,
+            HistoryDirection::Redo => &mut self.redo,
+        }
+    }
+
     /// 仅在完整历史可用后修改文档；等待期间锁住重复历史命令，其他编辑可作废请求。
     pub(super) fn apply_history(&mut self, direction: HistoryDirection) -> bool {
-        let result = match direction {
-            HistoryDirection::Undo => self.undo.pop(self.waker.clone()),
-            HistoryDirection::Redo => self.redo.pop(self.waker.clone()),
-        };
-        match result {
+        let waker = self.waker.clone();
+        match self.history_stack_mut(direction).pop(waker) {
             Ok(Pop::Ready(entry)) => {
                 if let Err(error) = self.check_history_usage(&entry) {
                     // 其他批注层可能已经用完额度。保留原动作，释放额度后可重试。
-                    match direction {
-                        HistoryDirection::Undo => self.undo.push(entry, self.waker.clone()),
-                        HistoryDirection::Redo => self.redo.push(entry, self.waker.clone()),
-                    }
+                    let waker = self.waker.clone();
+                    self.history_stack_mut(direction).push(entry, waker);
                     self.edit_error = Some(error);
                     return true;
                 }
@@ -179,10 +178,12 @@ impl Marking {
                     if let Some(mark) = self.selected() {
                         (self.ink, self.weight) = (mark.ink, mark.weight);
                     }
-                    match direction {
-                        HistoryDirection::Undo => self.redo.push(entry, self.waker.clone()),
-                        HistoryDirection::Redo => self.undo.push(entry, self.waker.clone()),
-                    }
+                    let opposite = match direction {
+                        HistoryDirection::Undo => HistoryDirection::Redo,
+                        HistoryDirection::Redo => HistoryDirection::Undo,
+                    };
+                    let waker = self.waker.clone();
+                    self.history_stack_mut(opposite).push(entry, waker);
                 }
             }
             Ok(Pop::Pending) => {

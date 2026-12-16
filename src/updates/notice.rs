@@ -104,20 +104,12 @@ impl Updates {
     }
 
     fn version_key(&self) -> [u64; 3] {
-        if let Some(version) = self
-            .status
+        self.status
             .release()
             .map(|r| r.version.as_str())
-            .or_else(|| {
-                self.offer
-                    .as_ref()
-                    .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
-                    .map(|o| o.update.version.as_str())
-            })
-        {
-            return semver::Version::parse(version).map_or([0; 3], |v| [v.major, v.minor, v.patch]);
-        }
-        [0; 3]
+            .or_else(|| self.current_offer().map(|o| o.update.version.as_str()))
+            .and_then(|version| semver::Version::parse(version).ok())
+            .map_or([0; 3], |v| [v.major, v.minor, v.patch])
     }
 
     pub(crate) fn restore_notice(&mut self) {
@@ -139,9 +131,7 @@ impl Updates {
         match &self.status {
             UpdateStatus::ManualDownload { latest_urgent, .. } => latest_urgent.is_none(),
             UpdateStatus::Available(_) | UpdateStatus::Ready(_) => self
-                .offer
-                .as_ref()
-                .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
+                .current_offer()
                 .is_none_or(|o| o.latest_urgent.is_none()),
             _ => false,
         }

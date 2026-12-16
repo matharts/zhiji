@@ -387,11 +387,9 @@ impl Updates {
             _ => None,
         };
         if restarting && (self.prepared_for_restart || !self.auto_download) {
-            if checking_in_background && let Some(pending) = &mut self.pending {
+            if checking_in_background && self.pending.is_some() {
                 // 重启已选定的包时，迟到的时钟检查不能在文档保存期间换掉它。
-                pending.retire();
-                self.recheck = None;
-                self.recheck_ui_until = None;
+                self.retire_pending();
             }
             return false;
         }
@@ -447,12 +445,26 @@ impl Updates {
         }
     }
 
+    fn retire_pending(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            pending.retire();
+        }
+        self.recheck = None;
+        self.recheck_ui_until = None;
+    }
+
+    fn restore_ready_status(&mut self) -> bool {
+        let Some(prepared) = &self.prepared else {
+            return false;
+        };
+        self.status = UpdateStatus::Ready(prepared.offer.details());
+        true
+    }
+
     pub(crate) fn close_confirm(&mut self) {
         self.confirm_open = false;
-        if matches!(self.status, UpdateStatus::Ready(_))
-            && let Some(prepared) = &self.prepared
-        {
-            self.status = UpdateStatus::Ready(prepared.offer.details());
+        if matches!(self.status, UpdateStatus::Ready(_)) {
+            self.restore_ready_status();
         }
     }
 
@@ -468,12 +480,18 @@ impl Updates {
             )
     }
 
-    pub(crate) fn failure_help(&self, action: &str) -> String {
-        let version = self
-            .offer
+    pub(crate) fn is_installing(&self) -> bool {
+        self.status == UpdateStatus::Installing
+    }
+
+    fn current_offer(&self) -> Option<&Offer> {
+        self.offer
             .as_ref()
             .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
-            .map(|o| o.update.version.as_str());
+    }
+
+    pub(crate) fn failure_help(&self, action: &str) -> String {
+        let version = self.current_offer().map(|o| o.update.version.as_str());
         let reason = self
             .failure_detail
             .clone()
@@ -506,10 +524,8 @@ impl Updates {
     }
 
     pub(crate) fn arm_restart(&mut self, origin: RestartWaitOrigin) {
-        if self.retry_install()
-            && let Some(prepared) = &self.prepared
-        {
-            self.status = UpdateStatus::Ready(prepared.offer.details());
+        if self.retry_install() {
+            self.restore_ready_status();
         }
         let now = Instant::now();
         self.restart_wait = Some(RestartWait {
@@ -589,8 +605,7 @@ impl Updates {
             self.check_feed(Some(DownloadRequest::ManualCheck));
             return;
         }
-        if let Some(prepared) = &self.prepared {
-            self.status = UpdateStatus::Ready(prepared.offer.details());
+        if self.restore_ready_status() {
             return;
         }
         self.check_feed(Some(DownloadRequest::ManualCheck));
@@ -709,16 +724,12 @@ impl Updates {
             self.status,
             UpdateStatus::Checking | UpdateStatus::Downloading { .. }
         ) {
-            if let Some(pending) = &mut self.pending {
-                pending.retire();
-            }
+            self.retire_pending();
             self.offer = None;
-            self.recheck = None;
-            self.recheck_ui_until = None;
             self.download_request = None;
-            self.status = self.prepared.as_ref().map_or(UpdateStatus::Idle, |p| {
-                UpdateStatus::Ready(p.offer.details())
-            });
+            if !self.restore_ready_status() {
+                self.status = UpdateStatus::Idle;
+            }
         }
     }
 
@@ -785,11 +796,8 @@ impl Updates {
         if self.recheck_ui_until.is_some_and(|until| now >= until) {
             self.recheck_ui_until = None;
             // 慢清单继续请求。说明先用已验签的版本；迟到的结果只补内容，不再打开弹窗。
-            if self.recheck == Some(ReadyAction::Confirm)
-                && let Some(prepared) = &self.prepared
-            {
+            if self.recheck == Some(ReadyAction::Confirm) && self.restore_ready_status() {
                 self.recheck = Some(ReadyAction::NotesShown);
-                self.status = UpdateStatus::Ready(prepared.offer.details());
                 self.confirm_open = true;
             }
             return true;
@@ -1143,11 +1151,7 @@ impl Updates {
             return false;
         };
         // 保存文档时可能已开始后台复查，先回收它，再把安装放进同一个执行槽。
-        if let Some(pending) = &mut self.pending {
-            pending.retire();
-        }
-        self.recheck = None;
-        self.recheck_ui_until = None;
+        self.retire_pending();
         self.disarm_restart();
         self.installing_on_quit = !mode.relaunch();
         self.status = UpdateStatus::Installing;

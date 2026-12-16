@@ -114,12 +114,10 @@ impl DraftState {
 
     /// 清除当前文件身份，并把新建后的空白文档设为未修改基线。
     pub(crate) fn start_new(&mut self, snapshot: DraftSnapshot) {
-        self.pending = None;
-        self.path = None;
-        self.fingerprint = None;
-        self.save_outcome = None;
-        self.feedback = None;
-        self.baseline = Some(snapshot);
+        *self = Self {
+            baseline: Some(snapshot),
+            ..Self::default()
+        };
     }
 
     /// 比较工作区与保存基线，未提交文字也由工作区纳入判断。
@@ -201,13 +199,16 @@ impl DraftState {
             .map(|f| (f.kind, f.text.as_str()))
     }
 
-    /// 另存或重试期间保留错误，取消文件选择后还能继续处理同一份草稿。
-    fn prepare_save_feedback(&mut self) {
-        if !self
-            .feedback
+    /// 判断当前反馈是否为重启前的未恢复错误。
+    fn has_restart_error(&self) -> bool {
+        self.feedback
             .as_ref()
             .is_some_and(Feedback::is_restart_error)
-        {
+    }
+
+    /// 另存或重试期间保留错误，取消文件选择后还能继续处理同一份草稿。
+    fn prepare_save_feedback(&mut self) {
+        if !self.has_restart_error() {
             self.clear_feedback();
         }
         self.save_outcome = None;
@@ -353,11 +354,11 @@ impl DraftState {
                 self.fingerprint = Some(fingerprint);
                 self.baseline = Some(snapshot);
                 self.save_outcome = Some(SaveOutcome::Saved);
-                let recovering = self
-                    .feedback
-                    .as_ref()
-                    .is_some_and(Feedback::is_restart_error);
-                self.set_feedback(FeedbackKind::Success, "草稿已保存".into(), recovering);
+                self.set_feedback(
+                    FeedbackKind::Success,
+                    "草稿已保存".into(),
+                    self.has_restart_error(),
+                );
             }
             Ok(SaveResult::Conflict(overwrite)) => {
                 self.pending = Some(Pending::ReplaceFile {
@@ -407,10 +408,10 @@ impl DraftState {
         answer: Result<Option<PathBuf>, FileDialogError>,
         wake: Option<Waker>,
     ) {
-        if !matches!(self.pending, Some(Pending::SaveDialog(_))) {
-            return;
-        }
-        let Some(Pending::SaveDialog(snapshot)) = self.pending.take() else {
+        let Some(Pending::SaveDialog(snapshot)) = self
+            .pending
+            .take_if(|pending| matches!(pending, Pending::SaveDialog(_)))
+        else {
             return;
         };
         let path = match answer {
@@ -437,10 +438,13 @@ impl DraftState {
         answer: Result<Option<PathBuf>, FileDialogError>,
         wake: Option<Waker>,
     ) {
-        if !matches!(self.pending, Some(Pending::OpenDialog)) {
+        if self
+            .pending
+            .take_if(|pending| matches!(pending, Pending::OpenDialog))
+            .is_none()
+        {
             return;
         }
-        self.pending = None;
         let path = match answer {
             Ok(Some(path)) => path,
             Ok(None) => return,
@@ -453,13 +457,9 @@ impl DraftState {
     }
     /// 执行当前确认：覆盖交给后台，接受已校验文档时移交打开结果。
     pub(crate) fn confirm(&mut self, accept: bool, wake: Option<Waker>) -> Option<OpenedDraft> {
-        if !matches!(
-            self.pending,
-            Some(Pending::ReplaceFile { .. } | Pending::OpenDraft(_))
-        ) {
-            return None;
-        }
-        match self.pending.take()? {
+        match self.pending.take_if(|pending| {
+            matches!(pending, Pending::ReplaceFile { .. } | Pending::OpenDraft(_))
+        })? {
             Pending::ReplaceFile {
                 snapshot,
                 overwrite,
@@ -493,11 +493,7 @@ impl DraftState {
         } else {
             FeedbackKind::Failure
         };
-        let recovering = kind == WorkKind::Save
-            && self
-                .feedback
-                .as_ref()
-                .is_some_and(Feedback::is_restart_error);
+        let recovering = kind == WorkKind::Save && self.has_restart_error();
         self.set_feedback(feedback_kind, error.message(kind), recovering);
     }
 

@@ -82,6 +82,28 @@ pub(crate) enum SolarSelect {
     Minute,
 }
 
+impl SolarSelect {
+    /// 返回各字段允许选择的闭区间 `(first, last)`。
+    pub(crate) const fn bounds(self) -> (u16, u16) {
+        match self {
+            Self::Year => (1, 9999),
+            Self::Month => (1, 12),
+            Self::Hour => (0, 23),
+            Self::Minute => (0, 59),
+        }
+    }
+
+    /// 读取当前草稿中该字段的已选值。
+    pub(crate) fn current(self, solar: &SolarDraft) -> Option<u16> {
+        match self {
+            Self::Year => Some(solar.year()),
+            Self::Month => Some(u16::from(solar.month())),
+            Self::Hour => solar.hour().map(u16::from),
+            Self::Minute => solar.minute().map(u16::from),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DatePopup {
     #[default]
@@ -358,16 +380,21 @@ impl LunarDraft {
     }
     /// 组合闰月前缀和传统月份名称。
     pub(crate) fn month_label(&self) -> String {
-        format!(
-            "{}{}",
-            if self.leap { "闰" } else { "" },
-            LUNAR_MONTHS[usize::from(self.month - 1)]
-        )
+        lunar_month_label(self.month, self.leap)
     }
     /// 返回传统农历日期名称。
     pub(crate) fn day_label(&self) -> &'static str {
         LUNAR_DAYS[usize::from(self.day - 1)]
     }
+}
+
+/// 按月份序数与闰月标记组合传统农历月名。
+pub(crate) fn lunar_month_label(month: u8, leap: bool) -> String {
+    format!(
+        "{}{}",
+        if leap { "闰" } else { "" },
+        LUNAR_MONTHS[usize::from(month - 1)]
+    )
 }
 
 /// 将地支时辰格式化为两小时范围，子时跨午夜。
@@ -380,6 +407,7 @@ pub(crate) fn shichen_range(branch: Branch) -> String {
     )
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PillarKey {
     Year,
@@ -389,6 +417,15 @@ pub(crate) enum PillarKey {
 }
 impl PillarKey {
     pub(crate) const ALL: [Self; 4] = [Self::Year, Self::Month, Self::Day, Self::Hour];
+    /// 返回四柱字段的稳定键标识。
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Year => "year",
+            Self::Month => "month",
+            Self::Day => "day",
+            Self::Hour => "hour",
+        }
+    }
     /// 返回四柱字段的中文名称。
     pub(crate) fn title(self) -> &'static str {
         match self {
@@ -399,13 +436,8 @@ impl PillarKey {
         }
     }
     /// 返回年、月、日、时柱的固定数组下标。
-    fn index(self) -> usize {
-        match self {
-            Self::Year => 0,
-            Self::Month => 1,
-            Self::Day => 2,
-            Self::Hour => 3,
-        }
+    const fn index(self) -> usize {
+        self as usize
     }
     /// 月柱依赖年柱、时柱依赖日柱，其余无上级柱。
     fn parent(self) -> Option<Self> {
@@ -556,12 +588,12 @@ impl PillarDraft {
         if key.parent().is_some() {
             self.stem_enabled(key)
                 && current.stem.is_none_or(|stem| {
-                    self.derived_stem(key, branch) == Some(stem)
-                        || (key == PillarKey::Hour
-                            && branch.index() == 0
-                            && self
-                                .derived_stem(key, branch)
-                                .is_some_and(|base| (base.index() + 2) % 10 == stem.index()))
+                    self.derived_stem(key, branch).is_some_and(|base| {
+                        base == stem
+                            || (key == PillarKey::Hour
+                                && branch.index() == 0
+                                && (base.index() + 2) % 10 == stem.index())
+                    })
                 })
         } else {
             current
@@ -667,37 +699,40 @@ pub(crate) enum InputStatus {
 
 impl InputStatus {
     /// 将输入及后台计算状态转换为用户可操作的中文反馈。
-    pub(crate) fn message(&self) -> String {
+    pub(crate) fn message(&self) -> std::borrow::Cow<'static, str> {
+        use std::borrow::Cow;
         match self {
-            Self::Clear => String::new(),
-            Self::Required(DateValidation::Solar(field)) => match field {
-                SolarField::Day => "请选择出生日期。".into(),
-                SolarField::Hour => "请选择小时。".into(),
-                SolarField::Minute => "请选择分钟。".into(),
-            },
+            Self::Clear => Cow::Borrowed(""),
+            Self::Required(DateValidation::Solar(field)) => Cow::Borrowed(match field {
+                SolarField::Day => "请选择出生日期。",
+                SolarField::Hour => "请选择小时。",
+                SolarField::Minute => "请选择分钟。",
+            }),
             Self::Required(DateValidation::Pillar(key, part)) => {
-                format!("请选择{}{}。", key.title(), part.title())
+                Cow::Owned(format!("请选择{}{}。", key.title(), part.title()))
             }
-            Self::NonexistentLunarDate => "所选农历日期或闰月不存在。".into(),
-            Self::BirthplaceZoneRequired => "请选择出生地使用的时间。".into(),
-            Self::BirthplaceLongitudeInvalid => "出生地经度无效。".into(),
-            Self::CandidateRequired => "请选择候选时间。".into(),
-            Self::PillarsInvalid => "所选四柱无效。".into(),
+            Self::NonexistentLunarDate => Cow::Borrowed("所选农历日期或闰月不存在。"),
+            Self::BirthplaceZoneRequired => Cow::Borrowed("请选择出生地使用的时间。"),
+            Self::BirthplaceLongitudeInvalid => Cow::Borrowed("出生地经度无效。"),
+            Self::CandidateRequired => Cow::Borrowed("请选择候选时间。"),
+            Self::PillarsInvalid => Cow::Borrowed("所选四柱无效。"),
             Self::ReverseRangeUnsupported { start, end } => {
-                format!("所选年份组超出支持范围（{start}–{end} 年）。")
+                Cow::Owned(format!("所选年份组超出支持范围（{start}–{end} 年）。"))
             }
-            Self::ReverseSearching => "正在查询候选时间…".into(),
-            Self::NoCandidates => "没有找到候选时间。".into(),
-            Self::ReverseSolarRange => "查询时间超出真太阳时支持范围。".into(),
-            Self::ReverseFailed => "无法反推所选四柱，请检查查询年份。".into(),
-            Self::ReverseTaskFailed => "查询未能完成，请重试。".into(),
-            Self::SolarModelRange => "所选时间超出真太阳时支持范围。".into(),
-            Self::CalendarCalculationFailed => "无法完成历法或排盘换算，请检查日期。".into(),
-            Self::LocalTimeNonexistent => "当地时区调整跳过了这个时间，请重新选择。".into(),
-            Self::LocalTimeAmbiguous => "该时间出现两次，请选择对应时刻。".into(),
-            Self::LocalTimeInvalid => "无法解析出生地时间。".into(),
-            Self::CalendarOutOfRange => "所选日期超出历法支持范围或无法换算。".into(),
-            Self::CatalogUnavailable => "出生地数据未能加载。".into(),
+            Self::ReverseSearching => Cow::Borrowed("正在查询候选时间…"),
+            Self::NoCandidates => Cow::Borrowed("没有找到候选时间。"),
+            Self::ReverseSolarRange => Cow::Borrowed("查询时间超出真太阳时支持范围。"),
+            Self::ReverseFailed => Cow::Borrowed("无法反推所选四柱，请检查查询年份。"),
+            Self::ReverseTaskFailed => Cow::Borrowed("查询未能完成，请重试。"),
+            Self::SolarModelRange => Cow::Borrowed("所选时间超出真太阳时支持范围。"),
+            Self::CalendarCalculationFailed => {
+                Cow::Borrowed("无法完成历法或排盘换算，请检查日期。")
+            }
+            Self::LocalTimeNonexistent => Cow::Borrowed("当地时区调整跳过了这个时间，请重新选择。"),
+            Self::LocalTimeAmbiguous => Cow::Borrowed("该时间出现两次，请选择对应时刻。"),
+            Self::LocalTimeInvalid => Cow::Borrowed("无法解析出生地时间。"),
+            Self::CalendarOutOfRange => Cow::Borrowed("所选日期超出历法支持范围或无法换算。"),
+            Self::CatalogUnavailable => Cow::Borrowed("出生地数据未能加载。"),
         }
     }
 

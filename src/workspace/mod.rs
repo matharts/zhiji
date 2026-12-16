@@ -36,14 +36,6 @@ pub(crate) struct Workspace {
     ui: WorkspaceUi,
 }
 
-enum EditTransition {
-    FileOrPanel,
-    CopyImage,
-    ChartChange,
-    ToggleFlying,
-    SwitchCommentLayer,
-}
-
 /// 应用视图只读取呈现所需的小值，不取得工作区内部状态的写权限。
 #[derive(Clone, Copy)]
 pub(crate) struct WorkspacePresentation {
@@ -422,7 +414,7 @@ impl Workspace {
 
     /// 提交文字并关闭标注面板后冻结复制图片，保留颜色编辑器状态。
     pub(crate) fn capture_copy_image(&mut self) -> ImageSnapshot {
-        self.finish_edits_for(EditTransition::CopyImage);
+        self.commit_text_and_close_marking_palette();
         self.image_snapshot()
     }
 
@@ -510,31 +502,10 @@ impl Workspace {
         committed
     }
 
-    /// 由后续操作决定提交顺序及保留的编辑状态。
-    fn finish_edits_for(&mut self, transition: EditTransition) -> bool {
-        match transition {
-            EditTransition::FileOrPanel => {
-                self.edit_colors().close_color();
-                self.commit_text_and_close_marking_palette()
-            }
-            EditTransition::CopyImage => self.commit_text_and_close_marking_palette(),
-            EditTransition::ChartChange => {
-                let committed = self.commit_text_and_close_marking_palette();
-                self.edit_colors().close_color();
-                committed
-            }
-            EditTransition::ToggleFlying => {
-                let committed = self.commit_annotation_text();
-                self.edit_colors().close_color();
-                committed
-            }
-            EditTransition::SwitchCommentLayer => self.marking_edit().finish_layer_edit(),
-        }
-    }
-
     /// 保存、导出及弹层入口先提交颜色，再提交文字并关闭标注面板。
     pub(crate) fn finish_transient_edits(&mut self) -> bool {
-        self.finish_edits_for(EditTransition::FileOrPanel)
+        self.edit_colors().close_color();
+        self.commit_text_and_close_marking_palette()
     }
 
     /// 结束颜色编辑后切换标注工具。
@@ -546,7 +517,7 @@ impl Workspace {
 
     /// 提交临时编辑后应用单个排盘或显示动作。
     pub(crate) fn apply(&mut self, action: Action) {
-        self.finish_edits_for(EditTransition::ChartChange);
+        self.finish_transient_edits();
         self.session.apply(action);
     }
 
@@ -555,7 +526,7 @@ impl Workspace {
         if !value.has_valid_birth_pair() {
             return;
         }
-        self.finish_edits_for(EditTransition::ChartChange);
+        self.finish_transient_edits();
         self.session.apply_date_input(value);
     }
 
@@ -589,19 +560,20 @@ impl Workspace {
 
     /// 清空排盘选项，保留配色和标注。
     pub(crate) fn reset_chart_input(&mut self) {
-        self.finish_edits_for(EditTransition::ChartChange);
+        self.finish_transient_edits();
         self.session.reset_input();
     }
 
     /// 提交文字和颜色后切换飞宫，避免暂存编辑与盘面动作交错。
     pub(crate) fn toggle_flying(&mut self, branch: Branch) {
-        self.finish_edits_for(EditTransition::ToggleFlying);
+        self.commit_annotation_text();
+        self.edit_colors().close_color();
         self.session.toggle_flying(branch);
     }
 
     /// 切换设置面板，结束编辑并关闭重置确认。
     pub(crate) fn set_settings_open(&mut self, open: bool) {
-        self.finish_edits_for(EditTransition::ChartChange);
+        self.finish_transient_edits();
         self.ui.reset_confirmation = false;
         self.ui.settings_open = open;
     }
@@ -639,8 +611,7 @@ impl Workspace {
     #[cfg(any(test, feature = "visual-test"))]
     /// 用测试输入替换会话并清理相关临时编辑，不重建整个工作区。
     pub(crate) fn reset_chart(&mut self, input: Input) {
-        self.commit_annotation_text();
-        self.marking_mut().close_palette();
+        self.commit_text_and_close_marking_palette();
         self.session = Session::with_input(input);
         self.color_editor = ColorEditor::default();
     }
@@ -677,7 +648,7 @@ impl Workspace {
 
     /// 收起索引时回到通用标注，重新展开时恢复上次选中的主题。
     pub(crate) fn toggle_comments(&mut self) {
-        if !self.finish_edits_for(EditTransition::SwitchCommentLayer) {
+        if !self.marking_edit().finish_layer_edit() {
             return;
         }
         self.comments.visible = self.has_comments() && !self.comments.visible;
@@ -690,7 +661,7 @@ impl Workspace {
             return false;
         }
         if self.comments.selected != index {
-            if !self.finish_edits_for(EditTransition::SwitchCommentLayer) {
+            if !self.marking_edit().finish_layer_edit() {
                 return false;
             }
             self.dismiss_menus();

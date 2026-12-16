@@ -150,80 +150,11 @@ impl History {
         self.recent.is_empty() && self.disk_count == 0
     }
 
-    #[cfg(test)]
-    /// 返回最近一次转存错误，供测试判断；出错记录仍按预算保留。
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
     /// 返回需要展示给用户的转存错误或降级提示。
     pub fn notice(&self) -> Option<&str> {
         self.error
             .as_deref()
             .or_else(|| self.degraded.then_some(DEGRADED_NOTICE))
-    }
-
-    #[cfg(test)]
-    /// 查看最新驻留记录，供测试检查而不弹出历史。
-    pub fn last(&self) -> Option<&Undo> {
-        self.recent.back().map(|resident| resident.entry.as_ref())
-    }
-
-    #[cfg(test)]
-    /// 判断后台转存是否已完成。
-    pub fn settled(&self) -> bool {
-        self.pending.is_none()
-    }
-
-    #[cfg(test)]
-    /// 返回已提交到磁盘的记录数量。
-    pub fn spilled_count(&self) -> usize {
-        self.disk_count
-    }
-
-    #[cfg(test)]
-    /// 返回磁盘记录占用的保守上界。
-    pub fn spilled_bytes(&self) -> u64 {
-        self.disk_bytes
-    }
-
-    #[cfg(test)]
-    /// 返回最新磁盘记录的结束偏移。
-    pub fn disk_end(&self) -> u64 {
-        self.segments.back().map_or(0, |segment| segment.end)
-    }
-
-    #[cfg(test)]
-    /// 返回当前打开的匿名临时文件数量。
-    pub fn segment_count(&self) -> usize {
-        self.segments.len()
-    }
-
-    #[cfg(test)]
-    /// 判断历史是否因预算清理过旧记录。
-    pub fn degraded(&self) -> bool {
-        self.degraded
-    }
-
-    #[cfg(test)]
-    /// 让下次转存模拟写入失败，验证内存历史不会丢失。
-    pub fn fail_next_spill(&mut self) {
-        self.fail_next_write = true;
-    }
-
-    #[cfg(test)]
-    /// 使用自定义硬上限和磁盘预算，验证淘汰与降级行为。
-    pub fn with_budgets(limit: usize, hard_limit: usize, disk_limit: u64) -> Self {
-        let segment_limit = (disk_limit / 2).clamp(1, SEGMENT_LIMIT);
-        Self::with_limits(limit, hard_limit, disk_limit, segment_limit)
-    }
-
-    #[cfg(test)]
-    /// 暂停下一次磁盘读取，用于验证 UI 返回及编辑作废，不依赖磁盘速度。
-    pub(super) fn hold_read_for_test(&mut self) -> mpsc::Sender<()> {
-        let (release, wait) = mpsc::channel();
-        self.read_gate = Some(wait);
-        release
     }
 
     /// 清空历史并保留预算；旧后台任务不再能提交到此历史。
@@ -383,13 +314,8 @@ impl History {
     /// 提交仍位于栈最前面的转存前缀；追加目标已失效时整批结果作废。
     fn commit_spill(&mut self, spilled: Spilled) {
         let append = spilled.start > 0;
-        if append {
-            let matches = self.segments.back().is_some_and(|segment| {
-                Arc::ptr_eq(&segment.file, &spilled.file) && segment.end == spilled.start
-            });
-            if !matches {
-                return;
-            }
+        if append && !self.matches_tail(&spilled.file, spilled.start) {
+            return;
         }
         let mut committed = 0usize;
         let mut end = spilled.start;
@@ -433,15 +359,18 @@ impl History {
         self.enforce_disk_limit();
     }
 
+    /// 检查给定文件和偏移是否仍对应当前末尾分段。
+    fn matches_tail(&self, file: &Arc<File>, offset: u64) -> bool {
+        self.segments
+            .back()
+            .is_some_and(|segment| Arc::ptr_eq(&segment.file, file) && segment.end == offset)
+    }
+
     /// 后台任务失败时截掉追加到现有分段末尾的不完整数据。
     fn cleanup_pending(&self, pending: &Pending) {
-        let Some(target) = &pending.target else {
-            return;
-        };
-        let matches = self.segments.back().is_some_and(|segment| {
-            Arc::ptr_eq(&segment.file, target) && segment.end == pending.start
-        });
-        if matches {
+        if let Some(target) = &pending.target
+            && self.matches_tail(target, pending.start)
+        {
             let _ = target.set_len(pending.start);
         }
     }
@@ -557,5 +486,45 @@ impl History {
             }
             Err(error) => self.error = Some(format!("无法启动标注历史暂存：{error}")),
         }
+    }
+}
+
+#[cfg(test)]
+impl History {
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn last(&self) -> Option<&Undo> {
+        self.recent.back().map(|resident| resident.entry.as_ref())
+    }
+    pub fn settled(&self) -> bool {
+        self.pending.is_none()
+    }
+    pub fn spilled_count(&self) -> usize {
+        self.disk_count
+    }
+    pub fn spilled_bytes(&self) -> u64 {
+        self.disk_bytes
+    }
+    pub fn disk_end(&self) -> u64 {
+        self.segments.back().map_or(0, |segment| segment.end)
+    }
+    pub fn segment_count(&self) -> usize {
+        self.segments.len()
+    }
+    pub fn degraded(&self) -> bool {
+        self.degraded
+    }
+    pub fn fail_next_spill(&mut self) {
+        self.fail_next_write = true;
+    }
+    pub fn with_budgets(limit: usize, hard_limit: usize, disk_limit: u64) -> Self {
+        let segment_limit = (disk_limit / 2).clamp(1, SEGMENT_LIMIT);
+        Self::with_limits(limit, hard_limit, disk_limit, segment_limit)
+    }
+    pub(super) fn hold_read_for_test(&mut self) -> mpsc::Sender<()> {
+        let (release, wait) = mpsc::channel();
+        self.read_gate = Some(wait);
+        release
     }
 }

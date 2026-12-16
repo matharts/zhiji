@@ -114,15 +114,15 @@ impl SolarDate {
             CivilCalendar::ProlepticGregorian => gregorian(self.year, self.month, self.day)
                 .expect("validated date")
                 .to_julian_day(),
-            CivilCalendar::GregorianReform1582 => (tyme4rs::tyme::solar::SolarDay::from_ymd(
-                self.year as isize,
-                self.month as usize,
-                self.day as usize,
-            )
-            .get_julian_day()
-            .get_day()
-                + 0.5)
-                .floor() as i32,
+            CivilCalendar::GregorianReform1582 => crate::backend::jd_to_jdn(
+                tyme4rs::tyme::solar::SolarDay::from_ymd(
+                    self.year as isize,
+                    self.month as usize,
+                    self.day as usize,
+                )
+                .get_julian_day()
+                .get_day(),
+            ),
         }
     }
 

@@ -86,6 +86,11 @@ impl Palette {
         self.opacity[transformation::index(value)]
     }
 
+    /// 返回带当前不透明度的 Rune 颜色。
+    pub(crate) fn rgba(&self, value: Transformation) -> rune::Color {
+        self.color(value).rgba(self.opacity(value))
+    }
+
     /// 更新指定四化的 RGB，不改变其不透明度。
     pub(crate) fn set_color(&mut self, value: Transformation, color: Rgb) {
         self.colors[transformation::index(value)] = color;
@@ -108,6 +113,16 @@ impl Default for Palette {
 }
 
 impl Rgb {
+    /// 返回 `[r, g, b]` 字节数组。
+    pub(crate) const fn bytes(self) -> [u8; 3] {
+        [self.0, self.1, self.2]
+    }
+
+    /// 按 0 至 255 不透明度组合为 Rune 颜色。
+    pub(crate) fn rgba(self, opacity: u8) -> rune::Color {
+        rune::Color::from(self).alpha(f32::from(opacity) / 255.0)
+    }
+
     /// 输出带井号的六位小写十六进制颜色。
     pub(crate) fn hex(self) -> String {
         format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
@@ -173,6 +188,17 @@ impl Rgb {
     pub(crate) fn from_hsv(h: f32, s: f32, v: f32) -> Self {
         HsvHue::new(h).rgb(s, v)
     }
+}
+
+/// 创建共用色相条的取色器像素缓存。
+pub(crate) fn picker_pixels() -> zhiji_ui::ColorPickerPixels {
+    zhiji_ui::ColorPickerPixels::new(|hue| Rgb::from_hsv(hue, 1.0, 1.0).bytes())
+}
+
+/// 按当前色相刷新取色器饱和度/明度面板像素。
+pub(crate) fn refresh_picker_plane(pixels: &mut zhiji_ui::ColorPickerPixels, hue: f32) {
+    let pre = HsvHue::new(hue);
+    pixels.update_plane(hue, |s, v| pre.rgb(s, v).bytes());
 }
 
 #[cfg(test)]

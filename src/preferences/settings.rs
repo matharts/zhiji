@@ -22,7 +22,6 @@ pub(crate) enum ReadError {
     Invalid,
 }
 
-#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum AppearanceMode {
@@ -41,14 +40,8 @@ impl AppearanceMode {
             Self::Dark => true,
         }
     }
-
-    /// 返回外观选项在分段控件中的顺序。
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
 }
 
-#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum MotionMode {
@@ -67,14 +60,8 @@ impl MotionMode {
             Self::Off => true,
         }
     }
-
-    /// 返回动态效果选项在分段控件中的顺序。
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
 }
 
-#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum DateModePreference {
@@ -84,14 +71,6 @@ pub(crate) enum DateModePreference {
     Pillars,
 }
 
-impl DateModePreference {
-    /// 返回公历、农历、干支的固定控件顺序。
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
-}
-
-#[repr(usize)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum UiScale {
@@ -110,11 +89,6 @@ impl UiScale {
             Self::Large => 1.25,
         }
     }
-
-    /// 返回字号档位的控件顺序。
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
 }
 
 #[repr(usize)]
@@ -131,11 +105,6 @@ impl ExportScale {
     /// 返回图片输出的整数倍率。
     pub(crate) const fn factor(self) -> u32 {
         self as u32 + 1
-    }
-
-    /// 返回导出倍率档位的控件顺序。
-    pub(crate) const fn index(self) -> usize {
-        self as usize
     }
 }
 
@@ -363,12 +332,13 @@ pub(crate) fn read(path: &Path) -> Result<Preferences, ReadError> {
     if bytes.len() > MAX_SETTINGS_BYTES as usize {
         return Err(ReadError::TooLarge);
     }
-    let mut preferences: Preferences =
-        serde_json::from_slice(&bytes).map_err(|_| ReadError::Invalid)?;
-    // 旧设置同时控制界面和命盘；首次读取新增字段时沿用原选择，之后分别保存。
     let fields: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| ReadError::Invalid)?;
-    if fields.get("chart_chinese_variant").is_none() {
+    let has_chart_variant = fields.get("chart_chinese_variant").is_some();
+    let mut preferences: Preferences =
+        serde_json::from_value(fields).map_err(|_| ReadError::Invalid)?;
+    // 旧设置同时控制界面和命盘；首次读取新增字段时沿用原选择，之后分别保存。
+    if !has_chart_variant {
         preferences.values.workspace.chart_chinese_variant =
             preferences.values.workspace.chinese_variant;
     }

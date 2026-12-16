@@ -8,12 +8,15 @@ use std::{
     sync::{
         Once,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, TryRecvError},
+        mpsc::Receiver,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use fs2::FileExt;
+
+#[cfg(test)]
+use std::sync::mpsc;
 
 const MAX_LOG_BYTES: u64 = 512 * 1024;
 const MAX_MESSAGE_BYTES: usize = 4096;
@@ -32,7 +35,6 @@ pub(crate) enum DiagnosticEvent {
     },
     DateInputFailed(DateInputFailure),
     ExportFailed(ExportFailure),
-    #[allow(dead_code)] // Constructed by the update notes flow in its own change.
     UpdateNotesFailed {
         operation: UpdateNotesOperation,
         kind: io::ErrorKind,
@@ -142,7 +144,6 @@ pub(crate) enum ExportFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Consumed by the update notes flow in its own change.
 pub(crate) enum UpdateNotesOperation {
     SaveQuietDay,
     ArchiveInstalled,
@@ -539,18 +540,13 @@ impl Diagnostics {
             return;
         };
         self.error = None;
-        let (sender, receiver) = mpsc::channel();
-        match std::thread::Builder::new()
-            .name("zhiji-open-diagnostics".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(|| {
-                    fs::create_dir_all(&directory).and_then(|()| opener(&directory))
-                })
-                .unwrap_or_else(|_| Err(io::Error::other("目录打开任务异常")));
-                let _ = sender.send(result);
-                wake();
-            }) {
-            Ok(_) => self.pending = Some(receiver),
+        match crate::task::spawn_detached(
+            "zhiji-open-diagnostics",
+            Some(wake),
+            move || fs::create_dir_all(&directory).and_then(|()| opener(&directory)),
+            |_| io::Error::other("目录打开任务异常"),
+        ) {
+            Ok(receiver) => self.pending = Some(receiver),
             Err(error) => self.fail(error),
         }
     }
@@ -560,10 +556,10 @@ impl Diagnostics {
         let Some(receiver) = &self.pending else {
             return false;
         };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err(io::Error::other("目录打开任务已中断")),
+        let Some(result) =
+            crate::task::poll_detached(receiver, || io::Error::other("目录打开任务已中断"))
+        else {
+            return false;
         };
         self.pending = None;
         if let Err(error) = result {

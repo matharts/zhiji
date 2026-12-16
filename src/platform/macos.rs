@@ -16,50 +16,37 @@ pub(crate) fn complete_menus() {
         };
         translate(&root);
         if let Some(item) = root.itemAtIndex(0) {
-            let title = crate::i18n::t("知几");
-            item.setTitle(&NSString::from_str(&title));
+            let title = NSString::from_str(&crate::i18n::t("知几"));
+            item.setTitle(&title);
+            // 自定义退出入口负责执行应用的异步收尾协议。
             if let Some(menu) = item.submenu() {
-                menu.setTitle(&NSString::from_str(&title));
-            }
-        }
-        // 自定义退出入口负责执行应用的异步收尾协议。
-        if let Some(menu) = root.itemAtIndex(0).and_then(|item| item.submenu()) {
-            for index in (0..menu.numberOfItems()).rev() {
-                if let Some(item) = menu.itemAtIndex(index)
-                    && item
-                        .action()
+                menu.setTitle(&title);
+                remove_where(&menu, |item| {
+                    item.action()
                         .is_some_and(|action| action.name() == "terminate:")
+                });
+                if let Some(about) =
+                    menu.itemWithTitle(&NSString::from_str(&crate::i18n::t("关于知几")))
+                    && menu.indexOfItem(&about) != 0
                 {
-                    menu.removeItem(&item);
+                    menu.removeItem(&about);
+                    menu.insertItem_atIndex(&about, 0);
                 }
-            }
-            let about_title = crate::i18n::t("关于知几");
-            let quit_title = crate::i18n::t("退出知几");
-            if let Some(about) = menu.itemWithTitle(&NSString::from_str(&about_title))
-                && menu.indexOfItem(&about) != 0
-            {
-                menu.removeItem(&about);
-                menu.insertItem_atIndex(&about, 0);
-            }
-            if let Some(quit) = menu.itemWithTitle(&NSString::from_str(&quit_title))
-                && menu.indexOfItem(&quit) != menu.numberOfItems() - 1
-            {
-                menu.removeItem(&quit);
-                menu.addItem(&quit);
-                for index in (0..menu.numberOfItems()).rev() {
-                    if let Some(item) = menu.itemAtIndex(index)
-                        && item.isSeparatorItem()
+                if let Some(quit) =
+                    menu.itemWithTitle(&NSString::from_str(&crate::i18n::t("退出知几")))
+                    && menu.indexOfItem(&quit) != menu.numberOfItems() - 1
+                {
+                    menu.removeItem(&quit);
+                    menu.addItem(&quit);
+                    remove_where(&menu, |item| item.isSeparatorItem());
+                    for title in ["设置…", "服务", "隐藏知几", "退出知几"].map(crate::i18n::t)
                     {
-                        menu.removeItem(&item);
-                    }
-                }
-                for title in ["设置…", "服务", "隐藏知几", "退出知几"].map(crate::i18n::t)
-                {
-                    if let Some(item) = menu.itemWithTitle(&NSString::from_str(&title)) {
-                        menu.insertItem_atIndex(
-                            &NSMenuItem::separatorItem(mtm),
-                            menu.indexOfItem(&item),
-                        );
+                        if let Some(item) = menu.itemWithTitle(&NSString::from_str(&title)) {
+                            menu.insertItem_atIndex(
+                                &NSMenuItem::separatorItem(mtm),
+                                menu.indexOfItem(&item),
+                            );
+                        }
                     }
                 }
             }
@@ -76,6 +63,20 @@ pub(crate) fn complete_menus() {
             if root.indexOfItem(&item) != (index + 1) as isize {
                 root.removeItem(&item);
                 root.insertItem_atIndex(&item, ((index + 1) as isize).min(root.numberOfItems()));
+            }
+        }
+    }
+}
+
+/// 从菜单末尾向前移除满足条件的条目；调用方须在主线程持有有效菜单。
+unsafe fn remove_where(menu: &NSMenu, predicate: impl Fn(&NSMenuItem) -> bool) {
+    // SAFETY: 调用方在主线程持有菜单强引用，逆序删除不使待访问下标失效。
+    unsafe {
+        for index in (0..menu.numberOfItems()).rev() {
+            if let Some(item) = menu.itemAtIndex(index)
+                && predicate(&item)
+            {
+                menu.removeItem(&item);
             }
         }
     }
@@ -116,13 +117,15 @@ unsafe fn translate(menu: &NSMenu) {
                 _ if title.starts_with("Hide ") => Some("隐藏知几"),
                 _ => None,
             };
-            let translated = translated.map(crate::i18n::menu_t);
+            let translated = translated
+                .map(crate::i18n::menu_t)
+                .map(|title| NSString::from_str(&title));
             if let Some(title) = &translated {
-                item.setTitle(&NSString::from_str(title));
+                item.setTitle(title);
             }
             if let Some(submenu) = item.submenu() {
                 if let Some(title) = &translated {
-                    submenu.setTitle(&NSString::from_str(title));
+                    submenu.setTitle(title);
                 }
                 translate(&submenu);
             }

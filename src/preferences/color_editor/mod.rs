@@ -48,6 +48,7 @@ pub(crate) enum ColorField {
     Opacity,
 }
 
+#[repr(usize)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Channel {
     First,
@@ -60,11 +61,7 @@ impl Channel {
 
     /// 返回三个颜色通道的固定数组下标。
     pub(crate) const fn index(self) -> usize {
-        match self {
-            Self::First => 0,
-            Self::Second => 1,
-            Self::Third => 2,
-        }
+        self as usize
     }
 }
 
@@ -240,20 +237,21 @@ impl ColorValues<'_> {
             self.palette.set_opacity(value, opacity);
         }
     }
+
+    /// 同时写入 RGB 和不透明度（印章目标自动忽略不透明度）。
+    fn set_rgba(&mut self, target: ColorTarget, color: Rgb, opacity: u8) {
+        self.set_color(target, color);
+        self.set_opacity(target, opacity);
+    }
 }
 
 impl<'a> ColorEdit<'a> {
     /// 准备字段提交关系后返回文本编辑状态；无活动面板时使用隔离空编辑器。
     pub(crate) fn edit(mut self, field: ColorField) -> &'a mut TextEdit {
         self.prepare_color_field(field);
-        let editor = self.editor;
-        match (&mut editor.picker, field) {
-            (Some(picker), ColorField::Hex) => &mut picker.state.edit,
-            (Some(picker), ColorField::Channel(channel)) => {
-                &mut picker.state.channel_edits[channel.index()]
-            }
-            (Some(picker), ColorField::Opacity) => &mut picker.state.opacity_edit,
-            (None, _) => &mut editor.inactive_edit,
+        match &mut self.editor.picker {
+            Some(picker) => picker.state.field_edit_mut(field),
+            None => &mut self.editor.inactive_edit,
         }
     }
 
@@ -323,24 +321,21 @@ impl<'a> ColorEdit<'a> {
                 picker.state.format_menu_open = !picker.state.format_menu_open;
                 picker.state.format_highlight = picker.state.format;
             }
-            FormatMenuAction::Previous | FormatMenuAction::Next => {
-                if picker.state.format_menu_open {
-                    let delta = if action == FormatMenuAction::Previous {
-                        -1
-                    } else {
-                        1
-                    };
-                    picker.state.format_highlight = picker.state.format_highlight.moved(delta);
+            FormatMenuAction::Previous | FormatMenuAction::Next
+                if picker.state.format_menu_open =>
+            {
+                let delta = if action == FormatMenuAction::Previous {
+                    -1
                 } else {
-                    picker.state.format_menu_open = true;
-                    picker.state.format_highlight = picker.state.format;
-                }
+                    1
+                };
+                picker.state.format_highlight = picker.state.format_highlight.moved(delta);
             }
             FormatMenuAction::Select if picker.state.format_menu_open => {
                 let format = picker.state.format_highlight;
                 self.select_color_format(format);
             }
-            FormatMenuAction::Select => {
+            FormatMenuAction::Previous | FormatMenuAction::Next | FormatMenuAction::Select => {
                 picker.state.format_menu_open = true;
                 picker.state.format_highlight = picker.state.format;
             }
@@ -398,8 +393,8 @@ impl<'a> ColorEdit<'a> {
             match picker.state.pending_edit.take() {
                 Some(PendingEdit::Channel(channel)) => {
                     if let Some(color) = picker.state.commit_channel(channel.index()) {
-                        self.colors.set_color(picker.target, color);
-                        self.colors.set_opacity(picker.target, picker.state.opacity);
+                        self.colors
+                            .set_rgba(picker.target, color, picker.state.opacity);
                     }
                 }
                 Some(PendingEdit::Opacity) => {
@@ -429,23 +424,12 @@ impl<'a> ColorEdit<'a> {
         let Some(picker) = &self.editor.picker else {
             return;
         };
-        let focused = match field {
-            ColorField::Hex => picker.state.edit.focused,
-            ColorField::Channel(channel) => picker.state.channel_edits[channel.index()].focused,
-            ColorField::Opacity => picker.state.opacity_edit.focused,
-        };
-        let pending = match picker.state.pending_edit {
-            Some(PendingEdit::Channel(channel)) => Some((
-                ColorField::Channel(channel),
-                picker.state.channel_edits[channel.index()].focused,
-            )),
-            Some(PendingEdit::Opacity) => {
-                Some((ColorField::Opacity, picker.state.opacity_edit.focused))
-            }
-            None => None,
-        };
-        if pending.is_some_and(|(pending_field, is_focused)| pending_field != field && !is_focused)
-        {
+        let focused = picker.state.field_edit(field).focused;
+        let should_commit = picker.state.pending_edit.is_some_and(|pending| {
+            let pending_field = pending.field();
+            pending_field != field && !picker.state.field_edit(pending_field).focused
+        });
+        if should_commit {
             self.commit_pending_color();
         }
         if focused && let Some(picker) = &mut self.editor.picker {
@@ -469,8 +453,7 @@ impl<'a> ColorEdit<'a> {
         if let Some(picker) = &mut self.editor.picker
             && let Some((color, opacity)) = picker.state.apply_text(picker.target.allows_opacity())
         {
-            self.colors.set_color(picker.target, color);
-            self.colors.set_opacity(picker.target, opacity);
+            self.colors.set_rgba(picker.target, color, opacity);
         }
     }
 
@@ -498,8 +481,8 @@ impl<'a> ColorEdit<'a> {
                 None
             };
             if let Some(color) = color {
-                self.colors.set_color(picker.target, color);
-                self.colors.set_opacity(picker.target, picker.state.opacity);
+                self.colors
+                    .set_rgba(picker.target, color, picker.state.opacity);
             }
         }
     }
@@ -510,8 +493,8 @@ impl<'a> ColorEdit<'a> {
         if let Some(picker) = &mut self.editor.picker
             && let Some(color) = picker.state.step_channel(channel.index(), delta)
         {
-            self.colors.set_color(picker.target, color);
-            self.colors.set_opacity(picker.target, picker.state.opacity);
+            self.colors
+                .set_rgba(picker.target, color, picker.state.opacity);
             picker.state.pending_edit = None;
         }
     }
@@ -581,8 +564,8 @@ impl<'a> ColorEdit<'a> {
             if let Some(picker) = &mut self.editor.picker
                 && let Some(snapshot) = picker.drag.take()
             {
-                self.colors.set_color(picker.target, snapshot.color);
-                self.colors.set_opacity(picker.target, snapshot.opacity);
+                self.colors
+                    .set_rgba(picker.target, snapshot.color, snapshot.opacity);
                 picker.state.restore_drag(snapshot);
             }
         } else {

@@ -106,27 +106,17 @@ impl UpdateStatus {
             Self::ManualDownload { reason, .. } => Some(reason.guidance()),
             Self::Available(_) => Some(format!("当前版本 {}", env!("CARGO_PKG_VERSION"))),
             Self::Downloading {
-                activity: DownloadActivity::Verifying,
+                percent,
+                activity: activity @ (DownloadActivity::Starting | DownloadActivity::Receiving(_)),
                 ..
-            } => Some("正在校验签名…".into()),
-            Self::Downloading {
-                activity, percent, ..
-            } if matches!(
-                activity,
-                DownloadActivity::Unpacking
-                    | DownloadActivity::CheckingSize
-                    | DownloadActivity::Reconnecting
-            ) =>
-            {
-                Some(activity.label(*percent))
-            }
-            Self::Downloading {
-                percent, activity, ..
             } => Some(if percent.is_some() {
                 format!("正在下载 · {}", activity.label(*percent))
             } else {
                 activity.label(None)
             }),
+            Self::Downloading {
+                activity, percent, ..
+            } => Some(activity.label(*percent)),
             Self::Ready(_) => Some(format!("已下载 · 当前版本 {}", env!("CARGO_PKG_VERSION"))),
             Self::Installing => Some("正在安装更新…".into()),
             Self::Failed(error) => Some(

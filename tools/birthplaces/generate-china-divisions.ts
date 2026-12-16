@@ -47,6 +47,19 @@ function placeId(code: string): string {
   return `cn:${code.padEnd(6, '0')}`;
 }
 
+/** 校验并取出唯一的代表点经度，缺失或歧义时立即报错。 */
+function uniqueLongitude(
+  points: PointRecord[],
+  code: string,
+  name: string,
+  province: string,
+  errorLabel: string,
+): number {
+  const matches = points.filter(point => point.code === code && point.name === name && point.province === province);
+  if (matches.length !== 1 || !Number.isFinite(matches[0]?.longitude)) throw Error(errorLabel);
+  return matches[0].longitude;
+}
+
 /** 构建国内树和时区映射，坐标或名称不唯一时停止。 */
 export function buildChinaCatalog(
   tree: DivisionNode[],
@@ -63,25 +76,20 @@ export function buildChinaCatalog(
       id: placeId(code),
       name: province.name,
       cities: children.map(city => {
-        const matches = points.filter(point => point.code === city.code && point.name === city.name && point.province === province.name);
-        if (matches.length !== 1 || !Number.isFinite(matches[0]?.longitude)) throw Error(`Missing or ambiguous coordinate: ${province.name}/${city.name}`);
-        const point = matches[0];
+        const longitude = uniqueLongitude(points, city.code, city.name, province.name, `Missing or ambiguous coordinate: ${province.name}/${city.name}`);
         const cityId = placeId(city.code);
         generated.add(cityId);
         zones[cityId] = code === '65'
           ? ['Asia/Shanghai', 'Asia/Urumqi']
           : [code === '81' ? 'Asia/Hong_Kong' : code === '82' ? 'Asia/Macau' : 'Asia/Shanghai'];
         const counties = (city.children ?? []).map(county => {
-          const countyMatches = countyPoints.filter(candidate => candidate.code === county.code && candidate.name === county.name && candidate.province === province.name);
-          if (countyMatches.length !== 1 || !Number.isFinite(countyMatches[0]?.longitude)) {
-            throw Error(`Missing or ambiguous county coordinate: ${province.name}/${city.name}/${county.name}`);
-          }
+          const countyLongitude = uniqueLongitude(countyPoints, county.code, county.name, province.name, `Missing or ambiguous county coordinate: ${province.name}/${city.name}/${county.name}`);
           const countyId = placeId(county.code);
           generated.add(countyId);
           zones[countyId] = zones[cityId] ?? [];
-          return { id: countyId, name: county.name, longitude: countyMatches[0].longitude };
+          return { id: countyId, name: county.name, longitude: countyLongitude };
         });
-        return { id: cityId, name: city.name, longitude: point.longitude, counties };
+        return { id: cityId, name: city.name, longitude, counties };
       }),
     };
   });

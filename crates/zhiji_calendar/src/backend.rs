@@ -1,9 +1,18 @@
+use std::ops::RangeInclusive;
+use std::sync::LazyLock;
+
 use crate::{CivilCalendar, Error, LunarDate, LunarMonth, Result, SolarDate, UnsupportedReason};
 use tyme4rs::tyme::{
     jd::JulianDay,
-    lunar::{LunarMonth as NativeMonth, LunarYear},
+    lunar::{LunarDay as NativeLunarDay, LunarMonth as NativeMonth, LunarYear},
     solar::SolarDay,
 };
+
+static NATIVE_JDN_RANGE: LazyLock<RangeInclusive<i32>> = LazyLock::new(|| {
+    let min = jd_to_jdn(SolarDay::from_ymd(1, 1, 1).get_julian_day().get_day());
+    let max = jd_to_jdn(SolarDay::from_ymd(9999, 12, 31).get_julian_day().get_day());
+    min..=max
+});
 
 /// 固定 tyme4rs 1.5.1 的历法适配器。
 /// 保留后端模型及其已记录的 2057 年香港天文台对照差异，不覆盖历法事实。
@@ -14,9 +23,7 @@ impl Calendar {
     /// 将民用日期转换为农历，并以反向转换检查后端一致性。
     pub fn to_lunar(self, date: SolarDate) -> Result<LunarDate> {
         let jdn = date.julian_day_number();
-        let native = native_day(jdn)?;
-        checked_year(native.get_year() as i32, false)?;
-        let raw = native.get_lunar_day();
+        let raw = native_lunar_day(jdn)?;
         let signed = raw.get_lunar_month().get_month_with_leap();
         let month = LunarMonth::new(signed.unsigned_abs() as u8, signed < 0)?;
         let lunar = LunarDate::new(raw.get_year() as i32, month, raw.get_day() as u8)?;
@@ -29,9 +36,7 @@ impl Calendar {
     /// 将农历转换为指定民用历法；反向结果不一致或越界时返回错误。
     pub fn to_solar(self, date: LunarDate, calendar: CivilCalendar) -> Result<SolarDate> {
         let jdn = lunar_jdn(date)?;
-        let native = native_day(jdn)?;
-        checked_year(native.get_year() as i32, false)?;
-        let raw = native.get_lunar_day();
+        let raw = native_lunar_day(jdn)?;
         if raw.get_year() as i32 != date.year()
             || raw.get_lunar_month().get_month_with_leap() != date.month().signed()
             || raw.get_day() as u8 != date.day()
@@ -83,21 +88,31 @@ pub(crate) fn month_days(year: i32, month: LunarMonth) -> Result<u8> {
     Ok(days as u8)
 }
 
+/// 将浮点儒略日转为整数儒略日编号。
+pub(crate) fn jd_to_jdn(jd: f64) -> i32 {
+    (jd + 0.5).floor() as i32
+}
+
+/// 从儒略日编号读取并校验对应的后端农历日。
+fn native_lunar_day(jdn: i32) -> Result<NativeLunarDay> {
+    let native = native_day(jdn)?;
+    checked_year(native.get_year() as i32, false)?;
+    Ok(native.get_lunar_day())
+}
+
 /// 从农历月首推算整数儒略日，并确认结果在后端可表示范围内。
 fn lunar_jdn(date: LunarDate) -> Result<i32> {
     let first = native_month(date.year(), date.month())?
         .get_first_julian_day()
         .get_day();
-    let jdn = (first + 0.5).floor() as i32 + date.day() as i32 - 1;
+    let jdn = jd_to_jdn(first) + date.day() as i32 - 1;
     native_day(jdn)?;
     Ok(jdn)
 }
 
 /// 在后端民用日期端点内构造日期，防止底层转换接收越界输入。
 pub(crate) fn native_day(jdn: i32) -> Result<SolarDay> {
-    let min = (SolarDay::from_ymd(1, 1, 1).get_julian_day().get_day() + 0.5).floor() as i32;
-    let max = (SolarDay::from_ymd(9999, 12, 31).get_julian_day().get_day() + 0.5).floor() as i32;
-    if !(min..=max).contains(&jdn) {
+    if !NATIVE_JDN_RANGE.contains(&jdn) {
         return Err(Error::UnsupportedDate(
             UnsupportedReason::ConversionEndpoint,
         ));

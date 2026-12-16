@@ -107,18 +107,15 @@ export function createPrelude(parent: THREE.Group, resources: Resources, glow: T
     resources.materials.push(particleMaterial);
 
     // 单条轮廓从圆变方，只与中央命盘共用矩阵，避免重叠描边。
-    const contours = [1].map(index=>{
-        const geometry = new THREE.BufferGeometry();
-        const positions = new Float32Array(129*3);
-        geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
-        const material=new THREE.LineBasicMaterial({color:index===1 ? 0xe6d2ff : 0x9b77cb,transparent:true,opacity:0,depthWrite:false});
-        const line = new THREE.Line(geometry,material);
-        line.frustumCulled=false;
-        root.add(line);
-        resources.geometries.push(geometry);
-        resources.materials.push(material);
-        return {line,positions,index};
-    });
+    const contourGeometry = new THREE.BufferGeometry();
+    const contourPositions = new Float32Array(129*3);
+    contourGeometry.setAttribute('position',new THREE.BufferAttribute(contourPositions,3).setUsage(THREE.DynamicDrawUsage));
+    const contourMaterial = new THREE.LineBasicMaterial({color:0xe6d2ff,transparent:true,opacity:0,depthWrite:false});
+    const contourLine = new THREE.Line(contourGeometry,contourMaterial);
+    contourLine.frustumCulled=false;
+    root.add(contourLine);
+    resources.geometries.push(contourGeometry);
+    resources.materials.push(contourMaterial);
     const pulseMaterial = new THREE.SpriteMaterial({map:glow,color:0xd8c0ff,transparent:true,opacity:0,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending});
     const pulse = new THREE.Sprite(pulseMaterial);
     pulse.scale.set(9,9,1);
@@ -164,21 +161,20 @@ export function createPrelude(parent: THREE.Group, resources: Resources, glow: T
             particles.setMatrixAt(i,dummy.matrix);
         }
         particles.instanceMatrix.needsUpdate=true;
-        contours.forEach(({line,positions,index})=>{
-            line.material.opacity=state.grid*.44*(1-Math.min(1,Math.max(0,(time-8.3)/1.1)));
-            line.visible=line.material.opacity>.001;
-            if(!line.visible) return;
+        contourMaterial.opacity=state.grid*.44*(1-Math.min(1,Math.max(0,(time-8.3)/1.1)));
+        contourLine.visible=contourMaterial.opacity>.001;
+        if(contourLine.visible) {
             for(let j=0;j<=128;j+=1) {
                 const angle=j/128*Math.PI*2;
                 const x=Math.cos(angle),y=Math.sin(angle);
                 circlePoint.set(x*(symbolRadius+.1),y*(symbolRadius+.1),.02).applyMatrix4(symbolMatrix);
                 const edge=2.865/Math.max(Math.abs(x),Math.abs(y));
-                target.set(x*edge,y*edge,.08).applyMatrix4(layerMatrices[index]!);
+                target.set(x*edge,y*edge,.08).applyMatrix4(layerMatrices[1]!);
                 circlePoint.lerp(target,state.grid);
-                circlePoint.toArray(positions,j*3);
+                circlePoint.toArray(contourPositions,j*3);
             }
-            line.geometry.attributes.position!.needsUpdate=true;
-        });
+            contourGeometry.attributes.position!.needsUpdate=true;
+        }
     }
     return {update};
 }

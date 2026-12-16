@@ -332,13 +332,17 @@ impl Marking {
             .find(|&index| self.hit_at(index, position))
     }
 
-    /// 优先使用命中测试光标，否则按当前工具选择默认或十字光标。
-    pub(crate) fn cursor(&self) -> Cursor {
-        self.hover_cursor.unwrap_or(if self.tool == Tool::Select {
+    fn tool_cursor(&self) -> Cursor {
+        if self.tool == Tool::Select {
             Cursor::Default
         } else {
             Cursor::Crosshair
-        })
+        }
+    }
+
+    /// 优先使用命中测试光标，否则按当前工具选择默认或十字光标。
+    pub(crate) fn cursor(&self) -> Cursor {
+        self.hover_cursor.unwrap_or_else(|| self.tool_cursor())
     }
 
     /// 按缩放柄、对象命中和拖动阶段更新光标，返回是否变化。
@@ -355,15 +359,16 @@ impl Marking {
         } else if (0..self.marks.len()).any(|index| self.hit_at(index, position))
             || selected.is_some_and(|(_, _, bounds)| bounds.contains(position, 2.0))
         {
-            if matches!(self.interaction, Some(Interaction::Move { .. })) {
+            if matches!(
+                self.interaction,
+                Some(Interaction::Transform { handle: None, .. })
+            ) {
                 Cursor::Grabbing
             } else {
                 Cursor::Grab
             }
-        } else if self.tool == Tool::Select {
-            Cursor::Default
         } else {
-            Cursor::Crosshair
+            self.tool_cursor()
         };
         let changed = self.hover_cursor != Some(cursor);
         self.hover_cursor = Some(cursor);
@@ -435,8 +440,7 @@ impl Marking {
         self.ink = mark.ink;
         self.weight = mark.weight;
         self.selected = Some(index);
-        self.palette_open = false;
-        self.custom_color.open = false;
+        self.close_palette();
         true
     }
 }

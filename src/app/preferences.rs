@@ -12,7 +12,7 @@ pub(super) enum Recovery {
     #[default]
     Healthy,
     Blocked(ReadError),
-    Approved(ReadError),
+    Approved,
 }
 
 impl AppState {
@@ -32,8 +32,8 @@ impl AppState {
         if self.preference_writer.is_busy() {
             return;
         }
-        if let Recovery::Blocked(error) = self.preferences_recovery {
-            self.preferences_recovery = Recovery::Approved(error);
+        if matches!(self.preferences_recovery, Recovery::Blocked(_)) {
+            self.preferences_recovery = Recovery::Approved;
         }
         self.preferences_dialog = false;
         self.resume_preferences_close(false);
@@ -74,11 +74,8 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
     if !state.preferences_prompt_active() {
         return None;
     }
-    let read_error = match state.preferences_recovery {
-        Recovery::Healthy => None,
-        Recovery::Blocked(error) | Recovery::Approved(error) => Some(error),
-    };
-    let (title, detail, action) = if read_error.is_some() {
+    let read_failed = !matches!(state.preferences_recovery, Recovery::Healthy);
+    let (title, detail, action) = if read_failed {
         (
             "无法读取设置",
             "原设置文件尚未改动。可修复后重新读取，或备份原文件再保存当前设置。不保存设置退出会丢失本次设置修改。",
@@ -108,7 +105,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
                 .w_full()
                 .wrap(),
         );
-    if read_error.is_some() {
+    if read_failed {
         detail = detail.child(
             row().w_full().justify_end().child(
                 dialog_button("preferences-reload", t("重新读取"), false)
@@ -132,7 +129,7 @@ pub(crate) fn dialog(state: &AppState) -> Option<El> {
             detail,
             alternatives,
             dialog_button("preferences-retry", t(action), true)
-                .w(if read_error.is_some() { 110.0 } else { 92.0 })
+                .w(if read_failed { 110.0 } else { 92.0 })
                 .on_press(AppState::retry_preferences),
         )
         .modal("night-mode", AppState::dismiss_preferences_prompt),

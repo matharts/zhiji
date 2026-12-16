@@ -26,16 +26,6 @@ pub(super) struct ExitAttempt {
     copy_completed: bool,
 }
 
-impl ExitAttempt {
-    /// 新的一次退出从未完成复制的状态开始。
-    fn new(intent: ExitIntent) -> Self {
-        Self {
-            intent,
-            copy_completed: false,
-        }
-    }
-}
-
 pub(super) enum Intent {
     New,
     Open(Box<OpenedDraft>),
@@ -48,6 +38,7 @@ enum Stage {
     Waiting,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum UnsavedChoice {
     Save,
     Discard,
@@ -140,19 +131,15 @@ impl Closing {
             return CloseDecision::RecoverPreferences;
         }
         match &self.purpose {
+            ClosePurpose::Hide => CloseDecision::Hide,
             ClosePurpose::Exit { intent, approved } if !matches_draft(approved) => {
                 CloseDecision::RetryExit(*intent)
             }
-            ClosePurpose::Exit {
-                intent: ExitIntent::Update,
-                ..
-            } => CloseDecision::Install { automatic: false },
-            ClosePurpose::Exit {
-                intent: ExitIntent::AutomaticUpdate,
-                ..
-            } => CloseDecision::Install { automatic: true },
-            ClosePurpose::Exit { .. } => CloseDecision::Quit,
-            ClosePurpose::Hide => CloseDecision::Hide,
+            ClosePurpose::Exit { intent, .. } => match intent {
+                ExitIntent::Quit => CloseDecision::Quit,
+                ExitIntent::Update => CloseDecision::Install { automatic: false },
+                ExitIntent::AutomaticUpdate => CloseDecision::Install { automatic: true },
+            },
         }
     }
 }
@@ -320,7 +307,13 @@ impl FileFlow {
         if self.has_pending() {
             return false;
         }
-        self.pending = Some((Intent::Exit(ExitAttempt::new(intent)), Stage::Waiting));
+        self.pending = Some((
+            Intent::Exit(ExitAttempt {
+                intent,
+                copy_completed: false,
+            }),
+            Stage::Waiting,
+        ));
         true
     }
 

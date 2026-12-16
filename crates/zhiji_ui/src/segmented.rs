@@ -282,27 +282,24 @@ impl SegmentedOption {
     /// 构建选项的内容、选中背景、键盘语义及交互反馈。
     pub fn build(self) -> El {
         let selection_key = format!("{}-selection", self.key);
-        let mut item = el()
-            .key(self.key)
-            .h(self.height)
-            .radius(self.radius)
-            .center()
-            .role(self.role)
-            .label(self.accessible)
-            .checked(self.selected)
-            .focus_selected(self.selected)
-            .focusable(!self.disabled)
-            .disabled(self.disabled)
-            .focus_ring(2.0, 1.0, color(ColorToken::Accent));
+        let mut item = crate::interactive_control(
+            el().key(self.key)
+                .h(self.height)
+                .radius(self.radius)
+                .center(),
+            self.role,
+            self.accessible,
+            self.disabled,
+        )
+        .checked(self.selected)
+        .focus_selected(self.selected);
         item = match self.width {
             Some(width) => item.w(width),
             None => item.w_full(),
         };
         let ink = if self.disabled {
             ColorToken::InkDisabledFaint
-        } else if self.neutral {
-            ColorToken::InkBody
-        } else if self.selected {
+        } else if self.selected && !self.neutral {
             ColorToken::Accent
         } else {
             ColorToken::InkBody

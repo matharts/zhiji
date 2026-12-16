@@ -65,8 +65,7 @@ struct RecordReader<'a> {
     file: &'a File,
     position: u64,
     remaining: u64,
-    hash: blake3::Hasher,
-    verify: bool,
+    hash: Option<blake3::Hasher>,
     cancel: Option<&'a Cancellation>,
 }
 
@@ -85,8 +84,8 @@ impl Read for RecordReader<'_> {
         let count = read_at(self.file, &mut bytes[..count], self.position)?;
         self.position += count as u64;
         self.remaining -= count as u64;
-        if self.verify {
-            self.hash.update(&bytes[..count]);
+        if let Some(hash) = &mut self.hash {
+            hash.update(&bytes[..count]);
         }
         Ok(count)
     }
@@ -200,8 +199,7 @@ pub(super) fn read_record_cancellable(
         file,
         position: start,
         remaining: length,
-        hash: blake3::Hasher::new(),
-        verify: true,
+        hash: Some(blake3::Hasher::new()),
         cancel,
     };
     let mut buffer = [0u8; 64 * 1024];
@@ -210,15 +208,14 @@ pub(super) fn read_record_cancellable(
             return Err("撤销记录不完整".into());
         }
     }
-    if check.hash.finalize().as_bytes() != expected_hash {
+    if check.hash.expect("verify hasher").finalize().as_bytes() != expected_hash {
         return Err("撤销记录校验失败".into());
     }
     let reader = RecordReader {
         file,
         position: start,
         remaining: length,
-        hash: blake3::Hasher::new(),
-        verify: false,
+        hash: None,
         cancel,
     };
     let mut reader = BufReader::new(reader);

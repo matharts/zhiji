@@ -6,18 +6,12 @@ use super::{Mark, MarkKind, Marking, Phase, Point, SIZE, Tool, ValidationError, 
 
 pub(super) enum Interaction {
     Draw,
-    Move {
+    Transform {
         index: usize,
         before: Mark,
         bounds: geometry::Rect,
         start: Point,
-    },
-    Resize {
-        index: usize,
-        before: Mark,
-        bounds: geometry::Rect,
-        handle: Handle,
-        start: Point,
+        handle: Option<Handle>,
     },
     Blank {
         start: Point,
@@ -36,7 +30,10 @@ fn distance(a: Point, b: Point) -> f32 {
 }
 
 /// 按 Shift 约束生成水平或垂直线端点，或不越界的等宽高端点。
-fn constrained_endpoint(start: Point, end: Point, square: bool) -> Point {
+fn constrained_endpoint(shift: bool, start: Point, end: Point, square: bool) -> Point {
+    if !shift {
+        return end;
+    }
     let [dx, dy] = [end[0] - start[0], end[1] - start[1]];
     if !square {
         return if dx.abs() >= dy.abs() {
@@ -91,10 +88,7 @@ impl Marking {
                                 }
                             }
                         }
-                        Some(
-                            Interaction::Move { index, before, .. }
-                            | Interaction::Resize { index, before, .. },
-                        ) => {
+                        Some(Interaction::Transform { index, before, .. }) => {
                             if self.marks.get(index).is_some_and(|mark| *mark != before) {
                                 self.record_changed(index, before);
                             }
@@ -137,12 +131,12 @@ impl Marking {
         if let Some((index, mark, bounds)) = selected
             && let Some(handle) = geometry::handle_at(mark, bounds, at)
         {
-            self.interaction = Some(Interaction::Resize {
+            self.interaction = Some(Interaction::Transform {
                 index,
                 before: mark.clone(),
                 bounds,
-                handle,
                 start: at,
+                handle: Some(handle),
             });
             return;
         }
@@ -156,11 +150,12 @@ impl Marking {
             let mark = &self.marks[index];
             self.ink = mark.ink;
             self.weight = mark.weight;
-            self.interaction = Some(Interaction::Move {
+            self.interaction = Some(Interaction::Transform {
                 index,
                 before: mark.clone(),
                 bounds: self.interaction_bounds(index),
                 start: at,
+                handle: None,
             });
             return;
         }
@@ -187,11 +182,7 @@ impl Marking {
         self.preview = Some(Mark {
             ink: self.ink,
             weight: self.weight,
-            stroke_width: if self.tool == Tool::Highlighter {
-                self.weight.highlighter_stroke()
-            } else {
-                self.weight.stroke()
-            },
+            stroke_width: self.weight.stroke_for(self.tool == Tool::Highlighter),
             kind,
         });
         self.interaction = Some(Interaction::Draw);
@@ -257,58 +248,39 @@ impl Marking {
                         }
                     }
                     MarkKind::Line(start, end) | MarkKind::Arrow(start, end) => {
-                        *end = if shift {
-                            constrained_endpoint(*start, at, false)
-                        } else {
-                            at
-                        };
+                        *end = constrained_endpoint(shift, *start, at, false);
                     }
                     MarkKind::Rectangle(start, end) | MarkKind::Ellipse(start, end) => {
-                        *end = if shift {
-                            constrained_endpoint(*start, at, true)
-                        } else {
-                            at
-                        };
+                        *end = constrained_endpoint(shift, *start, at, true);
                     }
                     MarkKind::Text { .. } => {}
                 }
                 None
             }
-            Some(Interaction::Move {
+            Some(Interaction::Transform {
                 index,
                 before,
                 bounds,
                 start,
-            }) => {
-                if let Some(mark) = self.marks.get_mut(*index) {
-                    geometry::translate_into(
-                        before,
-                        mark,
-                        *bounds,
-                        [at[0] - start[0], at[1] - start[1]],
-                        measure_text,
-                    );
-                    Some(*index)
-                } else {
-                    None
-                }
-            }
-            Some(Interaction::Resize {
-                index,
-                before,
-                bounds,
                 handle,
-                start,
             }) => {
                 if let Some(mark) = self.marks.get_mut(*index) {
-                    geometry::resize_into(
-                        before,
-                        mark,
-                        *bounds,
-                        *handle,
-                        [at[0] - start[0], at[1] - start[1]],
-                        measure_text,
-                    );
+                    let delta = [at[0] - start[0], at[1] - start[1]];
+                    match *handle {
+                        None => {
+                            geometry::translate_into(before, mark, *bounds, delta, measure_text);
+                        }
+                        Some(handle) => {
+                            geometry::resize_into(
+                                before,
+                                mark,
+                                *bounds,
+                                handle,
+                                delta,
+                                measure_text,
+                            );
+                        }
+                    }
                     Some(*index)
                 } else {
                     None
@@ -323,9 +295,8 @@ impl Marking {
 
     /// 恢复移动或缩放前的对象，并丢弃尚未提交的绘制预览。
     pub(super) fn cancel_interaction(&mut self) {
-        let restored = if let Some(
-            Interaction::Move { index, before, .. } | Interaction::Resize { index, before, .. },
-        ) = self.interaction.take()
+        let restored = if let Some(Interaction::Transform { index, before, .. }) =
+            self.interaction.take()
             && let Some(mark) = self.marks.get_mut(index)
         {
             *mark = before;

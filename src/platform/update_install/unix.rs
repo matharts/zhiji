@@ -1,5 +1,6 @@
 //! Unix 平台共享的原子替换、目录复制、写权限探测与旧进程退出等待。
 
+use super::Installed;
 use crate::updates::UpdateError;
 use std::{fs, io, path::Path};
 
@@ -23,7 +24,7 @@ pub(super) fn with_recovery(
     restart: impl FnOnce(&Path) -> io::Result<()>,
     swap_paths: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), UpdateError> {
-    with_recovery_checked(target, prepare, restart, swap_paths, || Ok(()), |_| {})
+    with_recovery_checked(target, prepare, restart, swap_paths, || Ok(false), |_| {}).map(|_| ())
 }
 
 pub(super) fn with_recovery_checked(
@@ -31,9 +32,9 @@ pub(super) fn with_recovery_checked(
     prepare: impl FnOnce(&Path) -> io::Result<()>,
     restart: impl FnOnce(&Path) -> io::Result<()>,
     swap_paths: impl Fn(&Path, &Path) -> io::Result<()>,
-    before_swap: impl Fn() -> Result<(), UpdateError>,
+    before_swap: impl Fn() -> Result<bool, UpdateError>,
     report_io: impl Fn(&io::Error),
-) -> Result<(), UpdateError> {
+) -> Result<Installed, UpdateError> {
     use fs2::FileExt;
     use std::{
         os::unix::fs::MetadataExt,
@@ -51,7 +52,9 @@ pub(super) fn with_recovery_checked(
         .map_err(|_| UpdateError::Install)?;
     lock.try_lock_exclusive()
         .map_err(|_| UpdateError::Install)?;
-    before_swap()?;
+    if before_swap()? {
+        return Ok(Installed::External);
+    }
     let recovery = tempfile::Builder::new()
         .prefix(".zhiji-update-")
         .tempdir_in(parent)
@@ -67,7 +70,9 @@ pub(super) fn with_recovery_checked(
     let installed = staged
         .metadata()
         .map_err(|_| UpdateError::InstallBeforeReplace)?;
-    before_swap()?;
+    if before_swap()? {
+        return Ok(Installed::External);
+    }
     if let Err(error) = swap_paths(&replacement, target) {
         report_io(&error);
         return Err(UpdateError::InstallBeforeReplace);
@@ -76,7 +81,7 @@ pub(super) fn with_recovery_checked(
     // 交换槽此时就是旧应用。换回原件可保留目录属性和文件身份。
     let restarted = catch_unwind(AssertUnwindSafe(|| restart(target)));
     if matches!(restarted, Ok(Ok(()))) {
-        return Ok(());
+        return Ok(Installed::Staged);
     }
     // 安装锁只约束知几更新器。其他程序仍可能在核对身份与交换之间改写路径。
     let restored = fs::symlink_metadata(target)

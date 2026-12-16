@@ -92,64 +92,58 @@ impl Marking {
 
     /// 将暂存文字提交为新增、修改或空白删除，并为实际变化记录历史。
     pub(crate) fn commit_text(&mut self) -> bool {
+        let Some(origin) = self.text_origin else {
+            self.text_edit.focused = false;
+            return true;
+        };
         let value = &self.text_edit.text;
-        if self.text_origin.is_some() {
-            if !value.trim().is_empty() {
-                let result = if self.editing_index.is_some() {
-                    MarkValidation::check_text(value)
-                } else {
-                    self.total_usage().check_text_addition(value)
-                };
-                if let Err(error) = result {
-                    self.edit_error = Some(error);
-                    self.text_edit.focused = true;
-                    return false;
-                }
+        let is_blank = value.trim().is_empty();
+        if !is_blank {
+            let result = if self.editing_index.is_some() {
+                MarkValidation::check_text(value)
+            } else {
+                self.total_usage().check_text_addition(value)
+            };
+            if let Err(error) = result {
+                self.edit_error = Some(error);
+                self.text_edit.focused = true;
+                return false;
             }
-            self.edit_error = None;
         }
-        if let Some(origin) = self.text_origin.take() {
-            let value = self.text_edit.text.clone();
-            if let Some(index) = self.editing_index.take() {
-                if let Some(before) = self.marks.get(index).cloned() {
-                    if value.trim().is_empty() {
-                        self.marks.remove(index);
-                        self.clear_annotation_cache();
-                        self.record(Undo::Removed {
-                            index,
-                            mark: before,
-                        });
-                        self.selected = None;
-                    } else {
-                        let mark = Mark {
-                            ink: self.ink,
-                            weight: self.weight,
-                            stroke_width: before.stroke_width,
-                            kind: MarkKind::Text {
-                                origin,
-                                value,
-                                size: self.text_size,
-                            },
-                        };
-                        if mark != before {
-                            self.marks[index] = mark;
-                            self.record_changed(index, before);
-                        }
-                        self.selected = Some(index);
+        self.edit_error = None;
+        self.text_origin = None;
+        let value = self.text_edit.text.clone();
+        let make_text_mark = |stroke_width| Mark {
+            ink: self.ink,
+            weight: self.weight,
+            stroke_width,
+            kind: MarkKind::Text {
+                origin,
+                value,
+                size: self.text_size,
+            },
+        };
+        if let Some(index) = self.editing_index.take() {
+            if let Some(before) = self.marks.get(index).cloned() {
+                if is_blank {
+                    self.marks.remove(index);
+                    self.clear_annotation_cache();
+                    self.record(Undo::Removed {
+                        index,
+                        mark: before,
+                    });
+                    self.selected = None;
+                } else {
+                    let mark = make_text_mark(before.stroke_width);
+                    if mark != before {
+                        self.marks[index] = mark;
+                        self.record_changed(index, before);
                     }
+                    self.selected = Some(index);
                 }
-            } else if !value.trim().is_empty() {
-                self.add(Mark {
-                    ink: self.ink,
-                    weight: self.weight,
-                    stroke_width: self.weight.stroke(),
-                    kind: MarkKind::Text {
-                        origin,
-                        value,
-                        size: self.text_size,
-                    },
-                });
             }
+        } else if !is_blank {
+            self.add(make_text_mark(self.weight.stroke()));
         }
         self.text_edit.focused = false;
         true

@@ -95,21 +95,21 @@ impl LegendOption {
         } else {
             ColorToken::InkBody
         };
-        let mut element = row()
-            .key(self.key)
-            .size(self.width, self.height)
-            .gap(8.0)
-            .px(8.0)
-            .items_center()
-            .radius(5.0)
-            .role("checkbox")
-            .label(self.title.clone())
-            .checked(self.selected)
-            .focusable(!self.disabled)
-            .disabled(self.disabled)
-            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-            .child(self.symbol.a11y_hidden())
-            .child(regular_label(self.title, 14.0, ink));
+        let mut element = crate::interactive_control(
+            row()
+                .key(self.key)
+                .size(self.width, self.height)
+                .gap(8.0)
+                .px(8.0)
+                .items_center()
+                .radius(5.0),
+            "checkbox",
+            self.title.clone(),
+            self.disabled,
+        )
+        .checked(self.selected)
+        .child(self.symbol.a11y_hidden())
+        .child(regular_label(self.title, 14.0, ink));
         if self.selected {
             element = element.fill(color(self.selection_fill));
         }
@@ -222,17 +222,16 @@ impl DropdownTrigger {
         if self.trailing_space > 0.0 {
             content = content.child(el().w(self.trailing_space).h(1.0));
         }
-        self.button.content = Some(content.child(chevron(ink)));
-        let mut element = self
-            .button
+        self.button.content = Some(content.child(crate::icon(crate::Icon::Down, 16.0, ink)));
+        self.button
             .build()
             .role("combobox")
             .expanded(self.expanded)
-            .fill(color(ColorToken::Window));
-        if self.expanded {
-            element = element.fill(color(ColorToken::AccentSurface));
-        }
-        element
+            .fill(color(if self.expanded {
+                ColorToken::AccentSurface
+            } else {
+                ColorToken::Window
+            }))
     }
 }
 
@@ -397,7 +396,7 @@ impl SearchField {
             .h(36.0)
             .child(field.disabled(self.disabled).focusable(!self.disabled))
             .child(
-                search_icon()
+                crate::icon(crate::Icon::Search, 16.0, ColorToken::InkMuted)
                     .key(format!("{}-icon", self.key))
                     .absolute(12.0, 10.0)
                     .a11y_hidden(),
@@ -406,7 +405,7 @@ impl SearchField {
             let clear = IconButton::new(
                 format!("{}-clear", self.key),
                 "清除搜索",
-                close_icon(ColorToken::InkMuted),
+                crate::icon(crate::Icon::Close, 16.0, ColorToken::InkMuted),
             )
             .size(28.0)
             .radius(4.0)
@@ -494,21 +493,20 @@ impl Button {
         } else {
             ColorToken::InkBody
         };
-        let mut element = el()
-            .key(self.key)
-            .size(self.width, self.height)
-            .px(10.0)
-            .center()
-            .radius(5.0)
-            .role("button")
-            .label(self.accessible)
-            .focusable(!self.disabled)
-            .disabled(self.disabled)
-            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-            .child(
-                self.content
-                    .unwrap_or_else(|| regular_label(self.title, self.size, ink)),
-            );
+        let mut element = crate::interactive_control(
+            el().key(self.key)
+                .size(self.width, self.height)
+                .px(10.0)
+                .center()
+                .radius(5.0),
+            "button",
+            self.accessible,
+            self.disabled,
+        )
+        .child(
+            self.content
+                .unwrap_or_else(|| regular_label(self.title, self.size, ink)),
+        );
         if self.outlined {
             element = element.border(1.0, color(ColorToken::Border));
         }
@@ -670,19 +668,4 @@ impl ModalDialog {
             .modal(false, dismiss)
             .focus_return(trigger)
     }
-}
-
-/// 创建下拉指示箭头。
-fn chevron(ink: ColorToken) -> El {
-    crate::icon(crate::Icon::Down, 16.0, ink)
-}
-
-/// 创建搜索清除按钮所用的关闭图标。
-fn close_icon(ink: ColorToken) -> El {
-    crate::icon(crate::Icon::Close, 16.0, ink)
-}
-
-/// 创建不随输入内容变化的搜索装饰图标。
-fn search_icon() -> El {
-    crate::icon(crate::Icon::Search, 16.0, ColorToken::InkMuted)
 }

@@ -9,16 +9,6 @@ const PLANE_X: f32 = (PLANE_WIDTH - 1) as f32;
 const PLANE_Y: f32 = (PLANE_HEIGHT - 1) as f32;
 const SLIDER_X: f32 = (SLIDER_WIDTH - 1) as f32;
 
-/// 将面板局部坐标转换为饱和度和明度，保留越界值供调用方决定拖动策略。
-fn color_plane_position(x: f32, y: f32) -> (f32, f32) {
-    (x / PLANE_X, 1.0 - y / PLANE_Y)
-}
-
-/// 将滑条局部横坐标转换为归一化数值，不限制越界值。
-fn color_slider_position(x: f32) -> f32 {
-    x / SLIDER_X
-}
-
 /// 匹配颜色控件尺寸的像素缓存；调用方提供 sRGB 字节，面板按色相变化更新。
 pub struct ColorPickerPixels {
     plane: Pixels,
@@ -125,14 +115,54 @@ fn bind_slider_drag<S: 'static>(
     action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
 ) -> El {
     element.on_drag(move |state: &mut S, drag, tx| {
-        action(
-            state,
-            drag.phase,
-            drag.cancelled(),
-            color_slider_position(drag.x),
-            tx,
-        );
+        action(state, drag.phase, drag.cancelled(), drag.x / SLIDER_X, tx);
     })
+}
+
+/// 构建滑条共用的尺寸、圆角、无障碍角色与数值范围。
+fn slider_base(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    radius: f32,
+    value: f64,
+    max: f64,
+) -> El {
+    el().key(key.into())
+        .size(SLIDER_WIDTH as f32, 8.0)
+        .radius(radius)
+        .role("slider")
+        .label(label.into())
+        .range_value(value, 0.0, max)
+        .range_step(1.0)
+}
+
+macro_rules! impl_slider_builder {
+    ($ty:ident) => {
+        impl $ty {
+            /// 绑定归一化拖动，保留手势阶段、取消信息和越界值。
+            pub fn on_drag_tx<S: 'static>(
+                mut self,
+                action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
+            ) -> Self {
+                self.element = bind_slider_drag(self.element, action);
+                self
+            }
+
+            /// 绑定键盘或无障碍步进请求。
+            pub fn on_step_tx<S: 'static>(
+                mut self,
+                action: impl Fn(&mut S, i32, &mut Tx) + 'static,
+            ) -> Self {
+                self.element = self.element.on_step(action);
+                self
+            }
+
+            /// 返回已绑定拖动和步进的滑条元素。
+            pub fn build(self) -> El {
+                self.element
+            }
+        }
+    };
 }
 
 /// 受控颜色面板；回调接收包含越界值的归一化坐标、原始手势阶段和取消标记。
@@ -174,7 +204,7 @@ impl ColorPlane {
                 state,
                 drag.phase,
                 drag.cancelled(),
-                color_plane_position(drag.x, drag.y),
+                (drag.x / PLANE_X, 1.0 - drag.y / PLANE_Y),
                 tx,
             );
         });
@@ -200,42 +230,14 @@ impl HueSlider {
         pixels: &Pixels,
         hue: f32,
     ) -> Self {
-        let element = el()
-            .key(key.into())
-            .size(SLIDER_WIDTH as f32, 8.0)
-            .radius(6.0)
+        let element = slider_base(key, label, 6.0, f64::from(hue * 360.0), 360.0)
             .pixels(pixels)
-            .role("slider")
-            .label(label.into())
-            .range_value(f64::from(hue * 360.0), 0.0, 360.0)
-            .range_step(1.0)
             .child(marker(16.0, hue * SLIDER_X - 6.0, -4.0));
         Self { element }
     }
-
-    /// 绑定色相拖动，保留手势阶段、取消信息和越界值。
-    pub fn on_drag_tx<S: 'static>(
-        mut self,
-        action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
-    ) -> Self {
-        self.element = bind_slider_drag(self.element, action);
-        self
-    }
-
-    /// 绑定键盘或无障碍步进，由调用方按角度增量调整色相。
-    pub fn on_step_tx<S: 'static>(
-        mut self,
-        action: impl Fn(&mut S, i32, &mut Tx) + 'static,
-    ) -> Self {
-        self.element = self.element.on_step(action);
-        self
-    }
-
-    /// 返回已绑定拖动和步进的色相滑条。
-    pub fn build(self) -> El {
-        self.element
-    }
 }
+
+impl_slider_builder!(HueSlider);
 
 /// 受控不透明度滑条；拖动值归一化，步进增量以百分比表示。
 pub struct OpacitySlider {
@@ -245,14 +247,7 @@ pub struct OpacitySlider {
 impl OpacitySlider {
     /// 用不透明 RGB 和 0 至 255 的不透明度创建滑条。
     pub fn new(key: impl Into<String>, label: impl Into<String>, rgb: Color, opacity: u8) -> Self {
-        let element = el()
-            .key(key.into())
-            .size(SLIDER_WIDTH as f32, 8.0)
-            .radius(4.0)
-            .role("slider")
-            .label(label.into())
-            .range_value(f64::from(opacity) * 100.0 / 255.0, 0.0, 100.0)
-            .range_step(1.0)
+        let element = slider_base(key, label, 4.0, f64::from(opacity) * 100.0 / 255.0, 100.0)
             .child(checkerboard(SLIDER_WIDTH, 8).absolute(0.0, 0.0))
             .child(
                 el().size(SLIDER_WIDTH as f32, 8.0)
@@ -271,27 +266,6 @@ impl OpacitySlider {
             ));
         Self { element }
     }
-
-    /// 绑定归一化不透明度拖动，颜色提交由调用方管理。
-    pub fn on_drag_tx<S: 'static>(
-        mut self,
-        action: impl Fn(&mut S, Phase, bool, f32, &mut Tx) + 'static,
-    ) -> Self {
-        self.element = bind_slider_drag(self.element, action);
-        self
-    }
-
-    /// 绑定按百分比计算的不透明度步进请求。
-    pub fn on_step_tx<S: 'static>(
-        mut self,
-        action: impl Fn(&mut S, i32, &mut Tx) + 'static,
-    ) -> Self {
-        self.element = self.element.on_step(action);
-        self
-    }
-
-    /// 返回已绑定交互的不透明度滑条。
-    pub fn build(self) -> El {
-        self.element
-    }
 }
+
+impl_slider_builder!(OpacitySlider);

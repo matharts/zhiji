@@ -340,15 +340,12 @@ impl InputEditor {
                 .find(|i| i % 10 == stem && i % 12 == branch)
                 .and_then(|i| zhiji_calendar::Ganzhi::new(i).ok())
         };
-        get(PillarKey::Year)
-            .zip(get(PillarKey::Month))
-            .zip(get(PillarKey::Day).zip(get(PillarKey::Hour)))
-            .map(|((year, month), (day, hour))| zhiji_calendar::FourPillars {
-                year,
-                month,
-                day,
-                hour,
-            })
+        Some(zhiji_calendar::FourPillars {
+            year: get(PillarKey::Year)?,
+            month: get(PillarKey::Month)?,
+            day: get(PillarKey::Day)?,
+            hour: get(PillarKey::Hour)?,
+        })
     }
 
     /// 发起查询和结果核验共用唯一请求构造，固定北京时间与年份裁剪口径。
@@ -463,19 +460,13 @@ impl InputEditor {
                 self.draft.solar.set_year(value);
             }
             SolarSelect::Month => {
-                if let Ok(value) = value.try_into() {
-                    self.draft.solar.set_month(value);
-                }
+                let _ = u8::try_from(value).map(|v| self.draft.solar.set_month(v));
             }
             SolarSelect::Hour => {
-                if let Ok(value) = value.try_into() {
-                    self.draft.solar.set_hour(Some(value));
-                }
+                let _ = u8::try_from(value).map(|v| self.draft.solar.set_hour(Some(v)));
             }
             SolarSelect::Minute => {
-                if let Ok(value) = value.try_into() {
-                    self.draft.solar.set_minute(Some(value));
-                }
+                let _ = u8::try_from(value).map(|v| self.draft.solar.set_minute(Some(v)));
             }
         }
         self.dismiss_popup();
@@ -513,23 +504,26 @@ impl InputEditor {
                 self.draft.gender,
             )),
             Err(Error::NonexistentLeapMonth | Error::InvalidLunarDate) => {
-                self.draft.status = InputStatus::NonexistentLunarDate;
-                SubmitOutcome::Failed
+                self.fail(InputStatus::NonexistentLunarDate)
             }
             Err(error) => self.finish(Err(calculation::DateInputError::Calendar(error))),
         }
+    }
+
+    fn fail(&mut self, status: InputStatus) -> SubmitOutcome {
+        self.draft.status = status;
+        SubmitOutcome::Failed
     }
 
     /// 干支先查询再明确选择候选，地点始终为空且不应用真太阳时。
     fn submit_pillars(&mut self) -> SubmitOutcome {
         if let InputStep::Candidates { values, selected } = &self.step {
             let Some(candidate) = selected.and_then(|index| values.get(index)).copied() else {
-                self.draft.status = if values.is_empty() {
+                return self.fail(if values.is_empty() {
                     InputStatus::NoCandidates
                 } else {
                     InputStatus::CandidateRequired
-                };
-                return SubmitOutcome::Failed;
+                });
             };
             let resolved = zhiji_calendar::ResolvedLocalTime {
                 local: candidate.local.start,
@@ -548,10 +542,7 @@ impl InputEditor {
                 self.start_reverse(request);
                 SubmitOutcome::Pending
             }
-            Err(status) => {
-                self.draft.status = status;
-                SubmitOutcome::Failed
-            }
+            Err(status) => self.fail(status),
         }
     }
 
@@ -575,8 +566,7 @@ impl InputEditor {
             if let Some(place) = place {
                 self.step = InputStep::Zone(place);
             }
-            self.draft.status = InputStatus::BirthplaceZoneRequired;
-            return SubmitOutcome::Failed;
+            return self.fail(InputStatus::BirthplaceZoneRequired);
         };
         if matches!(self.step, InputStep::Zone(_)) {
             self.step = InputStep::Editing;
@@ -586,14 +576,12 @@ impl InputEditor {
             .map(|p| Longitude::new(p.longitude))
             .transpose()
         else {
-            self.draft.status = InputStatus::BirthplaceLongitudeInvalid;
-            return SubmitOutcome::Failed;
+            return self.fail(InputStatus::BirthplaceLongitudeInvalid);
         };
         let resolved = match zhiji_calendar::resolve_local_time(&zone, clock) {
             Ok(LocalTimeResolution::Unique(value)) => value,
             Ok(LocalTimeResolution::Nonexistent) => {
-                self.draft.status = InputStatus::LocalTimeNonexistent;
-                return SubmitOutcome::Failed;
+                return self.fail(InputStatus::LocalTimeNonexistent);
             }
             Ok(LocalTimeResolution::Ambiguous { earlier, later }) => {
                 match self.fold_choice.as_ref().filter(|(selected, value)| {
@@ -605,15 +593,11 @@ impl InputEditor {
                             place: selection,
                             options: [earlier, later],
                         };
-                        self.draft.status = InputStatus::LocalTimeAmbiguous;
-                        return SubmitOutcome::Failed;
+                        return self.fail(InputStatus::LocalTimeAmbiguous);
                     }
                 }
             }
-            Err(_) => {
-                self.draft.status = InputStatus::LocalTimeInvalid;
-                return SubmitOutcome::Failed;
-            }
+            Err(_) => return self.fail(InputStatus::LocalTimeInvalid),
         };
         self.finish(calculation::solar_input(
             resolved,
@@ -635,10 +619,7 @@ impl InputEditor {
                 self.close();
                 SubmitOutcome::Applied(input)
             }
-            Err(error) => {
-                self.draft.status = date_input_status(error);
-                SubmitOutcome::Failed
-            }
+            Err(error) => self.fail(date_input_status(error)),
         }
     }
 }

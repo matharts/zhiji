@@ -8,17 +8,10 @@ import {
   writeCatalog,
 } from './catalog.ts';
 import { NATURAL_EARTH_SNAPSHOT, snapshotPath } from './pipeline.ts';
-import { applyNameAssignments } from './name-assignments.ts';
+import { type NameAssignment, applyNameAssignments } from './name-assignments.ts';
 import { runCli } from '../cli.ts';
 
-interface NaturalEarthName {
-  id: string;
-  english: string;
-  country: string;
-  lon: number;
-  oldName: string;
-  name: string;
-}
+type NaturalEarthName = Omit<NameAssignment, 'longitude'> & { lon: number };
 
 interface NaturalEarthSnapshot {
   places: NaturalEarthName[];
@@ -26,15 +19,7 @@ interface NaturalEarthSnapshot {
 
 /** 只更新匹配一致的名称，快照失配时保持目录对象不变。 */
 export function applyNaturalEarthNames(world: WorldCatalog, source: NaturalEarthSnapshot): number {
-  const assignments = source.places.map(item => ({
-    id: item.id,
-    english: item.english,
-    country: item.country,
-    longitude: item.lon,
-    oldName: item.oldName,
-    name: item.name,
-  }));
-  return applyNameAssignments(world, assignments);
+  return applyNameAssignments(world, source.places.map(({ lon, ...rest }) => ({ ...rest, longitude: lon })));
 }
 
 /** CLI 仅在完整校验通过后提交世界目录。 */

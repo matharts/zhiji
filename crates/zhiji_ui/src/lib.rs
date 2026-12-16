@@ -52,6 +52,38 @@ pub fn hover_feedback(element: El) -> El {
     element.hover_motion(curve, curve)
 }
 
+/// 为浮层面板附加统一的画布底色、圆角、细边框和投影。
+pub fn floating_surface(element: El, radius: f32) -> El {
+    element
+        .fill(color(ColorToken::Canvas))
+        .radius(radius)
+        .border(1.0, color(ColorToken::BorderSoft))
+        .shadow(3.0, 12.0, rune::Color::BLACK.alpha(0.15))
+}
+
+/// 为可交互控件附加统一的角色、可访问名称、禁用状态与焦点环。
+pub(crate) fn interactive_control(
+    element: El,
+    role: &'static str,
+    label: impl Into<String>,
+    disabled: bool,
+) -> El {
+    element
+        .role(role)
+        .label(label)
+        .focusable(!disabled)
+        .disabled(disabled)
+        .focus_ring(2.0, 1.0, color(ColorToken::Accent))
+}
+
+/// 菜单与对话框遮罩共用的短促透明度过渡。
+pub(crate) fn snap_opacity_transition() -> Transition {
+    Transition::opacity().springs(SpringPair::new(
+        rune::tok::motion::SNAP,
+        rune::tok::motion::SNAP_EXIT,
+    ))
+}
+
 /// 将带事务的状态动作封装为延迟绑定，供组件构建时安装。
 fn press<S: 'static>(action: impl Fn(&mut S, &mut Tx) + 'static) -> Action {
     Box::new(move |element| element.on_press(action))
@@ -59,11 +91,8 @@ fn press<S: 'static>(action: impl Fn(&mut S, &mut Tx) + 'static) -> Action {
 
 /// 仅在组件启用且提供动作时绑定事件，避免禁用控件响应激活。
 fn bind(element: El, action: Option<Action>, disabled: bool) -> El {
-    if disabled {
-        element
-    } else if let Some(action) = action {
-        action(element)
-    } else {
-        element
+    match action {
+        Some(action) if !disabled => action(element),
+        _ => element,
     }
 }

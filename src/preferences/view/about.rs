@@ -97,10 +97,7 @@ pub(super) fn render<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: 
     };
     content
         .child(
-            col()
-                .w_full()
-                .radius(8.0)
-                .fill(color(ColorToken::SurfaceTint))
+            super::card()
                 .child(about_row_action(
                     "settings-help",
                     "使用帮助",
@@ -117,10 +114,7 @@ pub(super) fn render<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: 
                 )),
         )
         .child(
-            col()
-                .w_full()
-                .radius(8.0)
-                .fill(color(ColorToken::SurfaceTint))
+            super::card()
                 .child(
                     col()
                         .key("settings-config-location")
@@ -155,15 +149,9 @@ pub(super) fn render<S: PreferencesHost + AboutHost>(state: &S, reduced_motion: 
         )
 }
 
-/// 以整行命中区域呈现导航或低频操作，不叠加按钮表面。
-pub(super) fn about_row_surface(key: &'static str, title: &str, disabled: bool) -> El {
-    let surface = row()
+fn interactive_button(element: El, key: &'static str, title: &str, disabled: bool) -> El {
+    let element = element
         .key(key)
-        .w_full()
-        .h(40.0)
-        .px(10.0)
-        .center_y()
-        .justify_between()
         .radius(5.0)
         .focus_ring(2.0, 1.0, color(ColorToken::Accent))
         .role("button")
@@ -171,14 +159,24 @@ pub(super) fn about_row_surface(key: &'static str, title: &str, disabled: bool) 
         .focusable(!disabled)
         .disabled(disabled);
     if disabled {
-        surface
+        element
     } else {
         zhiji_ui::hover_feedback(
-            surface
+            element
                 .hover(color(ColorToken::SurfaceHoverStrong))
                 .press(color(ColorToken::SurfacePressed)),
         )
     }
+}
+
+/// 以整行命中区域呈现导航或低频操作，不叠加按钮表面。
+pub(super) fn about_row_surface(key: &'static str, title: &str, disabled: bool) -> El {
+    interactive_button(
+        row().w_full().h(40.0).px(10.0).center_y().justify_between(),
+        key,
+        title,
+        disabled,
+    )
 }
 
 /// 组装整行入口的标题、尾部图标和动作。
@@ -218,37 +216,22 @@ fn about_action<S: AboutHost>(
     action: fn(&mut S, &mut Tx),
 ) -> El {
     let title = title.into();
-    let button = el()
-        .key(key)
-        .size(84.0, 28.0)
-        .radius(5.0)
-        .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-        .role("button")
-        .local_label(&title)
-        .focusable(!disabled)
-        .disabled(disabled)
-        .center()
-        .child(
-            regular_label(
-                title.clone(),
-                13.0,
-                if disabled {
-                    ColorToken::InkDisabledFaint
-                } else {
-                    ColorToken::Accent
-                },
-            )
-            .a11y_hidden(),
-        );
+    let button = interactive_button(el().size(84.0, 28.0).center(), key, &title, disabled).child(
+        regular_label(
+            title,
+            13.0,
+            if disabled {
+                ColorToken::InkDisabledFaint
+            } else {
+                ColorToken::Accent
+            },
+        )
+        .a11y_hidden(),
+    );
     if disabled {
         button
     } else {
-        zhiji_ui::hover_feedback(
-            button
-                .hover(color(ColorToken::SurfaceHoverStrong))
-                .press(color(ColorToken::SurfacePressed))
-                .on_press(action),
-        )
+        button.on_press(action)
     }
 }
 
@@ -307,14 +290,13 @@ fn diagnostic_options<S: AboutHost>(state: &S) -> El {
 
 /// 创建开场重播按钮，禁用时不绑定动作。
 fn replay_button<S: AboutHost>(disabled: bool) -> El {
-    let ink = if disabled {
-        ColorToken::InkDisabledFaint
-    } else {
-        ColorToken::InkBody
-    };
     let icon = Shape::default().fill(
         vec![[3.5, 2.5], [10.0, 6.5], [3.5, 10.5]],
-        color(if disabled { ink } else { ColorToken::Accent }),
+        color(if disabled {
+            ColorToken::InkDisabledFaint
+        } else {
+            ColorToken::Accent
+        }),
     );
     about_row_action(
         "settings-replay-launch",

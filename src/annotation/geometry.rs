@@ -182,21 +182,36 @@ pub(super) fn bounds(mark: &Mark, measure: impl FnOnce(TextLayout<'_>) -> [f32; 
             value,
             size,
         } => {
-            let max_width = (SIZE - origin[0]).max(1.0);
-            let [width, height] = measure(TextLayout {
-                text: value,
-                size: *size,
-                max_width,
-            });
+            let [width, height] = measure_text_size(*origin, value, *size, measure);
             Rect {
                 min: *origin,
-                max: [
-                    origin[0] + width.max(4.0).min(max_width),
-                    origin[1] + height.max(*size),
-                ],
+                max: [origin[0] + width, origin[1] + height],
             }
         }
     }
+}
+
+/// 按当前画布剩余宽度测量文本并施加最小宽高约束。
+#[inline]
+fn measure_text_size(
+    origin: Point,
+    value: &str,
+    size: f32,
+    measure: impl FnOnce(TextLayout<'_>) -> [f32; 2],
+) -> [f32; 2] {
+    let max_width = (SIZE - origin[0]).max(1.0);
+    let [width, height] = measure(TextLayout {
+        text: value,
+        size,
+        max_width,
+    });
+    [width.max(4.0).min(max_width), height.max(size)]
+}
+
+/// 按外框缩放比例调整单点画笔的线宽。
+#[inline]
+fn scaled_dot_stroke(original: f32, old: Rect, new: Rect, handle: Handle) -> f32 {
+    (original * dot_scale(old, new, handle)).clamp(1.5, MAX_TEXT)
 }
 
 /// 栈上缩放柄缓冲，供悬停检测和缩放热路径零堆分配复用。
@@ -474,13 +489,8 @@ pub(super) fn resize(
         }
         return result;
     }
-    let original_bounds = bounds(original, &measure);
-    let old = original_bounds.with_minimum_size();
-    let Some(&(_, point)) = stack_handles(original, original_bounds)
-        .as_slice()
-        .iter()
-        .find(|(kind, _)| *kind == handle)
-    else {
+    let old = bounds(original, &measure).with_minimum_size();
+    let Some(point) = box_handle_point(old, handle) else {
         return result;
     };
     let new = resized_rect(old, handle, [point[0] + delta[0], point[1] + delta[1]]);
@@ -488,8 +498,7 @@ pub(super) fn resize(
     match &mut result.kind {
         MarkKind::Pen(points) | MarkKind::Highlighter(points) if points.len() == 1 => {
             map(&mut points[0]);
-            let factor = dot_scale(old, new, handle);
-            result.stroke_width = (original.stroke_width * factor).clamp(1.5, MAX_TEXT);
+            result.stroke_width = scaled_dot_stroke(original.stroke_width, old, new, handle);
         }
         MarkKind::Pen(points) | MarkKind::Highlighter(points) => points.iter_mut().for_each(map),
         MarkKind::Rectangle(a, b) | MarkKind::Ellipse(a, b) => {
@@ -503,29 +512,23 @@ pub(super) fn resize(
         } => {
             let fx = new.width() / old.width();
             let fy = new.height() / old.height();
-            let factor = if handle.left() || handle.right() {
-                if handle.top() || handle.bottom() {
+            let factor = match (
+                handle.left() || handle.right(),
+                handle.top() || handle.bottom(),
+            ) {
+                (true, true) => {
                     if (fx - 1.0).abs() >= (fy - 1.0).abs() {
                         fx
                     } else {
                         fy
                     }
-                } else {
-                    fx
                 }
-            } else {
-                fy
+                (true, false) => fx,
+                (false, _) => fy,
             };
             *size = (*size * factor).clamp(MIN_TEXT, MAX_TEXT);
             // 先从原位置测量新字号，再保持被拖动边的对侧固定。
-            let max_width = (SIZE - origin[0]).max(1.0);
-            let [measured_w, measured_h] = measure(TextLayout {
-                text: value,
-                size: *size,
-                max_width,
-            });
-            let width = measured_w.max(4.0).min(max_width);
-            let height = measured_h.max(*size);
+            let [width, height] = measure_text_size(*origin, value, *size, &measure);
             if handle.left() {
                 origin[0] = old.max[0] - width;
             }
@@ -594,8 +597,7 @@ pub(super) fn resize_into(
         *target = old.map_point_to(new, *source);
     }
     result.stroke_width = if source.len() == 1 {
-        let factor = dot_scale(old, new, handle);
-        (original.stroke_width * factor).clamp(1.5, MAX_TEXT)
+        scaled_dot_stroke(original.stroke_width, old, new, handle)
     } else {
         original.stroke_width
     };

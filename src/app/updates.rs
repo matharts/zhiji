@@ -101,9 +101,7 @@ impl AppState {
 
     pub(crate) fn restart_when_safe(&mut self, tx: &mut Tx) {
         if self.updates.work_settling()
-            || self.tasks.export.is_busy()
-            || self.tasks.copy_image.is_busy()
-            || self.document.is_busy()
+            || self.has_busy_work()
             || self.workspace.has_pending_comment_edits()
             || self.file_prompt_active()
         {
@@ -118,8 +116,7 @@ impl AppState {
     }
 
     pub(crate) fn restart_blocker(&self) -> Option<&'static str> {
-        if self.tasks.export.is_busy() || self.tasks.copy_image.is_busy() || self.document.is_busy()
-        {
+        if self.has_busy_work() {
             Some("正在处理文件或图片")
         } else if self.updates.work_settling() {
             Some("后台任务刚结束")
@@ -144,9 +141,7 @@ impl AppState {
 
     /// 设置和菜单都打开关于页，有进行中的更新时直接回到该步骤。
     pub(crate) fn check_updates(&mut self, tx: &mut Tx) {
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.open_window();
         let collapsed = self.workspace.presentation().sidebar_collapsed();
         if collapsed {
             self.workspace.toggle_sidebar();
@@ -163,45 +158,12 @@ impl AppState {
         tx.instant();
     }
 
-    /// 用户确认下载或重启后，结果继续显示在关于页。
-    pub(crate) fn advance_update(&mut self, tx: &mut Tx) {
-        if !self.open_manual_download(tx) {
-            self.updates.advance();
-            tx.instant();
-        }
-    }
-
-    fn open_manual_download(&self, tx: &mut Tx) -> bool {
+    pub(super) fn open_manual_download(&self, tx: &mut Tx) -> bool {
         let UpdateStatus::ManualDownload { release, .. } = self.updates.status() else {
             return false;
         };
         let _ = tx.open_url(&release_tag_url(&release.version));
         true
-    }
-
-    /// 停止检查或下载，结果保留在关于页。
-    pub(crate) fn cancel_update(&mut self, tx: &mut Tx) {
-        self.updates.cancel();
-        tx.instant();
-    }
-
-    /// 将保留的备份路径原样交给剪贴板。
-    pub(crate) fn copy_update_backup_path(&mut self, tx: &mut Tx) {
-        if let Some(path) = self.updates.status().recovery_path() {
-            tx.copy(path.to_string_lossy());
-        }
-    }
-
-    /// 重新检查失败的更新，已下载的更新可以恢复到就绪状态。
-    pub(crate) fn retry_update(&mut self, tx: &mut Tx) {
-        self.updates.check();
-        tx.instant();
-    }
-
-    /// 展开或收起当前版本的更新说明。
-    pub(crate) fn toggle_update_notes(&mut self, tx: &mut Tx) {
-        self.updates.toggle_notes();
-        tx.instant();
     }
 }
 
@@ -273,21 +235,9 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
                 13.0,
                 ColorToken::InkMuted,
             ));
-        if installed {
-            return Some(
-                ConfirmationDialog::new(
-                    "update-complete",
-                    &title,
-                    &title,
-                    body,
-                    el(),
-                    dialog_button("update-done", t("完成"), false)
-                        .autofocus()
-                        .on_press(|s: &mut AppState| s.updates.installed_notes = None),
-                )
-                .update_width(panel_width)
-                .update_header(header)
-                .leading_action(if state.updates.reopened_notes {
+        let (key, primary, leading, return_key, on_dismiss): (_, _, _, _, fn(&mut AppState)) =
+            if installed {
+                let leading = if state.updates.reopened_notes {
                     el()
                 } else {
                     zhiji_ui::Switch::new(
@@ -302,49 +252,47 @@ pub(crate) fn overlay(state: &AppState, [width, height]: [f32; 2]) -> Option<El>
                     })
                     .build()
                     .w(132.0)
-                })
-                .dismiss_on_backdrop()
-                .modal(
+                };
+                (
+                    "update-complete",
+                    dialog_button("update-done", t("完成"), false)
+                        .autofocus()
+                        .on_press(|s: &mut AppState| s.updates.installed_notes = None),
+                    leading,
                     if state.updates.reopened_notes {
                         "update-read-installed-notes"
                     } else {
                         "app-identity"
                     },
-                    |s: &mut AppState| s.updates.installed_notes = None,
-                ),
-            );
-        }
+                    |s| s.updates.installed_notes = None,
+                )
+            } else {
+                (
+                    "update-confirm",
+                    dialog_button("update-confirm-restart", t("重启并更新"), true)
+                        .autofocus()
+                        .w(108.0)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.updates.close_confirm();
+                            s.begin_restart_feedback(RestartClick::Confirm, tx);
+                            s.restart_when_safe(tx);
+                        }),
+                    dialog_button("update-later", t("稍后"), false)
+                        .on_press(|s: &mut AppState| s.updates.close_confirm()),
+                    "titlebar-update",
+                    |s| s.updates.close_confirm(),
+                )
+            };
         return Some(
-            ConfirmationDialog::new(
-                "update-confirm",
-                &title,
-                &title,
-                body,
-                el(),
-                dialog_button("update-confirm-restart", t("重启并更新"), true)
-                    .autofocus()
-                    .w(108.0)
-                    .on_press(|s: &mut AppState, tx: &mut Tx| {
-                        s.updates.close_confirm();
-                        s.begin_restart_feedback(RestartClick::Confirm, tx);
-                        s.restart_when_safe(tx);
-                    }),
-            )
-            .update_width(panel_width)
-            .leading_action(
-                dialog_button("update-later", t("稍后"), false)
-                    .on_press(|s: &mut AppState| s.updates.close_confirm()),
-            )
-            .update_header(header)
-            .dismiss_on_backdrop()
-            .modal("titlebar-update", |s: &mut AppState| {
-                s.updates.close_confirm()
-            }),
+            ConfirmationDialog::new(key, &title, &title, body, el(), primary)
+                .update_width(panel_width)
+                .update_header(header)
+                .leading_action(leading)
+                .dismiss_on_backdrop()
+                .modal(return_key, on_dismiss),
         );
     }
-    let inline_notice = state.workspace.presentation().settings_open()
-        && !state.workspace.presentation().sidebar_collapsed()
-        && state.workspace.settings_category() == crate::preferences::Category::About
+    let inline_notice = state.about_page_visible()
         && state.updates.settings_open
         && state.updates.show_badge
         && state.updates.notice_dismissed();

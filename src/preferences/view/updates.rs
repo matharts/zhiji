@@ -26,12 +26,10 @@ pub(super) fn status_card<S: PreferencesHost + AboutHost>(state: &S) -> El {
     );
     type UpdateAction<S> = (&'static str, String, fn(&mut S, &mut Tx));
     let action: Option<UpdateAction<S>> = match update {
-        UpdateStatus::Checking => Some((
-            "settings-releases",
-            t("检查"),
-            S::check_updates as fn(&mut S, &mut Tx),
-        )),
-        UpdateStatus::ManualDownload { .. } => None,
+        UpdateStatus::Idle
+        | UpdateStatus::Checking
+        | UpdateStatus::Current
+        | UpdateStatus::Unpublished => Some(("settings-releases", t("检查"), S::check_updates)),
         UpdateStatus::Available(_) => Some(("update-download", t("下载更新"), S::advance_update)),
         UpdateStatus::Ready(_) if state.update_waiting() => {
             Some(("update-restart-now", t("立即重启"), S::restart_update_now))
@@ -47,9 +45,6 @@ pub(super) fn status_card<S: PreferencesHost + AboutHost>(state: &S) -> El {
         )),
         UpdateStatus::Failed(error) if *error != UpdateError::Unavailable => {
             Some(("settings-releases", t("检查"), S::retry_update))
-        }
-        UpdateStatus::Idle | UpdateStatus::Current | UpdateStatus::Unpublished => {
-            Some(("settings-releases", t("检查"), S::check_updates))
         }
         _ => None,
     };
@@ -226,39 +221,33 @@ pub(super) fn status_card<S: PreferencesHost + AboutHost>(state: &S) -> El {
             );
         }
     }
-    col()
-        .key("settings-update-card")
-        .w_full()
-        .radius(8.0)
-        .fill(color(ColorToken::SurfaceTint))
-        .child(content)
+    super::card().key("settings-update-card").child(content)
 }
 
 /// 展开后的更新细节偏好卡片：检查间隔、下载策略、提示与自动重启。
 pub(super) fn settings_card<S: PreferencesHost + AboutHost>(state: &S, automatic: bool) -> El {
     let preferences = state.preferences();
-    let interval = preferences.update_interval_minutes;
     let interval_options = [
         ("30m", "30 分钟", 30),
         ("1h", "1 小时", 60),
         ("6h", "6 小时", 360),
         ("24h", "24 小时", 1440),
     ];
-    let interval_index = interval_options
+    let interval = if interval_options
         .iter()
-        .position(|(_, _, v)| *v == interval)
-        .unwrap_or(2);
-    col()
-        .w_full()
-        .radius(8.0)
-        .fill(color(ColorToken::SurfaceTint))
+        .any(|(_, _, value)| *value == preferences.update_interval_minutes)
+    {
+        preferences.update_interval_minutes
+    } else {
+        360
+    };
+    super::card()
         .child(
             option_row::<S, _>(
                 "检查间隔",
                 "settings-update-interval",
                 &interval_options,
                 interval,
-                interval_index,
                 PreferenceChange::UpdateInterval,
             )
             .opacity(if automatic { 1.0 } else { 0.55 }),

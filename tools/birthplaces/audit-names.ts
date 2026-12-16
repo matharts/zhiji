@@ -8,6 +8,7 @@ import {
   readJson,
 } from './catalog.ts';
 import { nameAuditSnapshots } from './pipeline.ts';
+import { isValidPlaceName } from './name-assignments.ts';
 import { runCli } from '../cli.ts';
 
 interface NameAssignment {
@@ -40,8 +41,7 @@ export function auditNames(root: string): number {
     const snapshot = readJson<NameSnapshot>(root, path);
     for (const item of snapshot.places) {
       const place = byId.get(item.id);
-      const validName = /\p{Script=Han}/u.test(item.name) || (item.nameLanguage === 'original' && item.name === item.english);
-      if (ids.has(item.id) || !place || place[1] !== item.name || place[2] !== item.english || place[4] !== item.country || place[5] !== (item.longitude ?? item.lon) || !validName) {
+      if (ids.has(item.id) || !place || place[1] !== item.name || place[2] !== item.english || place[4] !== item.country || place[5] !== (item.longitude ?? item.lon) || !isValidPlaceName(item)) {
         throw Error(`Changed or duplicate name assignment: ${path} ${item.id}`);
       }
       ids.add(item.id);

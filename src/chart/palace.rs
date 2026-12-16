@@ -162,9 +162,8 @@ impl<'a> Painter<'a> {
                 LabelMotion::Palace(palace.branch, "decade", name),
             );
         }
-        if let Some((start, end)) = palace.decade_range.filter(|_| display.palace)
-            && palace.name.is_some()
-        {
+        let has_palace = display.palace && palace.name.is_some();
+        if let Some((start, end)) = palace.decade_range.filter(|_| has_palace) {
             let [center_x, center_y] = grid::DECADE_RANGE_CENTER;
             out.ink_centered_label(
                 format!("{start}~{end}"),
@@ -176,14 +175,10 @@ impl<'a> Painter<'a> {
             .identify(format!("decade-range-{start}-{end}"), LabelMotion::Travel);
         }
         let sections = grid::Sections {
-            left: display.stem
-                && display.branch
-                && display.palace
-                && palace.stem.is_some()
-                && palace.name.is_some(),
+            left: display.stem && display.branch && has_palace && palace.stem.is_some(),
             upper: display.palace && palace.decade_name.is_some(),
-            lower: display.palace && palace.decade_range.is_some() && palace.name.is_some(),
-            right: display.palace && palace.name.is_some(),
+            lower: has_palace && palace.decade_range.is_some(),
+            right: has_palace,
         };
         grid::internal(sections, |rule| {
             out.rule(rule, [x, y], geometry::DETAIL_WIDTH, DETAIL_INK)
@@ -216,9 +211,7 @@ impl<'a> Painter<'a> {
                 flying.and_then(|selection| selection.transformation_for(star.id));
             let highlight = [star_origin[0] - 1.6, star_origin[1] - 0.4, 19.2, 35.2];
             if let Some(value) = fly_transformation {
-                let fill = palette.color(value);
-                let fill = rune::Color::from(fill).alpha(f32::from(palette.opacity(value)) / 255.0);
-                out.color_rect(star.id, highlight, fill);
+                out.color_rect(star.id, highlight, palette.rgba(value));
             }
             let ink = if fly_transformation.is_some() {
                 WHITE

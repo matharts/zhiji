@@ -194,17 +194,15 @@ fn icon_paths(kind: Icon) -> Vec<Vec<[f32; 2]>> {
             }
             paths.push(moon);
         }
-        Icon::Settings => paths.extend([
-            vec![[3., 5.5], [6., 5.5]],
-            circle(7.6, 5.5, 1.6, 1.6),
-            vec![[9.2, 5.5], [17., 5.5]],
-            vec![[3., 10.], [10.8, 10.]],
-            circle(12.4, 10., 1.6, 1.6),
-            vec![[14., 10.], [17., 10.]],
-            vec![[3., 14.5], [6., 14.5]],
-            circle(7.6, 14.5, 1.6, 1.6),
-            vec![[9.2, 14.5], [17., 14.5]],
-        ]),
+        Icon::Settings => {
+            for (y, cx) in [(5.5, 7.6), (10., 12.4), (14.5, 7.6)] {
+                paths.extend([
+                    vec![[3., y], [cx - 1.6, y]],
+                    circle(cx, y, 1.6, 1.6),
+                    vec![[cx + 1.6, y], [17., y]],
+                ]);
+            }
+        }
         Icon::Export => paths.extend([
             vec![[10., 3.5], [10., 12.]],
             vec![[6.8, 8.8], [10., 12.], [13.2, 8.8]],
@@ -413,10 +411,12 @@ fn icon_paths(kind: Icon) -> Vec<Vec<[f32; 2]>> {
         Icon::Redo => (-0.5, 0.0),
         _ => (0.0, 0.0),
     };
-    for path in &mut paths {
-        for point in path {
-            point[0] += dx;
-            point[1] += dy;
+    if dx != 0.0 || dy != 0.0 {
+        for path in &mut paths {
+            for point in path {
+                point[0] += dx;
+                point[1] += dy;
+            }
         }
     }
     paths
@@ -431,7 +431,6 @@ pub fn icon(kind: Icon, size: f32, ink: ColorToken) -> El {
             | Icon::UpdateReady
             | Icon::UpdateDownloadStart
             | Icon::UpdateCheckSize => 1.8 * (20.0 / 16.0) * (11.0 / 16.0),
-            Icon::UpdateProgress(_) | Icon::UpdateRestart => 1.45,
             Icon::UpdateWaiting | Icon::UpdateVerify => 1.33,
             Icon::UpdateUnpack => 1.24,
 
@@ -440,23 +439,21 @@ pub fn icon(kind: Icon, size: f32, ink: ColorToken) -> El {
             _ => 1.45,
         };
     let ink_color = color(ink);
+    let dynamic;
+    let raw_paths: &[Vec<[f32; 2]>] = match kind.static_index() {
+        Some(index) => &STATIC_PATHS[index],
+        None => {
+            dynamic = icon_paths(kind);
+            &dynamic
+        }
+    };
     let mut shape = Shape::default();
-    if let Some(index) = kind.static_index() {
-        for path in &STATIC_PATHS[index] {
-            let points = path
-                .iter()
-                .map(|&[x, y]| [x * scale, y * scale])
-                .collect::<Vec<_>>();
-            shape = shape.stroke_with(points, false, stroke, LineCap::Round, ink_color);
-        }
-    } else {
-        for mut path in icon_paths(kind) {
-            for point in &mut path {
-                point[0] *= scale;
-                point[1] *= scale;
-            }
-            shape = shape.stroke_with(path, false, stroke, LineCap::Round, ink_color);
-        }
+    for path in raw_paths {
+        let points = path
+            .iter()
+            .map(|&[x, y]| [x * scale, y * scale])
+            .collect::<Vec<_>>();
+        shape = shape.stroke_with(points, false, stroke, LineCap::Round, ink_color);
     }
     let glyph = canvas(shape).size(size, size).a11y_hidden();
     if matches!(kind, Icon::UpdateProgress(_)) {

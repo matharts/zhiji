@@ -172,14 +172,16 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
     } else {
         12
     };
-    let mut options =
-        zhiji_ui::Segmented::new(picker.title()).key(format!("{}-options", picker.id()));
+    let id = picker.id();
+    let title = picker.title();
+    let selected = picker.selected(workspace);
+    let mut options = zhiji_ui::Segmented::new(title.clone()).key(format!("{id}-options"));
     if compact {
         options = options.columns(if count == 10 { 5 } else { 6 });
     } else {
         options = options.optional_selection_indicator(
-            format!("{}-indicator", picker.id()),
-            picker.selected(workspace).map(usize::from),
+            format!("{id}-indicator"),
+            selected.map(usize::from),
             5.0,
         );
     }
@@ -189,10 +191,10 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
         };
         let name = t(name);
         let cell = button::<S>(
-            format!("{}-{index}", picker.id()),
+            format!("{id}-{index}"),
             name.clone(),
-            t(format!("{} {name}", picker.title())),
-            picker.selected(workspace) == Some(index),
+            t(format!("{title} {name}")),
+            selected == Some(index),
             picker.available(workspace, index),
             5.0,
             action,
@@ -215,7 +217,7 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
     };
     let content = if compact {
         let mut heading = row().h(20.0).center_y().justify_between().child(label(
-            picker.title(),
+            title,
             14.0,
             ColorToken::InkBody,
         ));
@@ -234,11 +236,11 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
             .h(32.0)
             .gap(8.0)
             .center_y()
-            .child(el().size(28.0, 32.0).center().child(label(
-                picker.title(),
-                14.0,
-                ColorToken::InkBody,
-            )))
+            .child(
+                el().size(28.0, 32.0)
+                    .center()
+                    .child(label(title, 14.0, ColorToken::InkBody)),
+            )
             .child(options.build());
         if matches!(picker, Picker::Yearly) {
             line = line.child(reset());
@@ -246,8 +248,8 @@ fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
         line
     };
     content
-        .key(format!("{}-picker", picker.id()))
-        .matched(format!("{}-layout", picker.id()))
+        .key(format!("{id}-picker"))
+        .matched(format!("{id}-layout"))
 }
 
 /// 构建性别分段选项和移动选中背景。
@@ -352,6 +354,22 @@ fn visibility<S: WorkspaceHost>(
 }
 
 /// 构建图例分组右上角的「全部」切换按钮。
+fn apply_legend<S: WorkspaceHost>(state: &mut S, action: Action, tx: &mut rune::Tx) {
+    state.workspace_mut().apply_display_action(action);
+    tx.animated();
+    tx.color_motion(rune::Spring::new(0.16, 0.0));
+}
+
+fn legend_header(title: impl AsRef<str>, bulk: El) -> El {
+    row()
+        .w_full()
+        .h(24.0)
+        .center_y()
+        .justify_between()
+        .child(label(title, 14.0, ColorToken::InkBody))
+        .child(bulk)
+}
+
 fn bulk_legend<S: WorkspaceHost>(
     key: impl Into<String>,
     accessible: impl AsRef<str>,
@@ -363,11 +381,7 @@ fn bulk_legend<S: WorkspaceHost>(
         .hover_fill(ColorToken::LegendNeutral)
         .ink(ColorToken::InkMuted)
         .size(56.0, 24.0)
-        .on_select_tx(move |state: &mut S, tx| {
-            state.workspace_mut().apply_display_action(action);
-            tx.animated();
-            tx.color_motion(rune::Spring::new(0.16, 0.0));
-        })
+        .on_select_tx(move |state: &mut S, tx| apply_legend(state, action, tx))
         .build()
         .local_label(accessible)
 }
@@ -413,11 +427,7 @@ fn transformations<S: WorkspaceHost>(
                 ColorToken::AnnotationNeutralMuted
             })
             .on_select_tx(move |state: &mut S, tx| {
-                state
-                    .workspace_mut()
-                    .apply_display_action(Action::ToggleTransformation(group, value));
-                tx.animated();
-                tx.color_motion(rune::Spring::new(0.16, 0.0));
+                apply_legend(state, Action::ToggleTransformation(group, value), tx);
             })
             .build()
             .w(0.0)
@@ -430,15 +440,7 @@ fn transformations<S: WorkspaceHost>(
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
-        .child(
-            row()
-                .w_full()
-                .h(24.0)
-                .center_y()
-                .justify_between()
-                .child(label(title, 14.0, ColorToken::InkBody))
-                .child(bulk),
-        )
+        .child(legend_header(title, bulk))
         .child(items)
 }
 
@@ -457,17 +459,12 @@ fn directions<S: WorkspaceHost>(workspace: &Workspace) -> El {
         }),
     );
     let mut choices = row().w_full().gap(6.0);
-    for (kind, title) in [
-        (SelfDirection::Inward, "向心"),
-        (SelfDirection::Outward, "离心"),
+    for (kind, suffix, title, (start, end, head)) in [
+        (SelfDirection::Inward, "inward", "向心", (18.0, 2.0, 6.0)),
+        (SelfDirection::Outward, "outward", "离心", (2.0, 18.0, 14.0)),
     ] {
         let title = t(title);
         let on = current == SelfDirection::All || current == kind;
-        let (start, end, head) = if kind == SelfDirection::Inward {
-            (18.0, 2.0, 6.0)
-        } else {
-            (2.0, 18.0, 14.0)
-        };
         let arrow = |ink| {
             Shape::default()
                 .stroke_with(
@@ -485,14 +482,7 @@ fn directions<S: WorkspaceHost>(workspace: &Workspace) -> El {
                     color(ink),
                 )
         };
-        let key = format!(
-            "self-direction-{}",
-            if kind == SelfDirection::Inward {
-                "inward"
-            } else {
-                "outward"
-            }
-        );
+        let key = format!("self-direction-{suffix}");
         let mut symbol = el().size(20.0, 14.0);
         for (suffix, ink, visible) in [
             ("active", ColorToken::AnnotationOn, on),
@@ -518,17 +508,17 @@ fn directions<S: WorkspaceHost>(workspace: &Workspace) -> El {
                     ColorToken::InkDisabledSoft
                 })
                 .on_select_tx(move |state: &mut S, tx| {
-                    state
-                        .workspace_mut()
-                        .apply_display_action(Action::SetSelfDirection(match (current, kind) {
+                    apply_legend(
+                        state,
+                        Action::SetSelfDirection(match (current, kind) {
                             (SelfDirection::All, SelfDirection::Inward) => SelfDirection::Outward,
                             (SelfDirection::All, _) => SelfDirection::Inward,
                             (SelfDirection::None, _) => kind,
                             (value, target) if value == target => SelfDirection::None,
                             _ => SelfDirection::All,
-                        }));
-                    tx.animated();
-                    tx.color_motion(rune::Spring::new(0.16, 0.0));
+                        }),
+                        tx,
+                    );
                 })
                 .build()
                 .w(0.0)
@@ -540,15 +530,7 @@ fn directions<S: WorkspaceHost>(workspace: &Workspace) -> El {
         .gap(4.0)
         .role("group")
         .local_label("自化向性显示")
-        .child(
-            row()
-                .w_full()
-                .h(24.0)
-                .center_y()
-                .justify_between()
-                .child(label("自化向性", 14.0, ColorToken::InkBody))
-                .child(bulk),
-        )
+        .child(legend_header("自化向性", bulk))
         .child(choices)
 }
 

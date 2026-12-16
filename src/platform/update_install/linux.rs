@@ -1,8 +1,7 @@
 //! Linux AppImage 定位、deb 包识别与隔离交换安装。
 
 use super::{
-    InstallMode, Installed, ManualReason, image_replaced, remember_image, restart_command,
-    supports,
+    InstallMode, Installed, ManualReason, image_replaced, remember_image, supports,
     unix::{copy_tree, exchange, replaceable_parent, with_recovery_checked},
     use_external_image,
 };
@@ -52,7 +51,6 @@ pub(crate) fn install(
     if image_replaced(path)? {
         return use_external_image(path, mode);
     }
-    let changed = std::cell::Cell::new(false);
     let result = with_recovery_checked(
         &update.extract_path,
         |replacement| {
@@ -65,27 +63,13 @@ pub(crate) fn install(
             staged.install(bytes).map_err(io::Error::other)?;
             copy_tree(&candidate, replacement)
         },
-        |target| {
-            if mode.relaunch() {
-                restart_command(target, mode).spawn().map(drop)
-            } else {
-                Ok(())
-            }
-        },
+        |target| super::relaunch_if_needed(target, mode),
         exchange,
-        || {
-            changed.set(image_replaced(path)?);
-            if changed.get() {
-                Err(UpdateError::InstallBeforeReplace)
-            } else {
-                Ok(())
-            }
-        },
+        || image_replaced(path),
         |_| {},
     );
-    if changed.get() {
-        use_external_image(path, mode)
-    } else {
-        result.map(|()| Installed::Staged)
+    match result {
+        Ok(Installed::External) => use_external_image(path, mode),
+        other => other,
     }
 }

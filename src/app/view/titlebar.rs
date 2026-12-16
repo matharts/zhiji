@@ -29,47 +29,46 @@ pub(super) fn render(
     } else {
         chrome.leading
     };
+    let tool = |key: &'static str,
+                title: &str,
+                glyph: Icon,
+                on_press: fn(&mut AppState, &mut rune::Tx)| {
+        IconButton::new(key, t(title), icon(glyph, 16.0, ColorToken::InkNavigation))
+            .size(27.0)
+            .on_press_tx(on_press)
+    };
     let mut actions = row().gap(3.0).center_y();
     if workspace.has_comments() {
         actions = actions.child(
-            IconButton::new(
+            tool(
                 super::comments::TOGGLE,
-                t("草稿批注"),
-                icon(Icon::List, 16.0, ColorToken::InkNavigation),
+                "草稿批注",
+                Icon::List,
+                |state, tx| {
+                    state.workspace.toggle_comments();
+                    tx.instant();
+                },
             )
-            .size(27.0)
-            .on_press_tx(|state: &mut AppState, tx| {
-                state.workspace.toggle_comments();
-                tx.instant();
-            })
             .build()
             .tab_index(1)
             .expanded(workspace.comments_visible()),
         );
     }
     if !workspace.presentation().sidebar_collapsed() {
+        let two_columns = workspace.presentation().two_columns();
         actions = actions
             .child(
-                IconButton::new(
+                tool(
                     "date-source-toggle",
-                    t("日期取数"),
-                    icon(Icon::Calendar, 16.0, ColorToken::InkNavigation),
+                    "日期取数",
+                    Icon::Calendar,
+                    |state, _tx| state.workspace.open_input_editor(),
                 )
-                .size(27.0)
-                .on_press_tx(|state: &mut AppState, _tx| {
-                    state.workspace.open_input_editor();
-                })
                 .build()
                 .tab_index(2),
             )
             .child(
-                IconButton::new(
-                    DIVINATION_TRIGGER,
-                    t("紫占"),
-                    icon(Icon::Sparkles, 16.0, ColorToken::InkNavigation),
-                )
-                .size(27.0)
-                .on_press_tx(|state: &mut AppState, tx| {
+                tool(DIVINATION_TRIGGER, "紫占", Icon::Sparkles, |state, tx| {
                     state.workspace.open_divination_menu();
                     tx.instant();
                 })
@@ -78,106 +77,88 @@ pub(super) fn render(
                 .expanded(workspace.divination_menu().is_some()),
             )
             .child(
-                IconButton::new(
+                tool(
                     "layout-toggle",
-                    t("双列布局"),
-                    icon(
-                        if workspace.presentation().two_columns() {
-                            Icon::Columns
-                        } else {
-                            Icon::List
-                        },
-                        16.0,
-                        ColorToken::InkNavigation,
-                    ),
+                    "双列布局",
+                    if two_columns {
+                        Icon::Columns
+                    } else {
+                        Icon::List
+                    },
+                    |state, tx| {
+                        let next = !state.workspace.presentation().two_columns();
+                        state.workspace.set_columns(next);
+                        tx.animated();
+                    },
                 )
-                .size(27.0)
-                .help(t(if workspace.presentation().two_columns() {
+                .help(t(if two_columns {
                     "切换为单列布局"
                 } else {
                     "切换为双列布局"
                 }))
-                .on_press_tx(|state: &mut AppState, tx| {
-                    let two_columns = !state.workspace.presentation().two_columns();
-                    state.workspace.set_columns(two_columns);
-                    tx.animated();
-                })
                 .build()
                 .role("checkbox")
                 .tab_index(4)
-                .checked(workspace.presentation().two_columns()),
+                .checked(two_columns),
             );
     }
-    let toggle = IconButton::new(
+    let collapsed = workspace.presentation().sidebar_collapsed();
+    let toggle = tool(
         "toggle-sidebar",
-        t(if workspace.presentation().sidebar_collapsed() {
+        if collapsed {
             "展开右侧面板"
         } else {
             "收起右侧面板"
-        }),
-        icon(Icon::Sidebar, 16.0, ColorToken::InkNavigation),
+        },
+        Icon::Sidebar,
+        |state, tx| {
+            state.workspace.toggle_sidebar();
+            tx.motion(super::SIDEBAR_MOTION);
+        },
     )
-    .size(27.0)
-    .on_press_tx(|state: &mut AppState, tx| {
-        state.workspace.toggle_sidebar();
-        tx.motion(super::SIDEBAR_MOTION);
-    })
     .build()
     .tab_index(5)
-    .expanded(!workspace.presentation().sidebar_collapsed());
-    actions = actions.child(toggle).child(
-        IconButton::new(
-            "night-mode",
-            t(if workspace.night_mode() {
-                "切换到日间模式"
-            } else {
-                "切换到夜晚模式"
-            }),
-            icon(
-                if workspace.night_mode() {
-                    Icon::Sun
+    .expanded(!collapsed);
+    let night = workspace.night_mode();
+    actions = actions
+        .child(toggle)
+        .child(
+            tool(
+                "night-mode",
+                if night {
+                    "切换到日间模式"
                 } else {
-                    Icon::Moon
+                    "切换到夜晚模式"
                 },
-                16.0,
-                ColorToken::InkNavigation,
-            ),
+                if night { Icon::Sun } else { Icon::Moon },
+                |state, tx| {
+                    state.toggle_appearance();
+                    tx.instant();
+                },
+            )
+            .build()
+            .tab_index(6),
         )
-        .size(27.0)
-        .on_press_tx(|state: &mut AppState, tx| {
-            state.toggle_appearance();
-            tx.instant();
-        })
-        .build()
-        .tab_index(6),
-    );
-    actions = actions.child(
-        IconButton::new(
-            "open-settings",
-            t("设置"),
-            icon(Icon::Settings, 16.0, ColorToken::InkNavigation),
-        )
-        .size(27.0)
-        .on_press_tx(|state: &mut AppState, tx| {
-            let collapsed = state.workspace.presentation().sidebar_collapsed();
-            if collapsed {
-                state.workspace.toggle_sidebar();
-            }
-            state
-                .workspace
-                .set_settings_open(collapsed || !state.workspace.presentation().settings_open());
-            if collapsed {
-                tx.motion(super::SIDEBAR_MOTION);
-            } else {
-                tx.animated();
-            }
-        })
-        .build()
-        .tab_index(7),
-    );
+        .child(
+            tool("open-settings", "设置", Icon::Settings, |state, tx| {
+                let collapsed = state.workspace.presentation().sidebar_collapsed();
+                if collapsed {
+                    state.workspace.toggle_sidebar();
+                }
+                state.workspace.set_settings_open(
+                    collapsed || !state.workspace.presentation().settings_open(),
+                );
+                if collapsed {
+                    tx.motion(super::SIDEBAR_MOTION);
+                } else {
+                    tx.animated();
+                }
+            })
+            .build()
+            .tab_index(7),
+        );
     let window_width = columns.chart_width / columns.chart_fraction;
     let document_label = state.document_label();
-    let collapsed = workspace.presentation().sidebar_collapsed();
     let settings_open = workspace.presentation().settings_open() && !collapsed;
     let tool_count = 3 + if collapsed { 0 } else { 3 } + usize::from(workspace.has_comments());
     let tools_width = (27 * tool_count + 3 * (tool_count - 1)) as f32;
@@ -197,7 +178,7 @@ pub(super) fn render(
         }
         update_right - occupied - 8.0
     };
-    let mut settings_spacer = el().w_frac(columns.chart_fraction()).h_full();
+    let mut settings_spacer = el().w_frac(columns.chart_fraction).h_full();
     let mut max_title_width = 300.0;
     if let Some((update, button_width)) = update_button(state, available_update_width) {
         let update_left = update_right - button_width;
@@ -211,7 +192,7 @@ pub(super) fn render(
         max_title_width = (title_end - 8.0 - title_start).clamp(0.0, 300.0);
         let entry = if state.restart_feedback_label().is_some()
             || state.updates.waiting()
-            || matches!(state.updates.status(), UpdateStatus::Installing)
+            || state.updates.is_installing()
         {
             // 重启反馈和随后的等待共用节点，避免入口动画裁切文字和点击区。
             el().key("titlebar-restart-entry")
@@ -275,7 +256,7 @@ pub(super) fn render(
         .h(super::TITLEBAR_HEIGHT)
         .absolute(0.0, 0.0)
         .child(
-            el().w_frac(columns.chart_fraction())
+            el().w_frac(columns.chart_fraction)
                 .h_full()
                 // 侧栏收起时命盘外侧留白可能延伸到窗口拖动区域。
                 .fill(color(ColorToken::Window).alpha(
@@ -352,36 +333,48 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
     let updates = &state.updates;
     let downloading = matches!(updates.status(), UpdateStatus::Downloading { .. });
     let feedback = state.restart_feedback_label();
-    let busy = feedback.is_some()
-        || downloading
-        || updates.refreshing()
-        || matches!(updates.status(), UpdateStatus::Installing);
+    let busy = feedback.is_some() || downloading || updates.refreshing() || updates.is_installing();
     if feedback.is_none()
         && (downloading && !updates.foreground_download || !busy && updates.quiet())
     {
         return None;
     }
-    let (title, help, glyph, accent) = match state.updates.status() {
+    let (title, help, glyph, accent, detail) = match state.updates.status() {
         _ if let Some(label) = feedback => {
-            (t(label), t(label), Icon::UpdateRestart, ColorToken::Accent)
+            let label = t(label);
+            (
+                label.clone(),
+                label.clone(),
+                Icon::UpdateRestart,
+                ColorToken::Accent,
+                Some(label),
+            )
         }
         UpdateStatus::Failed(crate::updates::UpdateError::Unavailable) => return None,
-        UpdateStatus::Checking if updates.refreshing() => (
-            t(updates.checking_label()),
-            t("正在确认更新版本"),
-            if updates.download_requested() {
-                Icon::UpdateDownloadStart
-            } else {
-                Icon::UpdateDownload
-            },
-            ColorToken::Accent,
-        ),
-        UpdateStatus::Failed(_) if updates.retry_install() => (
-            t("更新失败"),
-            updates.failure_help(&t("点击重新安装已下载的版本")),
-            Icon::UpdateFailed,
-            ColorToken::StatusDanger,
-        ),
+        UpdateStatus::Checking if updates.refreshing() => {
+            let label = t(updates.checking_label());
+            (
+                label.clone(),
+                t("正在确认更新版本"),
+                if updates.download_requested() {
+                    Icon::UpdateDownloadStart
+                } else {
+                    Icon::UpdateDownload
+                },
+                ColorToken::Accent,
+                Some(label),
+            )
+        }
+        UpdateStatus::Failed(_) if updates.retry_install() => {
+            let label = t("更新失败");
+            (
+                label.clone(),
+                updates.failure_help(&t("点击重新安装已下载的版本")),
+                Icon::UpdateFailed,
+                ColorToken::StatusDanger,
+                Some(label),
+            )
+        }
         UpdateStatus::ManualDownload {
             release, reason, ..
         } => (
@@ -394,6 +387,11 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
             ),
             Icon::Update,
             ColorToken::Accent,
+            Some(t(if updates.waiting() {
+                "等待重启"
+            } else {
+                "更新"
+            })),
         ),
         UpdateStatus::Available(release) => (
             t("下载并重启"),
@@ -409,6 +407,11 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
             ),
             Icon::UpdateAvailable,
             ColorToken::Accent,
+            Some(t(if updates.waiting() {
+                "等待重启"
+            } else {
+                "更新"
+            })),
         ),
         UpdateStatus::Downloading {
             release,
@@ -434,19 +437,24 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
                 format!("{} · {title}", release.version),
                 glyph,
                 ColorToken::Accent,
+                Some(title),
             )
         }
-        UpdateStatus::Ready(release) if updates.waiting() => (
-            t("等待重启"),
-            format!(
-                "{} · {} · {}",
-                release.version,
-                t(state.restart_blocker().unwrap_or("即将重启")),
-                t("点击立即重启")
-            ),
-            Icon::UpdateWaiting,
-            ColorToken::Accent,
-        ),
+        UpdateStatus::Ready(release) if updates.waiting() => {
+            let label = t("等待重启");
+            (
+                label.clone(),
+                format!(
+                    "{} · {} · {}",
+                    release.version,
+                    t(state.restart_blocker().unwrap_or("即将重启")),
+                    t("点击立即重启")
+                ),
+                Icon::UpdateWaiting,
+                ColorToken::Accent,
+                Some(label),
+            )
+        }
         UpdateStatus::Ready(release) => (
             t("查看更新"),
             format!(
@@ -461,6 +469,7 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
             ),
             Icon::UpdateReady,
             ColorToken::Accent,
+            Some(t("更新")),
         ),
         UpdateStatus::Installing if updates.installing_on_quit => return None,
         UpdateStatus::Installing => (
@@ -468,19 +477,25 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
             t("正在安装更新并重启"),
             Icon::UpdateRestart,
             ColorToken::Accent,
+            Some(t("正在重启…")),
         ),
-        UpdateStatus::Failed(_) if updates.retry_download() => (
-            t("更新"),
-            updates.failure_help(&t("点击重新下载并重启")),
-            Icon::Update,
-            ColorToken::Accent,
-        ),
+        UpdateStatus::Failed(_) if updates.retry_download() => {
+            let label = t("更新");
+            (
+                label.clone(),
+                updates.failure_help(&t("点击重新下载并重启")),
+                Icon::Update,
+                ColorToken::Accent,
+                Some(label),
+            )
+        }
         UpdateStatus::Failed(_) if updates.status().recovery_path().is_none() => return None,
         UpdateStatus::Failed(_) => (
             t("更新异常"),
             t(state.updates.status().message().unwrap_or_default()),
             Icon::UpdateFailed,
             ColorToken::StatusDanger,
+            None,
         ),
         _ => return None,
     };
@@ -489,24 +504,6 @@ fn update_button(state: &AppState, available_width: impl FnOnce() -> f32) -> Opt
         tint.alpha(0.12)
     } else {
         color(ColorToken::AccentSurface)
-    };
-    let detail = match state.updates.status() {
-        _ if let Some(label) = feedback => Some(t(label)),
-        UpdateStatus::Downloading {
-            percent, activity, ..
-        } => Some(t(activity.titlebar_label(*percent))),
-        UpdateStatus::ManualDownload { .. }
-        | UpdateStatus::Available(_)
-        | UpdateStatus::Ready(_) => Some(t(if updates.waiting() {
-            "等待重启"
-        } else {
-            "更新"
-        })),
-        UpdateStatus::Failed(_) if updates.retry_download() => Some(t("更新")),
-        UpdateStatus::Checking if updates.refreshing() => Some(t(updates.checking_label())),
-        UpdateStatus::Failed(_) if updates.retry_install() => Some(t("更新失败")),
-        UpdateStatus::Installing => Some(t("正在重启…")),
-        _ => None,
     };
     const ICON_SIZE: f32 = 16.0;
     const ICON_GAP: f32 = 5.0;

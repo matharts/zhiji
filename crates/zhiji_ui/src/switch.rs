@@ -60,31 +60,31 @@ impl Switch {
             if self.checked {
                 dot = dot.fill(color(ink));
             }
-            let mut option = row()
-                .key(self.key)
-                .size(76.0, 30.0)
-                .gap(8.0)
-                .px(8.0)
-                .items_center()
-                .radius(5.0)
-                .role("switch")
-                .label(self.title.clone())
-                .checked(self.checked)
-                .focusable(!self.disabled)
-                .disabled(self.disabled)
-                .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-                .child(dot.a11y_hidden())
-                .child(crate::regular_label(
-                    self.title,
-                    14.0,
-                    if self.disabled {
-                        ColorToken::InkDisabledFaint
-                    } else if self.checked {
-                        ColorToken::InkSwitchOn
-                    } else {
-                        ColorToken::InkDisabledAlt
-                    },
-                ));
+            let mut option = crate::interactive_control(
+                row()
+                    .key(self.key)
+                    .size(76.0, 30.0)
+                    .gap(8.0)
+                    .px(8.0)
+                    .items_center()
+                    .radius(5.0),
+                "switch",
+                self.title.clone(),
+                self.disabled,
+            )
+            .checked(self.checked)
+            .child(dot.a11y_hidden())
+            .child(crate::regular_label(
+                self.title,
+                14.0,
+                if self.disabled {
+                    ColorToken::InkDisabledFaint
+                } else if self.checked {
+                    ColorToken::InkSwitchOn
+                } else {
+                    ColorToken::InkDisabledAlt
+                },
+            ));
             if self.checked {
                 option = option.fill(color(ColorToken::SwitchSurface));
             }

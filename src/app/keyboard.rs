@@ -4,28 +4,32 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::AppState;
 
+/// 模态层激活时按 Escape 执行取消，其余仅拦截命令快捷键。
+fn modal_key(event: &KeyEvent, dismiss: impl FnOnce()) -> bool {
+    if event.key == Key::Escape {
+        dismiss();
+        true
+    } else {
+        matches!(event.key, Key::Command(_))
+    }
+}
+
 /// 路由退出、开场、文件提示和常用命令；返回真表示按键已被消费。
 pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if state.updates.confirm_open || state.updates.installed_notes.is_some() {
-        if event.key == Key::Escape {
+        return modal_key(event, || {
             state.updates.confirm_open = false;
             state.updates.installed_notes = None;
             tx.instant();
-            return true;
-        }
-        return matches!(event.key, Key::Command(_));
+        });
     }
     if state.preferences_prompt_active() {
-        if event.key == Key::Escape {
+        return modal_key(event, || {
             state.dismiss_preferences_prompt();
             tx.instant();
-        }
-        return matches!(event.key, Key::Command(_) | Key::Escape);
+        });
     }
-    if matches!(
-        state.updates.status(),
-        crate::updates::UpdateStatus::Installing
-    ) {
+    if state.updates.is_installing() {
         return true;
     }
     if event.key == Key::Command('q') && !event.mods.shift && !event.mods.alt {
@@ -33,20 +37,14 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         return true;
     }
     if state.launch.active() {
-        if event.key == Key::Escape {
-            state.finish_launch(tx);
-            return true;
-        }
         // Tab 和 Return 留给模态跳过按钮，不得触发命盘命令。
-        return matches!(event.key, Key::Command(_));
+        return modal_key(event, || state.finish_launch(tx));
     }
     if state.help.is_some() {
-        if event.key == Key::Escape {
+        return modal_key(event, || {
             state.dismiss_help();
             tx.instant();
-            return true;
-        }
-        return matches!(event.key, Key::Command(_));
+        });
     }
     if state.file_prompt_active() {
         if event.key == Key::Escape {
@@ -55,12 +53,10 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         return true;
     }
     if state.restart_save_error().is_some() {
-        if event.key == Key::Escape {
+        return modal_key(event, || {
             state.document.clear_feedback();
             tx.instant();
-            return true;
-        }
-        return matches!(event.key, Key::Command(_));
+        });
     }
     if state.workspace.input_editor_open() {
         return state.workspace.on_key(event, tx);
@@ -70,15 +66,23 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         return false;
     }
     if !event.mods.alt {
-        let action = match (&event.key, event.mods.shift) {
-            (Key::Command('n'), false) => Some(AppState::menu_new as fn(&mut AppState, &mut Tx)),
-            (Key::Command('o'), false) => Some(AppState::menu_open as fn(&mut AppState, &mut Tx)),
-            (Key::Command('s'), true) => Some(AppState::menu_save_as as fn(&mut AppState, &mut Tx)),
-            (Key::Command('s'), false) => Some(AppState::menu_save as fn(&mut AppState, &mut Tx)),
-            (Key::Command(','), false) => {
-                Some(AppState::show_settings as fn(&mut AppState, &mut Tx))
+        let action: Option<fn(&mut AppState, &mut Tx)> = match (&event.key, event.mods.shift) {
+            (Key::Command('n'), false) => {
+                Some(|s, tx| s.run_file_menu_command(AppState::request_new_draft, tx))
             }
-            (Key::Command('e'), true) => Some(AppState::menu_export as fn(&mut AppState, &mut Tx)),
+            (Key::Command('o'), false) => {
+                Some(|s, tx| s.run_file_menu_command(AppState::request_open_draft, tx))
+            }
+            (Key::Command('s'), true) => {
+                Some(|s, tx| s.run_file_menu_command(AppState::request_save_as, tx))
+            }
+            (Key::Command('s'), false) => {
+                Some(|s, tx| s.run_file_menu_command(AppState::request_save_draft, tx))
+            }
+            (Key::Command(','), false) => Some(AppState::show_settings),
+            (Key::Command('e'), true) => {
+                Some(|s, tx| s.run_file_menu_command(AppState::request_export, tx))
+            }
             _ => None,
         };
         if let Some(action) = action {

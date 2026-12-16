@@ -27,17 +27,14 @@ pub(super) struct FileProgress {
 impl AppState {
     /// 系统打开请求只排队到当前工作区，随后复用文件校验及未保存保护。
     pub(crate) fn open_external_files(&mut self, paths: Result<Vec<PathBuf>, String>, tx: &mut Tx) {
-        if matches!(
-            self.updates.status(),
-            crate::updates::UpdateStatus::Installing
-        ) {
+        if self.updates.is_installing() {
             return;
         }
         self.launch.finish();
         self.dismiss_help();
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-            #[cfg(target_os = "macos")]
+        self.open_window();
+        #[cfg(target_os = "macos")]
+        if self.app_handle.is_some() {
             crate::platform::documents::reveal();
         }
         self.file_flow.queue_external(paths, self.document.path());
@@ -49,16 +46,11 @@ impl AppState {
     /// 再次启动应用时恢复已有窗口；新的启动意图取消尚未完成的退出。
     #[cfg(any(target_os = "windows", target_os = "linux", test))]
     pub(crate) fn activate_existing(&mut self, tx: &mut Tx) {
-        if matches!(
-            self.updates.status(),
-            crate::updates::UpdateStatus::Installing
-        ) {
+        if self.updates.is_installing() {
             return;
         }
         self.file_flow.cancel_exit();
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.open_window();
         tx.instant();
     }
 
@@ -91,12 +83,7 @@ impl AppState {
 
     /// 组合当前文件名及未保存标记，无路径且干净时显示应用名称。
     pub(crate) fn document_label(&self) -> String {
-        let name = self
-            .document
-            .path()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().into_owned());
-        match (name, self.document_modified()) {
+        match (self.document_file_name(), self.document_modified()) {
             (Some(name), dirty) => format!("{name}{}", if dirty { " •" } else { "" }),
             (None, true) => format!("{} •", t("未命名")),
             (None, false) => t("知几"),
@@ -164,15 +151,10 @@ impl AppState {
     /// 普通退出和更新重启共用未保存决策，再按意图执行完成动作。
     pub(super) fn request_exit(&mut self, intent: ExitIntent, tx: &mut Tx) {
         if self.preferences_prompt_active() || self.workspace.has_pending_comment_edits() {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
+            self.open_window();
             return;
         }
-        if matches!(
-            self.updates.status(),
-            crate::updates::UpdateStatus::Installing
-        ) {
+        if self.updates.is_installing() {
             return;
         }
         self.launch.finish();
@@ -256,7 +238,7 @@ impl AppState {
     /// 草稿写入已启动时并行保存设置，最终退出前仍检查最新快照。
     pub(super) fn save_preferences_during_exit_save(&mut self) {
         if self.document.is_saving() && self.file_flow.saving_before_exit() {
-            self.save_preferences_on_close();
+            self.persist_preferences();
         }
     }
 
@@ -281,9 +263,7 @@ impl AppState {
         match decision {
             FileDecision::Refresh => {}
             FileDecision::ShowWindow | FileDecision::ShowCopyResult => {
-                if let Some(handle) = &self.app_handle {
-                    handle.open();
-                }
+                self.open_window();
                 if matches!(decision, FileDecision::ShowCopyResult) {
                     tx.instant();
                 }
@@ -324,12 +304,8 @@ impl AppState {
         }
         let copy_completed = self.tasks.copy_image.poll(tx);
         self.file_flow.note_copy_completion(copy_completed);
-        if draft_changed
-            && self.document.confirmation().is_some()
-            && self.file_prompt_active()
-            && let Some(handle) = &self.app_handle
-        {
-            handle.open();
+        if draft_changed && self.document.confirmation().is_some() && self.file_prompt_active() {
+            self.open_window();
         }
         let (changed, outcome) = self.poll_files(tx);
         FileProgress {
@@ -402,10 +378,7 @@ impl AppState {
 
 fn restart_draft_name(state: &AppState) -> std::borrow::Cow<'_, str> {
     state
-        .document
-        .path()
-        .and_then(|path| path.file_name())
-        .map(|name| name.to_string_lossy())
+        .document_file_name()
         .unwrap_or_else(|| t("未命名草稿").into())
 }
 
@@ -422,12 +395,13 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
         return restart_save_error_dialog(state);
     }
     let updating = state.file_flow.preparing_update_exit();
-    let action = |key: &'static str, title: &str, primary: bool| {
-        if updating {
+    let action = |key: &'static str, title: &str, primary: bool, choice: UnsavedChoice| {
+        let button = if updating {
             zhiji_ui::update_dialog_button(key, t(title), primary)
         } else {
             dialog_button(key, t(title), primary)
-        }
+        };
+        button.on_press(move |s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(choice, tx))
     };
     let discard = action(
         "document-discard",
@@ -437,14 +411,14 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
             "不保存"
         },
         false,
-    )
-    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Discard, tx));
+        UnsavedChoice::Discard,
+    );
     let cancel = action(
         "document-cancel",
         if updating { "取消重启" } else { "取消" },
         false,
-    )
-    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Cancel, tx));
+        UnsavedChoice::Cancel,
+    );
     let save = action(
         "document-save",
         if updating {
@@ -453,8 +427,8 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
             "保存"
         },
         true,
-    )
-    .on_press(|s: &mut AppState, tx: &mut Tx| s.resolve_unsaved(UnsavedChoice::Save, tx));
+        UnsavedChoice::Save,
+    );
 
     let panel = if updating {
         let name = restart_draft_name(state);

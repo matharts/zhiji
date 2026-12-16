@@ -193,7 +193,10 @@ impl<'a> ReleaseNotes<'a> {
                     .child(if flush_headings {
                         heading(title, group_size)
                     } else {
-                        section_heading(title, group_size)
+                        col()
+                            .w_full()
+                            .pl(ENTRY_TEXT_INSET)
+                            .child(heading(title, group_size))
                     })
                     .child(list);
             }
@@ -210,14 +213,6 @@ pub(crate) fn heading(value: &str, size: f32) -> El {
         .wrap()
         .role("heading")
         .local_label(value)
-}
-
-/// 分组标题与条目文字对齐，避开项目符号。
-fn section_heading(value: &str, size: f32) -> El {
-    col()
-        .w_full()
-        .pl(ENTRY_TEXT_INSET)
-        .child(heading(value, size))
 }
 
 /// 创建随字号缩放、左对齐的说明文字。
@@ -316,10 +311,7 @@ pub(super) fn read_version(
     use std::io::Read;
     let file = std::fs::File::open(&path).ok()?;
     let release: super::ReleaseDetails = serde_json::from_reader(file.take(128 * 1024)).ok()?;
-    if release.version != current {
-        return None;
-    }
-    Some(release)
+    (release.version == current).then_some(release)
 }
 
 #[cfg(test)]

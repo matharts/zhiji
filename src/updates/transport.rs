@@ -74,22 +74,13 @@ struct Bounds {
 
 /// 解码 cargo-packager 的标准签名格式，源和包都必须用编译时公钥验证。
 pub(super) fn verify(bytes: &[u8], signature: &str, public_key: &str) -> Result<(), UpdateError> {
-    let key = STANDARD
-        .decode(public_key.trim())
-        .map_err(|_| UpdateError::Signature)?;
-    let signature = STANDARD
-        .decode(signature.trim())
-        .map_err(|_| UpdateError::Signature)?;
-    let key = std::str::from_utf8(&key).map_err(|_| UpdateError::Signature)?;
-    let signature = std::str::from_utf8(&signature).map_err(|_| UpdateError::Signature)?;
-    PublicKey::decode(key)
-        .map_err(|_| UpdateError::Signature)?
-        .verify(
-            bytes,
-            &Signature::decode(signature).map_err(|_| UpdateError::Signature)?,
-            true,
-        )
-        .map_err(|_| UpdateError::Signature)
+    let decode = |text: &str| String::from_utf8(STANDARD.decode(text.trim()).ok()?).ok();
+    (|| {
+        let key = PublicKey::decode(&decode(public_key)?).ok()?;
+        let sig = Signature::decode(&decode(signature)?).ok()?;
+        key.verify(bytes, &sig, true).ok()
+    })()
+    .ok_or(UpdateError::Signature)
 }
 
 /// 优先查询国内镜像；镜像不可用或暂未发现新版时仍可读取 GitHub。
@@ -162,7 +153,7 @@ fn check_source(
     if url.starts_with(MIRROR) && response.content_type() == "text/html" {
         return Ok(Outcome::Unpublished);
     }
-    let bytes = read_bounded(response.into_reader(), MAX_MANIFEST, cancel, |_, _| {})?;
+    let bytes = read_bounded(response.into_reader(), MAX_MANIFEST, cancel)?;
     parse(
         &bytes,
         public_key,
@@ -310,15 +301,19 @@ pub(super) fn parse(
     })))
 }
 
-/// 镜像只提供已签名的同一资产，文件路径由已验证的 GitHub URL 派生。
-pub(super) fn mirror_asset_url(feed: &ReleaseFeed, offer: &Offer) -> String {
-    let filename = offer
+fn asset_filename(offer: &Offer) -> &str {
+    offer
         .update
         .download_url
         .path()
         .rsplit('/')
         .next()
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// 镜像只提供已签名的同一资产，文件路径由已验证的 GitHub URL 派生。
+pub(super) fn mirror_asset_url(feed: &ReleaseFeed, offer: &Offer) -> String {
+    let filename = asset_filename(offer);
     format!("{}/v{}/{filename}", feed.mirror, offer.update.version)
 }
 
@@ -414,17 +409,11 @@ fn api_asset(feed: &ReleaseFeed, offer: &Offer, cancel: &Cancellation) -> Result
             ureq::Error::Status(code, _) => format!("HTTP {code}"),
             ureq::Error::Transport(_) => "无法连接下载服务器".into(),
         })?;
-    let data = read_bounded(response.into_reader(), 512 * 1024, cancel, |_, _| {})
+    let data = read_bounded(response.into_reader(), 512 * 1024, cancel)
         .map_err(|_| "无法读取备用下载地址".to_string())?;
     let release: Release =
         serde_json::from_slice(&data).map_err(|_| "无法解析备用下载地址".to_string())?;
-    let name = offer
-        .update
-        .download_url
-        .path()
-        .rsplit('/')
-        .next()
-        .unwrap_or_default();
+    let name = asset_filename(offer);
     let asset = release
         .assets
         .into_iter()
@@ -550,7 +539,7 @@ pub(super) fn receive_download(
             .unwrap_or(MAX_DOWNLOAD)
             .min(signed_size.unwrap_or(MAX_DOWNLOAD)),
         cancel,
-        |received, _| {
+        |received| {
             progress.record(Instant::now(), received, expected);
         },
     )
@@ -677,10 +666,9 @@ pub(super) fn read_bounded(
     reader: impl Read,
     limit: u64,
     cancel: &Cancellation,
-    progress: impl FnMut(u64, u64),
 ) -> Result<Vec<u8>, UpdateError> {
     let mut bytes = Vec::new();
-    append_bounded(reader, &mut bytes, limit, cancel, progress)?;
+    append_bounded(reader, &mut bytes, limit, cancel, |_| {})?;
     Ok(bytes)
 }
 
@@ -689,7 +677,7 @@ fn append_bounded(
     bytes: &mut Vec<u8>,
     limit: u64,
     cancel: &Cancellation,
-    mut progress: impl FnMut(u64, u64),
+    mut progress: impl FnMut(u64),
 ) -> Result<(), UpdateError> {
     let mut buffer = [0_u8; 64 * 1024];
     loop {
@@ -705,7 +693,7 @@ fn append_bounded(
             return Err(UpdateError::Download);
         }
         bytes.extend_from_slice(&buffer[..count]);
-        progress(bytes.len() as u64, limit);
+        progress(bytes.len() as u64);
     }
 }
 

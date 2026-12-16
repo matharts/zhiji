@@ -76,8 +76,20 @@ fn image_replaced(path: &Path) -> Result<bool, UpdateError> {
     Ok(RUNNING_IMAGE.get().ok_or(UpdateError::Unavailable)? != &current)
 }
 
+#[cfg(unix)]
+fn relaunch_if_needed(target: &Path, mode: InstallMode) -> std::io::Result<()> {
+    if mode.relaunch() {
+        restart_command(target, mode).spawn().map(drop)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn use_external_image(path: &Path, mode: InstallMode) -> Result<Installed, UpdateError> {
+    #[cfg(unix)]
+    relaunch_if_needed(path, mode).map_err(|_| UpdateError::Install)?;
+    #[cfg(not(unix))]
     if mode.relaunch() {
         restart_command(path, mode)
             .spawn()
