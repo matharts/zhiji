@@ -1,6 +1,8 @@
-use rune::{Color, El, SpringPair, Transition, col, el, row};
+use rune::{Color, El, col, el, row};
 
-use crate::{Button, ColorToken, color, label, regular_label};
+use crate::{
+    Button, ColorToken, color, interactive_control, label, regular_label, snap_opacity_transition,
+};
 
 /// 确认弹窗的主标题，共用字号、字重和标题语义。
 pub fn dialog_title(title: impl Into<String>, ink: ColorToken) -> El {
@@ -25,38 +27,6 @@ pub fn update_dialog_button(key: &str, title: String, primary: bool) -> El {
         .size(80.0, 34.0)
         .build()
         .radius(8.0);
-    update_button_surface(button, primary)
-}
-
-/// 关于页的文字操作与同页设置控件共用紧凑字号和高度。
-pub fn about_update_button(key: &str, title: String, disabled: bool) -> El {
-    el().key(key)
-        .role("button")
-        .label(title.clone())
-        .h(28.0)
-        .px(6.0)
-        .center()
-        .radius(5.0)
-        .focusable(!disabled)
-        .disabled(disabled)
-        .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-        .hover(color(ColorToken::SurfaceHoverSoft))
-        .press(color(ColorToken::SurfacePressed))
-        .child(
-            regular_label(
-                title,
-                13.0,
-                if disabled {
-                    ColorToken::InkDisabled
-                } else {
-                    ColorToken::Accent
-                },
-            )
-            .a11y_hidden(),
-        )
-}
-
-fn update_button_surface(button: El, primary: bool) -> El {
     if primary {
         button
             .fill(color(ColorToken::Accent))
@@ -67,6 +37,30 @@ fn update_button_surface(button: El, primary: bool) -> El {
             .hover(color(ColorToken::SurfaceHoverSoft))
             .press(color(ColorToken::SurfacePressed))
     }
+}
+
+/// 关于页的文字操作与同页设置控件共用紧凑字号和高度。
+pub fn about_update_button(key: &str, title: String, disabled: bool) -> El {
+    interactive_control(
+        el().key(key).h(28.0).px(6.0).center().radius(5.0),
+        "button",
+        title.clone(),
+        disabled,
+    )
+    .hover(color(ColorToken::SurfaceHoverSoft))
+    .press(color(ColorToken::SurfacePressed))
+    .child(
+        regular_label(
+            title,
+            13.0,
+            if disabled {
+                ColorToken::InkDisabled
+            } else {
+                ColorToken::Accent
+            },
+        )
+        .a11y_hidden(),
+    )
 }
 
 /// 含默认动作的确认对话框；调用方提供按钮动作及关闭后接收焦点的控件键。
@@ -143,28 +137,22 @@ impl ConfirmationDialog {
         dismiss: impl Fn(&mut S) + 'static,
     ) -> El {
         let update_panel = self.header.is_some();
+        let base = col().padding(24.0).fill(color(ColorToken::Canvas));
         let mut panel = if let Some(header) = self.header {
-            col()
-                .w(self.update_width)
-                .padding(24.0)
+            base.w(self.update_width)
                 .gap(20.0)
-                .fill(color(ColorToken::Canvas))
                 .radius(16.0)
                 .shadow(6.0, 28.0, Color::BLACK.alpha(0.15))
                 .child(header)
-                .child(self.detail)
         } else {
-            col()
-                .w(440.0)
-                .padding(24.0)
+            base.w(440.0)
                 .gap(16.0)
                 .items_start()
-                .fill(color(ColorToken::Canvas))
                 .radius(8.0)
                 .shadow(4.0, 20.0, Color::BLACK.alpha(0.2))
                 .child(dialog_title(self.title, ColorToken::InkPrimary))
-                .child(self.detail)
-        };
+        }
+        .child(self.detail);
         if let Some(path) = self.path {
             panel = panel.child(
                 regular_label(path.clone(), 13.0, ColorToken::InkHint)
@@ -188,31 +176,24 @@ impl ConfirmationDialog {
                 .child(self.confirm.default_button()),
         );
         let backdrop = el()
-            .transition(Transition::opacity().springs(SpringPair::new(
-                rune::tok::motion::SNAP,
-                rune::tok::motion::SNAP_EXIT,
-            )))
+            .transition(snap_opacity_transition())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
             .center()
             .fill(Color::BLACK.alpha(0.32));
+        let attach_modal = |target: El| {
+            target
+                .key(self.key)
+                .role("dialog")
+                .label(self.accessible_label)
+                .modal(self.dismiss_on_backdrop, dismiss)
+                .focus_return(trigger)
+        };
         if self.dismiss_on_backdrop {
-            return backdrop.child(
-                panel
-                    .key(self.key)
-                    .role("dialog")
-                    .label(self.accessible_label)
-                    .modal(true, dismiss)
-                    .focus_return(trigger),
-            );
+            backdrop.child(attach_modal(panel))
+        } else {
+            attach_modal(backdrop.child(panel))
         }
-        backdrop
-            .key(self.key)
-            .role("dialog")
-            .label(self.accessible_label)
-            .child(panel)
-            .modal(false, dismiss)
-            .focus_return(trigger)
     }
 }

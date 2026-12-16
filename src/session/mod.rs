@@ -195,19 +195,24 @@ impl Session {
         self.flying = None;
     }
 
+    /// 按宫支计算飞宫四化；无宫干时返回空。
+    fn flying_for(&self, branch: Branch) -> Option<Flying> {
+        self.chart
+            .palaces
+            .iter()
+            .find(|palace| palace.branch == branch)
+            .and_then(|palace| palace.stem)
+            .map(|stem| Flying {
+                branch,
+                stars: stem.transformed_star_ids(),
+            })
+    }
+
     /// 按新宫干刷新当前飞宫四化；原宫失去宫干时清除飞宫。
     fn refresh_flying(&mut self) {
-        self.flying = self.flying.and_then(|flying| {
-            self.chart
-                .palaces
-                .iter()
-                .find(|palace| palace.branch == flying.branch)
-                .and_then(|palace| palace.stem)
-                .map(|stem| Flying {
-                    branch: flying.branch,
-                    stars: stem.transformed_star_ids(),
-                })
-        });
+        self.flying = self
+            .flying
+            .and_then(|flying| self.flying_for(flying.branch));
     }
 
     /// 判断该地支是否可与当前生年天干配对。
@@ -264,10 +269,9 @@ impl Session {
             }
             Action::ToggleAll(group) => {
                 let values = self.display.transforms_mut(group);
-                let checked = !values.iter().all(|value| *value);
-                let changed = values.iter().any(|value| *value != checked);
+                let checked = !values.iter().all(|&value| value);
                 values.fill(checked);
-                return changed;
+                return true;
             }
             Action::ToggleTransformation(group, transformation) => {
                 let values = self.display.transforms_mut(group);
@@ -276,9 +280,7 @@ impl Session {
                 return true;
             }
             Action::SetSelfDirection(value) => {
-                let changed = self.display.self_direction != value;
-                self.display.self_direction = value;
-                return changed;
+                return std::mem::replace(&mut self.display.self_direction, value) != value;
             }
             _ => return false,
         }
@@ -302,15 +304,7 @@ impl Session {
         self.flying = if self.flying.is_some_and(|flying| flying.branch == branch) {
             None
         } else {
-            self.chart
-                .palaces
-                .iter()
-                .find(|palace| palace.branch == branch)
-                .and_then(|palace| palace.stem)
-                .map(|stem| Flying {
-                    branch,
-                    stars: stem.transformed_star_ids(),
-                })
+            self.flying_for(branch)
         };
     }
 }

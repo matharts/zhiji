@@ -328,12 +328,12 @@ fn signed_metadata_still_obeys_the_release_boundary() {
 fn bounded_reader_stops_oversize_and_cancelled_downloads() {
     let cancelled = Cancellation::default();
     assert_eq!(
-        transport::read_bounded(Cursor::new(b"123456"), 5, &cancelled, |_, _| {}),
+        transport::read_bounded(Cursor::new(b"123456"), 5, &cancelled),
         Err(UpdateError::Download)
     );
     cancelled.cancel();
     assert_eq!(
-        transport::read_bounded(Cursor::new(b"123"), 5, &cancelled, |_, _| {}),
+        transport::read_bounded(Cursor::new(b"123"), 5, &cancelled),
         Err(UpdateError::Cancelled)
     );
 }
@@ -937,7 +937,7 @@ fn timed_out_read_cannot_overlap_or_overwrite_the_retry() {
         ..Updates::default()
     };
     updates.spawn(Some(Duration::ZERO), move |cancel, _| {
-        let read = transport::read_bounded(BlockedRead(started, wait), 1, &cancel, |_, _| {});
+        let read = transport::read_bounded(BlockedRead(started, wait), 1, &cancel);
         assert_eq!(read, Err(UpdateError::Cancelled));
         Ok(Outcome::Unpublished)
     });

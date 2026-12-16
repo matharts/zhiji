@@ -1,6 +1,6 @@
 //! 标注工具自定义墨色的暂存状态和像素缓存。
 
-use crate::color::{HsvHue, Rgb};
+use crate::color::Rgb;
 use rune::{Phase, TextEdit};
 
 #[derive(Clone, Copy)]
@@ -37,10 +37,7 @@ impl Default for CustomColor {
             edit: TextEdit::new(""),
             valid: true,
             drag_start: None,
-            pixels: zhiji_ui::ColorPickerPixels::new(|hue| {
-                let Rgb(r, g, b) = Rgb::from_hsv(hue, 1.0, 1.0);
-                [r, g, b]
-            }),
+            pixels: crate::color::picker_pixels(),
         };
         state.set_rgb(Rgb(23, 105, 210));
         state
@@ -94,11 +91,7 @@ impl CustomColor {
 
     /// 用当前色相更新饱和度和明度面板，色相未变化时复用缓存。
     fn refresh_plane(&mut self) {
-        let hue = HsvHue::new(self.hue);
-        self.pixels.update_plane(self.hue, |saturation, value| {
-            let Rgb(r, g, b) = hue.rgb(saturation, value);
-            [r, g, b]
-        });
+        crate::color::refresh_picker_plane(&mut self.pixels, self.hue);
     }
 
     /// 将当前 HSV 选择转换为墨色 RGB。

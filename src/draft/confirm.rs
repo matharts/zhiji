@@ -15,35 +15,20 @@ pub(crate) fn render<S: 'static>(
     save_as: fn(&mut S, &mut Tx),
 ) -> Option<El> {
     let confirmation = confirmation?;
-    let (title, detail, path, action_title) = match confirmation {
-        Confirmation::ReplaceFile(path) => (
-            "替换已有草稿？",
-            "目标文件已存在，是否替换？",
-            Some(path.to_string_lossy().into_owned()),
-            "替换",
-        ),
-        Confirmation::ExternalChange(path) => (
-            "文件已被外部更改",
-            "原文件已被修改或删除。覆盖将替换当前磁盘内容。",
-            Some(path.to_string_lossy().into_owned()),
-            "覆盖",
-        ),
-        Confirmation::ReplaceSession => (
-            "打开草稿？",
-            "当前盘面和标注将被替换，请先保存需要保留的内容。",
-            None,
-            "打开",
-        ),
-    };
-    if updating && let Some(path) = path.as_deref() {
+    if updating
+        && let Confirmation::ReplaceFile(path) | Confirmation::ExternalChange(path) = confirmation
+    {
         use zhiji_ui::{ColorToken, dialog_title, update_dialog_button as button};
-        let file = std::path::Path::new(path);
-        let name = file.file_name().and_then(|s| s.to_str()).unwrap_or(path);
+        let path_text = path.to_string_lossy();
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&path_text);
         let external = matches!(confirmation, Confirmation::ExternalChange(_));
-        let heading = if external {
-            "草稿在磁盘上有变动"
+        let (heading, action_title) = if external {
+            ("草稿在磁盘上有变动", "覆盖")
         } else {
-            "已有同名草稿"
+            ("已有同名草稿", "替换")
         };
         let body = rune::col()
             .w_full()
@@ -63,11 +48,11 @@ pub(crate) fn render<S: 'static>(
                             .color(zhiji_ui::color(ColorToken::InkHeading)),
                     )
                     .child(
-                        rune::text(path)
+                        rune::text(&*path_text)
                             .font(zhiji_ui::font(12.0, 400.0))
                             .w_full()
                             .truncate_middle()
-                            .help(path)
+                            .help(&*path_text)
                             .color(zhiji_ui::color(ColorToken::InkSecondary)),
                     ),
             )
@@ -110,6 +95,26 @@ pub(crate) fn render<S: 'static>(
             .modal("mark-more", cancel),
         );
     }
+    let (title, detail, path, action_title) = match confirmation {
+        Confirmation::ReplaceFile(path) => (
+            "替换已有草稿？",
+            "目标文件已存在，是否替换？",
+            Some(path.to_string_lossy().into_owned()),
+            "替换",
+        ),
+        Confirmation::ExternalChange(path) => (
+            "文件已被外部更改",
+            "原文件已被修改或删除。覆盖将替换当前磁盘内容。",
+            Some(path.to_string_lossy().into_owned()),
+            "覆盖",
+        ),
+        Confirmation::ReplaceSession => (
+            "打开草稿？",
+            "当前盘面和标注将被替换，请先保存需要保留的内容。",
+            None,
+            "打开",
+        ),
+    };
     let cancel_button = dialog_button("draft-cancel", t("取消"), false)
         .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, false, tx));
     let secondary = if matches!(confirmation, Confirmation::ExternalChange(_)) {

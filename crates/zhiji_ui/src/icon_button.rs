@@ -73,18 +73,17 @@ impl IconButton {
 
     /// 构建有名称、提示和按压反馈的按钮，禁用时不安装动作。
     pub fn build(self) -> El {
-        let element = el()
-            .key(self.key)
-            .size(self.size, self.size)
-            .radius(self.radius)
-            .center()
-            .role("button")
-            .label(self.label)
-            .help(self.help)
-            .focusable(!self.disabled)
-            .focus_ring(2.0, 1.0, color(ColorToken::Accent))
-            .disabled(self.disabled)
-            .child(self.content);
+        let element = crate::interactive_control(
+            el().key(self.key)
+                .size(self.size, self.size)
+                .radius(self.radius)
+                .center(),
+            "button",
+            self.label,
+            self.disabled,
+        )
+        .help(self.help)
+        .child(self.content);
         let element = if self.disabled {
             element
         } else {

@@ -176,10 +176,11 @@ impl Instance {
             if forward(&endpoint, &request_id, &request, attempt_timeout).is_ok() {
                 return Ok(None);
             }
-            if Instant::now() >= deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
                 return Err(forward_timeout());
             }
-            thread::sleep(RETRY_INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
+            thread::sleep(RETRY_INTERVAL.min(remaining));
         }
 
         let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))?;
@@ -374,18 +375,20 @@ fn receive(
         ));
     }
     let request = match packet.paths {
-        None => Ok(Request::Activate),
-        Some(paths) if paths.len() <= 32 => Ok(Request::Open(
+        None => Request::Activate,
+        Some(paths) if paths.len() <= 32 => Request::Open(
             paths
                 .into_iter()
                 .map(path_from_bytes)
                 .collect::<io::Result<_>>()?,
-        )),
-        Some(_) => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "打开请求包含过多文件",
-        )),
-    }?;
+        ),
+        Some(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "打开请求包含过多文件",
+            ));
+        }
+    };
     Ok((packet.request_id.map(RequestId), request))
 }
 

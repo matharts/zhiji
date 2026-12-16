@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -20,26 +19,17 @@ import {
   writeFilesAtomically,
 } from './catalog.ts';
 import { rebuildStages } from './pipeline.ts';
+import { files } from '../checks/context.ts';
 import { runCli } from '../cli.ts';
 
 const toolsDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(toolsDirectory, '../..');
-
-/** 枚举目录内文件，保持相对路径，便于比较暂存目录与仓库。 */
-function* files(directory: string): Generator<string> {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* files(path);
-    else if (entry.isFile()) yield path;
-  }
-}
 
 /** 在临时根目录重放来源快照并校验，再将变更提交到目标目录。 */
 export function rebuild(root = placesRoot(repositoryRoot), options: { quiet?: boolean } = {}): void {
   const stage = mkdtempSync(join(tmpdir(), 'zhiji-places-'));
   try {
     mkdirSync(join(stage, 'assets'), { recursive: true });
-    mkdirSync(join(stage, 'tools'), { recursive: true });
     mkdirSync(join(stage, 'tools/birthplaces'), { recursive: true });
     cpSync(join(root, 'assets/data'), join(stage, 'assets/data'), { recursive: true });
     cpSync(join(root, 'tools/birthplaces/sources'), join(stage, 'tools/birthplaces/sources'), { recursive: true });

@@ -42,9 +42,7 @@ impl AppState {
 
     /// 打开窗口供用户处理关闭过程中出现的提示。
     fn show_close_feedback(&self, tx: &mut Tx) {
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.open_window();
         tx.instant();
     }
 
@@ -166,20 +164,13 @@ impl AppState {
 
     /// 响应窗口关闭；macOS 保留会话，其余平台进入完整退出流程。
     pub(crate) fn on_close(&mut self, tx: &mut Tx) {
-        if self.preferences_prompt_active() {
-            self.show_close_feedback(tx);
-            return;
-        }
-        if matches!(
-            self.updates.status(),
-            crate::updates::UpdateStatus::Installing
-        ) {
+        if self.preferences_prompt_active() || self.updates.is_installing() {
             self.show_close_feedback(tx);
             return;
         }
         self.launch.finish();
         if cfg!(target_os = "macos") {
-            self.save_preferences_on_close();
+            self.persist_preferences();
             self.file_flow.start_hide(Instant::now());
             self.tasks.export.request_close(self.waker.clone());
             self.poll(0.0, tx);
@@ -192,7 +183,7 @@ impl AppState {
     pub(super) fn approve_exit(&mut self, attempt: ExitAttempt, tx: &mut Tx) {
         self.launch.finish();
         let approved = self.workspace.capture_draft();
-        self.save_preferences_on_close();
+        self.persist_preferences();
         self.file_flow
             .start_close(attempt, approved, Instant::now());
         self.tasks.export.request_close(self.waker.clone());

@@ -9,6 +9,11 @@ export interface NameAssignment {
   name: string;
 }
 
+/** 仅接受含汉字的译名，或明确标记为沿用原名的英文名称。 */
+export function isValidPlaceName(item: { name: string; english: string; nameLanguage?: string }): boolean {
+  return /\p{Script=Han}/u.test(item.name) || (item.nameLanguage === 'original' && item.name === item.english);
+}
+
 /**
  * 仅在快照仍指向同一地点、身份字段未漂移且调用方接受名称时改名。
  * 先完成全部校验再修改目录，任一分配失败都不留下部分更新。

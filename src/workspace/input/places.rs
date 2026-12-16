@@ -379,9 +379,7 @@ impl PlaceCatalog {
     }
     /// 返回国家名称，未知代码保留原文以避免空标签。
     fn country_name<'a>(&'a self, code: &'a str) -> &'a str {
-        self.all_countries
-            .iter()
-            .find(|country| country.code == code)
+        self.country(code)
             .map_or(code, |country| country.name.as_str())
     }
     /// 返回国家所属洲的中文名，缺失时为空。
@@ -464,7 +462,7 @@ impl PlaceCatalog {
 
     /// 将完整选择解析为可提交地点，组合消歧标签、经度及候选时区。
     pub(crate) fn resolve(&self, selection: &PlaceSelection) -> Option<CommittedPlace> {
-        let (parts, longitude) = match selection {
+        let (parts, longitude, id) = match selection {
             PlaceSelection::Domestic {
                 province,
                 city,
@@ -476,6 +474,7 @@ impl PlaceCatalog {
                     (
                         vec![province_value.name.clone(), city_value.name.clone()],
                         city_value.longitude,
+                        city,
                     )
                 } else {
                     let county_value = self.county(province, city, county)?;
@@ -486,6 +485,7 @@ impl PlaceCatalog {
                             county_value.name.clone(),
                         ],
                         county_value.longitude,
+                        county,
                     )
                 }
             }
@@ -506,7 +506,7 @@ impl PlaceCatalog {
                     parts.push(region.clone());
                 }
                 parts.push(place.name().to_owned());
-                (parts, place.longitude())
+                (parts, place.longitude(), city)
             }
         };
         let mut display_parts: Vec<String> = Vec::new();
@@ -515,16 +515,6 @@ impl PlaceCatalog {
                 display_parts.push(part);
             }
         }
-        let id = match selection {
-            PlaceSelection::Domestic { city, county, .. } => {
-                if county.is_empty() {
-                    city
-                } else {
-                    county
-                }
-            }
-            PlaceSelection::Overseas { city, .. } => city,
-        };
         Some(CommittedPlace {
             selection: selection.clone(),
             label: display_parts.join(" / "),
@@ -622,89 +612,97 @@ impl PlaceCatalog {
         }
         // 目录来源同时含简体和繁体名称；查询也必须同时覆盖两种用字。
         let queries = search_queries(query);
-        let matches = |text: &str| queries.iter().any(|q| text.contains(q));
         match mode {
             PlaceMode::Domestic => {
                 let entries = self.domestic_search_entries();
-                let candidates = entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, entry)| matches(&entry.search_text))
-                    .map(|(index, entry)| {
-                        let city = &self.provinces[entry.province_index].cities[entry.city_index];
-                        let name = match entry.county_index {
-                            None => city.name.as_str(),
-                            Some(county_index) => city.counties[county_index].name.as_str(),
-                        };
-                        (
-                            matches(&entry.name_lower),
-                            index,
-                            name,
-                            entry.context.as_str(),
-                        )
-                    })
-                    .collect();
-                top_candidates(candidates)
-                    .into_iter()
-                    .map(|(_, entry_index, name, _)| {
-                        let entry = &entries[entry_index];
-                        let province = &self.provinces[entry.province_index];
-                        let city = &province.cities[entry.city_index];
-                        let target = match entry.county_index {
-                            None => PlaceSearchTarget::City {
+                search_top(entries, &queries, |entry| {
+                    let city = &self.provinces[entry.province_index].cities[entry.city_index];
+                    let name = match entry.county_index {
+                        None => city.name.as_str(),
+                        Some(county_index) => city.counties[county_index].name.as_str(),
+                    };
+                    (
+                        entry.search_text.as_str(),
+                        entry.name_lower.as_str(),
+                        name,
+                        entry.context.as_str(),
+                    )
+                })
+                .into_iter()
+                .map(|(entry_index, name)| {
+                    let entry = &entries[entry_index];
+                    let province = &self.provinces[entry.province_index];
+                    let city = &province.cities[entry.city_index];
+                    let target = match entry.county_index {
+                        None => PlaceSearchTarget::City {
+                            province: province.id.clone(),
+                            city: city.id.clone(),
+                        },
+                        Some(county_index) => {
+                            PlaceSearchTarget::Selection(PlaceSelection::Domestic {
                                 province: province.id.clone(),
                                 city: city.id.clone(),
-                            },
-                            Some(county_index) => {
-                                PlaceSearchTarget::Selection(PlaceSelection::Domestic {
-                                    province: province.id.clone(),
-                                    city: city.id.clone(),
-                                    county: city.counties[county_index].id.clone(),
-                                })
-                            }
-                        };
-                        PlaceSearchResult {
-                            name: name.to_owned(),
-                            context: entry.context.clone(),
-                            target,
+                                county: city.counties[county_index].id.clone(),
+                            })
                         }
-                    })
-                    .collect()
+                    };
+                    PlaceSearchResult {
+                        name: name.to_owned(),
+                        context: entry.context.clone(),
+                        target,
+                    }
+                })
+                .collect()
             }
             PlaceMode::Overseas => {
                 let entries = self.overseas_search_entries();
-                let candidates = entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, entry)| matches(&entry.search_text))
-                    .map(|(index, entry)| {
-                        (
-                            matches(&entry.name_lower),
-                            index,
-                            entry.name.as_str(),
-                            entry.context.as_str(),
-                        )
-                    })
-                    .collect();
-                top_candidates(candidates)
-                    .into_iter()
-                    .map(|(_, entry_index, _, _)| {
-                        let entry = &entries[entry_index];
-                        let place = &self.places[entry.place_index];
-                        PlaceSearchResult {
-                            name: entry.name.clone(),
-                            context: entry.context.clone(),
-                            target: PlaceSearchTarget::Selection(PlaceSelection::Overseas {
-                                country: place.country().to_owned(),
-                                region: place.region().to_owned(),
-                                city: place.id().to_owned(),
-                            }),
-                        }
-                    })
-                    .collect()
+                search_top(entries, &queries, |entry| {
+                    (
+                        entry.search_text.as_str(),
+                        entry.name_lower.as_str(),
+                        entry.name.as_str(),
+                        entry.context.as_str(),
+                    )
+                })
+                .into_iter()
+                .map(|(entry_index, _)| {
+                    let entry = &entries[entry_index];
+                    let place = &self.places[entry.place_index];
+                    PlaceSearchResult {
+                        name: entry.name.clone(),
+                        context: entry.context.clone(),
+                        target: PlaceSearchTarget::Selection(PlaceSelection::Overseas {
+                            country: place.country().to_owned(),
+                            region: place.region().to_owned(),
+                            city: place.id().to_owned(),
+                        }),
+                    }
+                })
+                .collect()
             }
         }
     }
+}
+
+/// 过滤匹配项并按名称命中优先与字典序返回前 50 项的 `(下标, 显示名)`。
+fn search_top<'a, T>(
+    entries: &'a [T],
+    queries: &[String],
+    extract: impl Fn(&'a T) -> (&'a str, &'a str, &'a str, &'a str),
+) -> Vec<(usize, &'a str)> {
+    let matches = |text: &str| queries.iter().any(|q| text.contains(q));
+    let candidates = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let (search_text, name_lower, name, context) = extract(entry);
+            matches(search_text).then(|| (matches(name_lower), index, name, context))
+        })
+        .collect();
+    top_candidates(candidates)
+        .into_iter()
+        .map(|(_, index, name, _)| (index, name))
+        .collect()
 }
 
 /// 按名称命中优先与字典序稳定选取前 50 项候选。
@@ -918,11 +916,7 @@ impl PlaceDraft {
     }
     /// 选择国内省级地区并清除市县；海外不使用该级联入口。
     pub(crate) fn choose_region(&mut self, catalog: &PlaceCatalog, region: &str) -> bool {
-        let valid = match self.mode {
-            PlaceMode::Domestic => catalog.province(region).is_some(),
-            PlaceMode::Overseas => false,
-        };
-        if !valid {
+        if self.mode != PlaceMode::Domestic || catalog.province(region).is_none() {
             return false;
         }
         self.region = Some(region.to_owned());
@@ -932,29 +926,28 @@ impl PlaceDraft {
     }
     /// 校验城市父级后暂存选择，海外城市同时补齐其一级地区。
     pub(crate) fn choose_city(&mut self, catalog: &PlaceCatalog, city: &str) -> bool {
-        let valid = match self.mode {
-            PlaceMode::Domestic => self
-                .region()
-                .and_then(|region| catalog.city(region, city))
-                .is_some(),
-            PlaceMode::Overseas => self.country().is_some_and(|country| {
-                catalog
-                    .places
-                    .iter()
-                    .any(|place| place.country() == country && place.id() == city)
-            }),
-        };
-        if !valid {
-            return false;
-        }
-        if self.mode == PlaceMode::Overseas {
-            self.region = self.country().and_then(|country| {
-                catalog
-                    .places
-                    .iter()
-                    .find(|place| place.country() == country && place.id() == city)
-                    .map(|place| place.region().to_owned())
-            });
+        match self.mode {
+            PlaceMode::Domestic => {
+                if self
+                    .region()
+                    .and_then(|region| catalog.city(region, city))
+                    .is_none()
+                {
+                    return false;
+                }
+            }
+            PlaceMode::Overseas => {
+                let Some(region) = self.country().and_then(|country| {
+                    catalog
+                        .places
+                        .iter()
+                        .find(|place| place.country() == country && place.id() == city)
+                        .map(|place| place.region().to_owned())
+                }) else {
+                    return false;
+                };
+                self.region = Some(region);
+            }
         }
         self.city = Some(city.to_owned());
         self.county = None;
@@ -962,24 +955,20 @@ impl PlaceDraft {
     }
     /// 选择当前城市下的县级地区，空字符串表示使用城市本身。
     pub(crate) fn choose_county(&mut self, catalog: &PlaceCatalog, county: &str) -> bool {
-        if county.is_empty()
-            && self.mode == PlaceMode::Domestic
-            && self
-                .region()
-                .zip(self.city())
-                .and_then(|(province, city)| catalog.city(province, city))
-                .is_some()
-        {
+        if self.mode != PlaceMode::Domestic {
+            return false;
+        }
+        let Some((province, city)) = self.region().zip(self.city()) else {
+            return false;
+        };
+        if county.is_empty() {
+            if catalog.city(province, city).is_none() {
+                return false;
+            }
             self.county = None;
             return true;
         }
-        if self.mode != PlaceMode::Domestic
-            || self
-                .region()
-                .zip(self.city())
-                .and_then(|(province, city)| catalog.county(province, city, county))
-                .is_none()
-        {
+        if catalog.county(province, city, county).is_none() {
             return false;
         }
         self.county = Some(county.to_owned());

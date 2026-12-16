@@ -128,8 +128,7 @@ impl CopyImage {
     }
     /// 非阻塞接收渲染结果，再等 Rune 回报剪贴板写入是否被接受。
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
-        if self.completed {
-            self.completed = false;
+        if std::mem::take(&mut self.completed) {
             return true;
         }
         let Some(receiver) = &self.pending else {
@@ -171,16 +170,13 @@ impl CopyImage {
         self.completed = true;
         #[cfg(feature = "visual-test")]
         crate::typesetting_probe::record(format!("copy-done ok={}", result.is_ok()));
-        match result {
-            Ok(()) => self.set_feedback(true, "已复制".into()),
-            Err(CopyError::Superseded) => {
-                self.set_feedback(false, "复制图片已取消：剪贴板已有新的写入".into())
-            }
-            Err(CopyError::Failed(_)) => {
-                self.set_feedback(false, "复制图片失败：系统剪贴板未接受".into())
-            }
-            Err(_) => self.set_feedback(false, "复制图片失败".into()),
-        }
+        let (ok, message) = match result {
+            Ok(()) => (true, "已复制"),
+            Err(CopyError::Superseded) => (false, "复制图片已取消：剪贴板已有新的写入"),
+            Err(CopyError::Failed(_)) => (false, "复制图片失败：系统剪贴板未接受"),
+            Err(_) => (false, "复制图片失败"),
+        };
+        self.set_feedback(ok, message.into());
         true
     }
 }

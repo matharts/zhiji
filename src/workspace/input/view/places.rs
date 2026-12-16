@@ -100,20 +100,24 @@ pub(super) fn controls<S: InputEditorHost>(state: &S, width: f32) -> El {
         .items_center()
         .child(trigger)
         .child(
-            IconButton::new("birthplace-overseas", t("选择海外出生地"), globe())
-                .size(40.0)
-                .radius(6.0)
-                .disabled(!available)
-                .on_press_tx(|state: &mut S, _tx| {
-                    state.input_editor_mut().open_places(PlaceMode::Overseas);
-                })
-                .build()
-                .expanded(overseas)
-                .fill(color(if overseas {
-                    ColorToken::AccentSurface
-                } else {
-                    ColorToken::Window
-                })),
+            IconButton::new(
+                "birthplace-overseas",
+                t("选择海外出生地"),
+                zhiji_ui::icon(zhiji_ui::Icon::Globe, 16.0, ColorToken::InkHint),
+            )
+            .size(40.0)
+            .radius(6.0)
+            .disabled(!available)
+            .on_press_tx(|state: &mut S, _tx| {
+                state.input_editor_mut().open_places(PlaceMode::Overseas);
+            })
+            .build()
+            .expanded(overseas)
+            .fill(color(if overseas {
+                ColorToken::AccentSurface
+            } else {
+                ColorToken::Window
+            })),
         );
     let longitude = el()
         .key("birthplace-longitude")
@@ -149,58 +153,45 @@ pub(super) fn controls<S: InputEditorHost>(state: &S, width: f32) -> El {
 }
 
 /// 组合地点搜索、级联列和确认页脚，并按可用视口限制列表高度。
-pub(super) fn popup<S: InputEditorHost>(
-    state: &S,
-    width: f32,
-    viewport_height: f32,
-    below: bool,
-) -> El {
+pub(super) fn popup<S: InputEditorHost>(state: &S, width: f32, height: f32, below: bool) -> El {
     let source = state.input_editor();
-    let height = 356.0_f32.min((viewport_height - 196.0).max(180.0));
     let list_height = (height - 152.0).max(28.0);
     let overseas = source.draft.places.mode == PlaceMode::Overseas;
-    let search = SearchField::new(
-        "birthplace-search",
-        t(if overseas {
-            "搜索海外城市"
-        } else {
-            "搜索城市、区县"
-        }),
-        &source.search,
-    )
-    .placeholder(t(if overseas {
+    let search_hint = t(if overseas {
         "搜索海外城市"
     } else {
         "搜索城市、区县"
-    }))
-    .on_edit(|state: &mut S| &mut state.input_editor_mut().search)
-    .on_input_key(|state: &mut S, event, tx| {
-        if event.key == Key::Escape {
-            if state.input_editor_mut().escape() {
-                tx.instant();
+    });
+    let search = SearchField::new("birthplace-search", search_hint.clone(), &source.search)
+        .placeholder(search_hint)
+        .on_edit(|state: &mut S| &mut state.input_editor_mut().search)
+        .on_input_key(|state: &mut S, event, tx| {
+            if event.key == Key::Escape {
+                if state.input_editor_mut().escape() {
+                    tx.instant();
+                }
+                true
+            } else {
+                search_key(state.input_editor_mut(), event, tx)
             }
-            true
-        } else {
-            search_key(state.input_editor_mut(), event, tx)
-        }
-    })
-    .on_submit(|state: &mut S, tx| {
-        search_key(
-            state.input_editor_mut(),
-            &KeyEvent {
-                key: Key::Enter,
-                mods: Default::default(),
-            },
-            tx,
-        );
-    })
-    .on_clear_tx(|state: &mut S, tx| {
-        let source = state.input_editor_mut();
-        source.search = TextEdit::new("");
-        source.search.focused = true;
-        tx.instant();
-    })
-    .build();
+        })
+        .on_submit(|state: &mut S, tx| {
+            search_key(
+                state.input_editor_mut(),
+                &KeyEvent {
+                    key: Key::Enter,
+                    mods: Default::default(),
+                },
+                tx,
+            );
+        })
+        .on_clear_tx(|state: &mut S, tx| {
+            let source = state.input_editor_mut();
+            source.search = TextEdit::new("");
+            source.search.focused = true;
+            tx.instant();
+        })
+        .build();
     let selecting_from_columns = source.search.text.trim().is_empty();
     let choices = if selecting_from_columns {
         columns::<S>(state, width - 32.0, list_height)
@@ -242,19 +233,9 @@ pub(super) fn popup<S: InputEditorHost>(
                 })
                 .build(),
         );
-    col()
-        .key("birthplace-cascade")
-        .instant_changes()
-        .transition(super::surface_motion(
-            if below { -4.0 } else { 4.0 },
-            0.96,
-            if below { 0.0 } else { 1.0 },
-        ))
+    super::popup_surface::<S>("birthplace-cascade", below, 0.96, 9.0, 0.16)
         .size(width, height)
         .padding(16.0)
-        .radius(9.0)
-        .fill(color(ColorToken::Canvas))
-        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.16))
         .role("group")
         .local_label(if overseas {
             "选择海外出生地"
@@ -267,7 +248,6 @@ pub(super) fn popup<S: InputEditorHost>(
         .child(el().h(12.0))
         .child(actions)
         .anchored("birthplace-control", Side::Top, Align::Start, 8.0)
-        .on_press(|_: &mut S| {})
         .focus_return(if overseas {
             "birthplace-overseas"
         } else {
@@ -429,14 +409,11 @@ fn choose_column(source: &mut InputEditor, column: usize, id: &str, tx: &mut Tx)
 fn columns<S: InputEditorHost>(state: &S, width: f32, list_height: f32) -> El {
     let source = state.input_editor();
     let mut columns = CascadeColumns::new("birthplace-columns", t("出生地地区选择"));
-    let count = 3;
-    for (column, data) in column_data(source).into_iter().take(count).enumerate() {
+    for (column, data) in column_data(source).into_iter().enumerate() {
         let empty = data.values.is_empty();
-        let mut list = SelectList::new(format!("birthplace-list-{column}"), t(data.title)).size(
-            (width - 8.0 * (count - 1) as f32) / count as f32,
-            list_height,
-        );
-        if data.values.is_empty() {
+        let mut list = SelectList::new(format!("birthplace-list-{column}"), t(data.title))
+            .size((width - 16.0) / 3.0, list_height);
+        if empty {
             list = list.option(
                 regular_label(data.empty, 12.0, ColorToken::InkHint)
                     .w_full()
@@ -644,9 +621,4 @@ fn search_key(source: &mut InputEditor, event: &KeyEvent, tx: &mut Tx) -> bool {
     source.search.focused = false;
     tx.instant();
     true
-}
-
-/// 返回海外地点入口的装饰地球图标。
-fn globe() -> El {
-    zhiji_ui::icon(zhiji_ui::Icon::Globe, 16.0, ColorToken::InkHint)
 }

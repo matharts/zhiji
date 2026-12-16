@@ -75,14 +75,7 @@ pub(super) fn main(mut draw: impl FnMut(Rule)) {
             y,
         });
     }
-    for x in [GRID_MIN, GRID_MAX] {
-        draw(Rule::Vertical {
-            x,
-            from: GRID_MIN + half,
-            to: GRID_MAX - half,
-        });
-    }
-    for x in [first, last] {
+    for x in [GRID_MIN, first, last, GRID_MAX] {
         draw(Rule::Vertical {
             x,
             from: GRID_MIN + half,

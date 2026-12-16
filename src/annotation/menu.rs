@@ -32,41 +32,26 @@ pub(crate) fn context<S: 'static>(
     if let Some(index) = marking.selected_index() {
         menu = menu.focus_return(format!("annotation-object-{index}"));
     }
-    menu.child(entry(
-        "mark-duplicate",
-        t("复制标注"),
-        true,
-        move |state: &mut S, tx| {
-            dispatch(state, ContextAction::Duplicate);
+    for (key, title, enabled, action) in [
+        ("mark-duplicate", "复制标注", true, ContextAction::Duplicate),
+        (
+            "mark-layer-forward",
+            "上移一层",
+            marking.can_move_layer(true),
+            ContextAction::Forward,
+        ),
+        (
+            "mark-layer-backward",
+            "下移一层",
+            marking.can_move_layer(false),
+            ContextAction::Backward,
+        ),
+        ("mark-delete", "删除标注", true, ContextAction::Delete),
+    ] {
+        menu = menu.child(entry(key, t(title), enabled, move |state: &mut S, tx| {
+            dispatch(state, action);
             tx.instant();
-        },
-    ))
-    .child(entry(
-        "mark-layer-forward",
-        t("上移一层"),
-        marking.can_move_layer(true),
-        move |state: &mut S, tx| {
-            dispatch(state, ContextAction::Forward);
-            tx.instant();
-        },
-    ))
-    .child(entry(
-        "mark-layer-backward",
-        t("下移一层"),
-        marking.can_move_layer(false),
-        move |state: &mut S, tx| {
-            dispatch(state, ContextAction::Backward);
-            tx.instant();
-        },
-    ))
-    .child(entry(
-        "mark-delete",
-        t("删除标注"),
-        true,
-        move |state: &mut S, tx| {
-            dispatch(state, ContextAction::Delete);
-            tx.instant();
-        },
-    ))
-    .child(extra)
+        }));
+    }
+    menu.child(extra)
 }

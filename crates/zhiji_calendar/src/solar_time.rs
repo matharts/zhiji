@@ -36,18 +36,20 @@ pub fn apparent_solar_time(
     longitude: Longitude,
     offset: UtcOffset,
 ) -> Result<ApparentSolarTime> {
-    let seconds = i32::from(input.time.hour()) * 3600
-        + i32::from(input.time.minute()) * 60
-        + i32::from(input.time.second());
+    static SOLAR_MODEL_JD_RANGE: std::sync::LazyLock<(f64, f64)> = std::sync::LazyLock::new(|| {
+        let start = time::Date::from_calendar_date(1800, time::Month::January, 1)
+            .expect("constant date")
+            .to_julian_day();
+        let end = time::Date::from_calendar_date(2201, time::Month::January, 1)
+            .expect("constant date")
+            .to_julian_day();
+        (f64::from(start) - 0.5, f64::from(end) - 0.5)
+    });
+    let seconds = input.time.seconds_since_midnight() as i32;
     let jdn = input.date.julian_day_number();
     let utc_jd = f64::from(jdn) - 0.5 + f64::from(seconds - offset.seconds()) / 86_400.0;
-    let start = time::Date::from_calendar_date(1800, time::Month::January, 1)
-        .expect("constant date")
-        .to_julian_day();
-    let end = time::Date::from_calendar_date(2201, time::Month::January, 1)
-        .expect("constant date")
-        .to_julian_day();
-    if utc_jd < f64::from(start) - 0.5 || utc_jd >= f64::from(end) - 0.5 {
+    let &(start_jd, end_jd) = &*SOLAR_MODEL_JD_RANGE;
+    if utc_jd < start_jd || utc_jd >= end_jd {
         return Err(Error::UnsupportedDate(UnsupportedReason::SolarModelRange));
     }
 
@@ -70,11 +72,7 @@ pub fn apparent_solar_time(
     let day_seconds = shifted.rem_euclid(86_400) as u32;
     let apparent = CivilDateTime {
         date: SolarDate::from_jdn(jdn + day_shift, input.date.calendar())?,
-        time: TimeOfDay::new(
-            (day_seconds / 3600) as u8,
-            (day_seconds % 3600 / 60) as u8,
-            (day_seconds % 60) as u8,
-        )?,
+        time: TimeOfDay::from_seconds_since_midnight(day_seconds)?,
     };
     Ok(ApparentSolarTime {
         original: input,

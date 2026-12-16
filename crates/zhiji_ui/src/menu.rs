@@ -1,14 +1,11 @@
-use rune::{Color, El, SpringPair, Transition, Tx, col, el};
+use rune::{Color, El, Tx, col, el};
 
-use crate::{ColorToken, color, hover_feedback, regular_label};
+use crate::{ColorToken, color, hover_feedback, regular_label, snap_opacity_transition};
 
 /// 创建共享菜单面板；可访问名称及定位由调用方提供。
 pub fn menu_panel() -> El {
     col()
-        .transition(Transition::opacity().springs(SpringPair::new(
-            rune::tok::motion::SNAP,
-            rune::tok::motion::SNAP_EXIT,
-        )))
+        .transition(snap_opacity_transition())
         .w(164.0)
         .padding(4.0)
         .radius(6.0)

@@ -44,32 +44,48 @@ fn icon(tool: Tool) -> El {
     zhiji_ui::icon(symbol, 20.0, ColorToken::InkIcon)
 }
 
-/// 标注色板中的紧凑选项按钮（线宽、预设墨色共用）。
+/// 标注色板中的紧凑选项按钮（线宽、预设墨色与自定义颜色共用）。
 fn palette_button<S: 'static>(
-    key: String,
+    key: impl Into<String>,
     selected: bool,
     dispatch: Dispatch<S>,
     action: ToolbarAction,
     content: El,
 ) -> El {
-    el().key(key)
-        .size(24.0, 32.0)
+    zhiji_ui::hover_feedback(
+        el().key(key.into())
+            .size(24.0, 32.0)
+            .center()
+            .role("button")
+            .checked(selected)
+            .focusable(true)
+            .radius(4.0)
+            .hover(color(ColorToken::SurfaceHoverSoft)),
+    )
+    .press_scale(0.97)
+    .child(content)
+    .on_press(move |state: &mut S, tx: &mut rune::Tx| {
+        dispatch(state, action);
+        tx.instant();
+    })
+}
+
+/// 墨色按钮共用的 18×18 选中外框。
+fn swatch_frame(selected: bool, content: El) -> El {
+    el().size(18.0, 18.0)
         .center()
-        .role("button")
-        .checked(selected)
-        .focusable(true)
-        .radius(4.0)
-        .hover(color(ColorToken::SurfaceHoverSoft))
-        .hover_motion(
-            Curve::tween(0.12, Easing::EASE),
-            Curve::tween(0.12, Easing::EASE),
+        .border(
+            if selected { 1.0 } else { 0.0 },
+            color(ColorToken::InkPlaceholder),
         )
-        .press_scale(0.97)
         .child(content)
-        .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-            dispatch(state, action);
-            tx.instant();
-        })
+}
+
+/// 工具栏与色板内的纵向分隔线。
+fn toolbar_divider(height: f32, margin: f32) -> El {
+    el().size(1.0, height)
+        .mx(margin)
+        .fill(color(ColorToken::Divider))
 }
 
 /// 生成线宽或字号档位按钮，显示名称随当前工具变化。
@@ -119,48 +135,43 @@ fn tool_button<S: 'static>(
     key: &'static str,
 ) -> El {
     let selected = marking.tool() == tool;
-    el().key(key)
-        .size(36.0, 32.0)
-        .role("button")
-        .local_label(name)
-        .local_help(name)
-        .checked(selected)
-        .focusable(true)
-        .center()
-        .radius(5.0)
-        .hover(if selected {
-            rune::Color::TRANSPARENT
-        } else {
-            color(ColorToken::SurfaceHover)
-        })
-        .hover_motion(
-            Curve::tween(0.12, Easing::EASE),
-            Curve::tween(0.12, Easing::EASE),
-        )
-        .child(
-            el().size(30.0, 32.0)
-                .radius(5.0)
-                .fill(if selected {
-                    color(ColorToken::SurfaceActive)
-                } else {
-                    rune::Color::TRANSPARENT
-                })
-                .press(color(ColorToken::SurfacePressed))
-                .press_scale(0.97)
-                .center()
-                .a11y_hidden()
-                .child(icon(tool))
-                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-                    dispatch(state, ToolbarAction::Select(tool));
-                    tx.motion(rune::Spring::NONE);
-                    tx.color_motion(rune::Spring::NONE);
-                }),
-        )
-        .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-            dispatch(state, ToolbarAction::Select(tool));
-            tx.motion(rune::Spring::NONE);
-            tx.color_motion(rune::Spring::NONE);
-        })
+    let select = move |state: &mut S, tx: &mut rune::Tx| {
+        dispatch(state, ToolbarAction::Select(tool));
+        tx.motion(rune::Spring::NONE);
+        tx.color_motion(rune::Spring::NONE);
+    };
+    zhiji_ui::hover_feedback(
+        el().key(key)
+            .size(36.0, 32.0)
+            .role("button")
+            .local_label(name)
+            .local_help(name)
+            .checked(selected)
+            .focusable(true)
+            .center()
+            .radius(5.0)
+            .hover(if selected {
+                rune::Color::TRANSPARENT
+            } else {
+                color(ColorToken::SurfaceHover)
+            }),
+    )
+    .child(
+        el().size(30.0, 32.0)
+            .radius(5.0)
+            .fill(if selected {
+                color(ColorToken::SurfaceActive)
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .press(color(ColorToken::SurfacePressed))
+            .press_scale(0.97)
+            .center()
+            .a11y_hidden()
+            .child(icon(tool))
+            .on_press(select),
+    )
+    .on_press(select)
 }
 
 /// 构建墨色色样及名称，激活后交给标注状态应用。
@@ -172,14 +183,10 @@ fn color_button<S: 'static>(
 ) -> El {
     let selected = marking.ink() == ink;
     let name = t(ink.name());
-    let swatch = el()
-        .size(18.0, 18.0)
-        .center()
-        .border(
-            if selected { 1.0 } else { 0.0 },
-            color(ColorToken::InkPlaceholder),
-        )
-        .child(el().size(12.0, 12.0).fill(rune::Color::from(ink.rgb())));
+    let swatch = swatch_frame(
+        selected,
+        el().size(12.0, 12.0).fill(rune::Color::from(ink.rgb())),
+    );
     palette_button(
         format!("mark-color-{index}"),
         selected,
@@ -269,50 +276,36 @@ pub(crate) fn render<S: 'static>(
         .px(8.0)
         .center_y()
         .child(tools)
-        .child(
-            el().size(1.0, 18.0)
-                .mx(5.0)
-                .fill(color(ColorToken::Divider)),
-        )
-        .child(
-            command_button::<S>(
-                dispatch,
-                "mark-undo",
-                "撤销标记",
-                zhiji_ui::Icon::Undo,
-                ToolbarAction::Undo,
-                marking.can_undo(),
-            )
-            .mx(command_inset),
-        )
-        .child(
-            command_button::<S>(
-                dispatch,
-                "mark-redo",
-                "重做标记",
-                zhiji_ui::Icon::Redo,
-                ToolbarAction::Redo,
-                marking.can_redo(),
-            )
-            .mx(command_inset),
-        )
-        .child(
-            command_button::<S>(
-                dispatch,
-                "mark-clear",
-                "清空标记（可撤销）",
-                zhiji_ui::Icon::Delete,
-                ToolbarAction::Clear,
-                marking.can_clear(),
-            )
-            .mx(command_inset),
-        )
-        .child(more_button::<S>(dispatch).mx(command_inset));
-    controls = controls.child(
-        el().size(1.0, 18.0)
-            .mx(4.0)
-            .fill(color(ColorToken::Divider)),
-    );
+        .child(toolbar_divider(18.0, 5.0));
+    for (key, label, symbol, action, enabled) in [
+        (
+            "mark-undo",
+            "撤销标记",
+            zhiji_ui::Icon::Undo,
+            ToolbarAction::Undo,
+            marking.can_undo(),
+        ),
+        (
+            "mark-redo",
+            "重做标记",
+            zhiji_ui::Icon::Redo,
+            ToolbarAction::Redo,
+            marking.can_redo(),
+        ),
+        (
+            "mark-clear",
+            "清空标记（可撤销）",
+            zhiji_ui::Icon::Delete,
+            ToolbarAction::Clear,
+            marking.can_clear(),
+        ),
+    ] {
+        controls = controls
+            .child(command_button(dispatch, key, label, symbol, action, enabled).mx(command_inset));
+    }
+    controls = controls
+        .child(more_button::<S>(dispatch).mx(command_inset))
+        .child(toolbar_divider(18.0, 4.0));
     if let Some(feedback) = feedback {
         controls = controls.child(feedback.mx(4.0));
     }
@@ -358,11 +351,7 @@ pub(crate) fn palette<S: 'static>(
     for (index, weight) in Weight::ALL.into_iter().enumerate() {
         palette = palette.child(weight_button(marking, dispatch, weight, index).instant_changes());
     }
-    palette = palette.child(
-        el().size(1.0, 16.0)
-            .mx(5.0)
-            .fill(color(ColorToken::Divider)),
-    );
+    palette = palette.child(toolbar_divider(16.0, 5.0));
     for (index, ink) in Ink::ALL.into_iter().enumerate() {
         palette = palette.child(color_button(marking, dispatch, ink, index).instant_changes());
     }
@@ -382,28 +371,14 @@ pub(crate) fn palette<S: 'static>(
         )
     };
     palette = palette.child(
-        el().key("mark-custom-color")
-            .size(24.0, 32.0)
-            .center()
-            .role("button")
-            .local_label("自定义标注颜色")
-            .checked(custom_selected)
-            .focusable(true)
-            .radius(4.0)
-            .hover(color(ColorToken::SurfaceHoverSoft))
-            .child(
-                el().size(18.0, 18.0)
-                    .center()
-                    .border(
-                        if custom_selected { 1.0 } else { 0.0 },
-                        color(ColorToken::InkPlaceholder),
-                    )
-                    .child(custom_icon),
-            )
-            .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-                dispatch(state, ToolbarAction::CustomToggle);
-                tx.instant();
-            }),
+        palette_button(
+            "mark-custom-color",
+            custom_selected,
+            dispatch,
+            ToolbarAction::CustomToggle,
+            swatch_frame(custom_selected, custom_icon),
+        )
+        .local_label("自定义标注颜色"),
     );
     Some(palette.anchored("mark-tool-rectangle", Side::Top, Align::Center, 8.0))
 }
@@ -452,70 +427,69 @@ pub(crate) fn custom_picker<S: 'static>(
     })
     .build();
     let rgb = picker.rgb();
-    let panel = col()
-        .key("mark-custom-picker")
-        .w(258.0)
-        .padding(12.0)
-        .gap(12.0)
-        .fill(zhiji_ui::color(ColorToken::Canvas))
-        .radius(8.0)
-        .border(1.0, color(ColorToken::BorderSoft))
-        .shadow(3.0, 12.0, rune::Color::BLACK.alpha(0.15))
-        .child(plane)
-        .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(hue)
-                .child(zhiji_ui::color_preview(rgb.into(), 28)),
-        )
-        .child(
-            zhiji_ui::input(&picker.edit, zhiji_ui::font(13.0, 400.0))
-                .key("mark-custom-hex")
-                .size(234.0, 30.0)
-                .px(8.0)
-                .single_line()
-                .border(
-                    1.0,
-                    color(if picker.valid {
-                        ColorToken::Border
-                    } else {
-                        ColorToken::Error
-                    }),
-                )
-                .color(color(ColorToken::InkIcon))
-                .role("textbox")
-                .local_label("自定义颜色十六进制值")
-                .on_edit(edit)
-                .on_input_change(move |state: &mut S, tx| {
-                    dispatch(state, ToolbarAction::CustomText);
-                    tx.instant();
+    let panel = zhiji_ui::floating_surface(
+        col()
+            .key("mark-custom-picker")
+            .w(258.0)
+            .padding(12.0)
+            .gap(12.0),
+        8.0,
+    )
+    .child(plane)
+    .child(
+        row()
+            .gap(12.0)
+            .center_y()
+            .child(hue)
+            .child(zhiji_ui::color_preview(rgb.into(), 28)),
+    )
+    .child(
+        zhiji_ui::input(&picker.edit, zhiji_ui::font(13.0, 400.0))
+            .key("mark-custom-hex")
+            .size(234.0, 30.0)
+            .px(8.0)
+            .single_line()
+            .border(
+                1.0,
+                color(if picker.valid {
+                    ColorToken::Border
+                } else {
+                    ColorToken::Error
                 }),
-        )
-        .child(
-            el().key("mark-custom-apply")
-                .role("button")
-                .local_label("应用自定义颜色")
-                .disabled(!picker.valid)
-                .focusable(picker.valid)
-                .size(234.0, 30.0)
-                .center()
-                .radius(4.0)
-                .fill(color(ColorToken::SurfaceHover))
-                .child(crate::i18n::regular_label(
-                    "应用",
-                    13.0,
-                    if picker.valid {
-                        ColorToken::InkIcon
-                    } else {
-                        ColorToken::InkDisabledSoft
-                    },
-                ))
-                .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-                    dispatch(state, ToolbarAction::CustomApply);
-                    tx.instant();
-                }),
-        );
+            )
+            .color(color(ColorToken::InkIcon))
+            .role("textbox")
+            .local_label("自定义颜色十六进制值")
+            .on_edit(edit)
+            .on_input_change(move |state: &mut S, tx| {
+                dispatch(state, ToolbarAction::CustomText);
+                tx.instant();
+            }),
+    )
+    .child(
+        el().key("mark-custom-apply")
+            .role("button")
+            .local_label("应用自定义颜色")
+            .disabled(!picker.valid)
+            .focusable(picker.valid)
+            .size(234.0, 30.0)
+            .center()
+            .radius(4.0)
+            .fill(color(ColorToken::SurfaceHover))
+            .child(crate::i18n::regular_label(
+                "应用",
+                13.0,
+                if picker.valid {
+                    ColorToken::InkIcon
+                } else {
+                    ColorToken::InkDisabledSoft
+                },
+            ))
+            .on_press(move |state: &mut S, tx: &mut rune::Tx| {
+                dispatch(state, ToolbarAction::CustomApply);
+                tx.instant();
+            }),
+    );
     Some(
         panel
             .anchored("mark-custom-color", Side::Top, Align::End, 8.0)

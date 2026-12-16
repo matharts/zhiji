@@ -48,11 +48,11 @@ impl Cache {
 
     /// 按当前标注数量与主题准备缓存槽位。
     fn prepare(&mut self, len: usize, night: bool) {
-        if self.night != night || self.entries.len() != len {
+        if self.night != night {
             self.entries.clear();
-            self.entries.resize_with(len, || None);
             self.night = night;
         }
+        self.prepare_len(len);
     }
 
     /// 边界缓存不依赖主题，只按标注数量调整槽位。
@@ -205,50 +205,48 @@ fn mark_nodes(mark: &Mark, night: bool) -> Vec<El> {
             value,
             size,
         } => {
+            let text_node = |pos: [f32; 2], fill| {
+                text(value.clone())
+                    .font(text_style(*size))
+                    .color(fill)
+                    .w(SIZE - origin[0])
+                    .absolute(pos[0], pos[1])
+            };
             let mut nodes = Vec::with_capacity(if outline { 5 } else { 1 });
             if outline {
                 let halo = ColorToken::AnnotationHalo.resolve(false);
                 for [dx, dy] in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
-                    nodes.push(
-                        text(value.clone())
-                            .font(text_style(*size))
-                            .color(halo)
-                            .w(SIZE - origin[0])
-                            .absolute(origin[0] + dx, origin[1] + dy)
-                            .a11y_hidden(),
-                    );
+                    nodes.push(text_node([origin[0] + dx, origin[1] + dy], halo).a11y_hidden());
                 }
             }
-            nodes.push(
-                text(value.clone())
-                    .font(text_style(*size))
-                    .color(color)
-                    .w(SIZE - origin[0])
-                    .absolute(origin[0], origin[1]),
-            );
+            nodes.push(text_node(*origin, color));
             nodes
         }
         _ => {
+            let canvas_node = |shape| {
+                canvas(shape)
+                    .size(SIZE, SIZE)
+                    .absolute(0.0, 0.0)
+                    .a11y_hidden()
+            };
             let mut nodes = Vec::with_capacity(if outline { 2 } else { 1 });
             if outline && let Some(halo) = shape(mark, true) {
-                nodes.push(
-                    canvas(halo)
-                        .size(SIZE, SIZE)
-                        .absolute(0.0, 0.0)
-                        .a11y_hidden(),
-                );
+                nodes.push(canvas_node(halo));
             }
             if let Some(shape) = shape(mark, false) {
-                nodes.push(
-                    canvas(shape)
-                        .size(SIZE, SIZE)
-                        .absolute(0.0, 0.0)
-                        .a11y_hidden(),
-                );
+                nodes.push(canvas_node(shape));
             }
             nodes
         }
     }
+}
+
+/// 构造裁切到命盘尺寸的标注覆盖层容器。
+fn annotation_layer() -> El {
+    el().key("annotation-layer")
+        .size(SIZE, SIZE)
+        .absolute(0.0, 0.0)
+        .clip_rounded(0.0)
 }
 
 /// 按层叠顺序向命盘追加标注，必要时先绘制夜间可读性描边。
@@ -261,11 +259,7 @@ pub(crate) fn annotate<'a>(
     if marks.peek().is_none() {
         return board;
     }
-    let mut layer = el()
-        .key("annotation-layer")
-        .size(SIZE, SIZE)
-        .absolute(0.0, 0.0)
-        .clip_rounded(0.0);
+    let mut layer = annotation_layer();
     for mark in marks {
         for node in mark_nodes(mark, night) {
             layer = layer.child(node);
@@ -285,11 +279,7 @@ pub(crate) fn annotate_cached(board: El, marking: &Marking, night: bool) -> El {
     if !has_visible && marking.preview().is_none() {
         return board;
     }
-    let mut layer = el()
-        .key("annotation-layer")
-        .size(SIZE, SIZE)
-        .absolute(0.0, 0.0)
-        .clip_rounded(0.0);
+    let mut layer = annotation_layer();
     let mut cache = marking.annotation_cache.borrow_mut();
     cache.prepare(marking.marks().len(), night);
     for (index, mark) in visible.iter().enumerate() {

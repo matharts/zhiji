@@ -17,136 +17,94 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
         .w_full()
         .equal_columns(4)
         .gap(20.0);
-    for (key, name) in [
-        (PillarKey::Year, "year"),
-        (PillarKey::Month, "month"),
-        (PillarKey::Day, "day"),
-        (PillarKey::Hour, "hour"),
-    ] {
+    for key in PillarKey::ALL {
+        let (name, title) = (key.id(), key.title());
         let pillar = pillars.pillar(key);
         let heading = col()
             .w_full()
             .h(50.0)
             .gap(6.0)
             .items_center()
-            .child(el().w_full().h(20.0).center().child(label(
-                key.title(),
-                14.0,
-                ColorToken::InkBody,
-            )))
+            .child(
+                el().w_full()
+                    .h(20.0)
+                    .center()
+                    .child(label(title, 14.0, ColorToken::InkBody)),
+            )
             .child(
                 el().w_full()
                     .h(24.0)
                     .equal_columns(2)
                     .gap(8.0)
                     .child(el().w_full().h(24.0).center().child(label(
-                        pillar.stem.map_or("", |value| value.name()),
+                        pillar.stem.map_or("", Stem::name),
                         16.0,
                         ColorToken::Accent,
                     )))
                     .child(el().w_full().h(24.0).center().child(label(
-                        pillar.branch.map_or("", |value| value.name()),
+                        pillar.branch.map_or("", Branch::name),
                         16.0,
                         ColorToken::Accent,
                     ))),
             );
-        let mut stems = col()
-            .key(format!("pillar-{name}-stems"))
-            .w_full()
-            .padding(2.0)
-            .gap(1.0)
-            .radius(6.0)
-            .fill(color(ColorToken::Window))
-            .role("radiogroup")
-            .local_label(format!("{}天干", key.title()))
-            .focus_group();
-        for index in 0..10 {
-            let stem = Stem::from_index(index).expect("ten stems");
-            stems = stems.child(
-                ChoiceOption::new(
+        let stem_enabled = pillars.stem_enabled(key);
+        let stems = pillar_part_column(
+            "天干",
+            format!("pillar-{name}-stems"),
+            format!("{title}天干"),
+            (0..10).map(|index| {
+                let stem = Stem::from_index(index).expect("ten stems");
+                pillar_option::<S>(
                     format!("pillar-{name}-stem-{index}"),
                     stem.name(),
                     pillar.stem == Some(stem),
+                    !stem_enabled,
+                    format!("{title}天干 {}", stem.name()),
+                    move |source| source.choose_stem(key, stem),
                 )
-                .size(1.0, 24.0)
-                .fill_width()
-                .borderless()
-                .disabled(!pillars.stem_enabled(key))
-                .label(t(format!("{}天干 {}", key.title(), stem.name())))
-                .on_select_tx(move |state: &mut S, tx| {
-                    let source = state.input_editor_mut();
-                    source.dismiss_popup();
-                    source.choose_stem(key, stem);
-                    source.draft.status.clear();
-                    tx.instant();
-                })
-                .build(),
-            );
-        }
-        let mut branches = col()
-            .key(format!("pillar-{name}-branches"))
-            .w_full()
-            .padding(2.0)
-            .gap(1.0)
-            .radius(6.0)
-            .fill(color(ColorToken::Window))
-            .role("radiogroup")
-            .local_label(format!("{}地支", key.title()))
-            .focus_group();
-        for index in 0..12 {
-            let branch = Branch::from_index(index).expect("twelve branches");
-            branches = branches.child(
-                ChoiceOption::new(
+            }),
+        );
+        let branches = pillar_part_column(
+            "地支",
+            format!("pillar-{name}-branches"),
+            format!("{title}地支"),
+            (0..12).map(|index| {
+                let branch = Branch::from_index(index).expect("twelve branches");
+                pillar_option::<S>(
                     format!("pillar-{name}-branch-{index}"),
                     branch.name(),
                     pillar.branch == Some(branch),
+                    !pillars.branch_enabled(key, branch),
+                    format!("{title}地支 {}", branch.name()),
+                    move |source| source.choose_branch(key, branch),
                 )
-                .size(1.0, 24.0)
-                .fill_width()
-                .borderless()
-                .disabled(!pillars.branch_enabled(key, branch))
-                .label(t(format!("{}地支 {}", key.title(), branch.name())))
-                .on_select_tx(move |state: &mut S, tx| {
-                    let source = state.input_editor_mut();
-                    source.dismiss_popup();
-                    source.choose_branch(key, branch);
-                    source.draft.status.clear();
-                    tx.instant();
-                })
-                .build(),
-            );
-        }
+            }),
+        );
         columns = columns.child(
             col().w_full().child(heading).child(el().h(12.0)).child(
                 el().w_full()
                     .equal_columns(2)
                     .gap(8.0)
-                    .child(
-                        col()
-                            .w_full()
-                            .child(el().w_full().h(20.0).center().child(regular_label(
-                                "天干",
-                                13.0,
-                                ColorToken::InkHint,
-                            )))
-                            .child(el().h(8.0))
-                            .child(stems),
-                    )
-                    .child(
-                        col()
-                            .w_full()
-                            .child(el().w_full().h(20.0).center().child(regular_label(
-                                "地支",
-                                13.0,
-                                ColorToken::InkHint,
-                            )))
-                            .child(el().h(8.0))
-                            .child(branches),
-                    ),
+                    .child(stems)
+                    .child(branches),
             ),
         );
     }
     let current = pillars.cycle_index();
+    let cycle_nav = |key: &'static str, target: Option<YearCycle>, disabled: bool, delta: i16| {
+        Button::new(key, target.map_or_else(|| "—".into(), YearCycle::label))
+            .size(column_width, 32.0)
+            .disabled(disabled)
+            .on_press_tx(move |state: &mut S, tx| {
+                let source = state.input_editor_mut();
+                source.dismiss_popup();
+                source.move_cycle(delta);
+                source.draft.status.clear();
+                tx.instant();
+            })
+            .build()
+            .fill(color(ColorToken::Window))
+    };
     let range = row()
         .key("pillar-query-range")
         .w_full()
@@ -158,26 +116,12 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
                 .w(column_width)
                 .center(),
         )
-        .child(
-            Button::new(
-                "pillar-cycle-prev",
-                current
-                    .checked_sub(1)
-                    .and_then(YearCycle::at)
-                    .map_or_else(|| "—".into(), YearCycle::label),
-            )
-            .size(column_width, 32.0)
-            .disabled(current == YearCycle::FIRST)
-            .on_press_tx(|state: &mut S, tx| {
-                let source = state.input_editor_mut();
-                source.dismiss_popup();
-                source.move_cycle(-1);
-                source.draft.status.clear();
-                tx.instant();
-            })
-            .build()
-            .fill(color(ColorToken::Window)),
-        )
+        .child(cycle_nav(
+            "pillar-cycle-prev",
+            current.checked_sub(1).and_then(YearCycle::at),
+            current == YearCycle::FIRST,
+            -1,
+        ))
         .child(
             DropdownTrigger::new(
                 "pillar-cycle-trigger",
@@ -201,23 +145,12 @@ pub(super) fn render<S: InputEditorHost>(state: &S, width: f32) -> El {
             .fill(color(ColorToken::AccentSurface))
             .hover(color(ColorToken::AccentSurfaceHover)),
         )
-        .child(
-            Button::new(
-                "pillar-cycle-next",
-                YearCycle::at(current + 1).map_or_else(|| "—".into(), YearCycle::label),
-            )
-            .size(column_width, 32.0)
-            .disabled(current == YearCycle::LAST)
-            .on_press_tx(|state: &mut S, tx| {
-                let source = state.input_editor_mut();
-                source.dismiss_popup();
-                source.move_cycle(1);
-                source.draft.status.clear();
-                tx.instant();
-            })
-            .build()
-            .fill(color(ColorToken::Window)),
-        );
+        .child(cycle_nav(
+            "pillar-cycle-next",
+            YearCycle::at(current + 1),
+            current == YearCycle::LAST,
+            1,
+        ));
     col()
         .key("date-panel-pillars")
         .transition(rune::Transition::none())
@@ -232,6 +165,20 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
     let pillars = &state.input_editor().draft.pillars;
     let width = 435.0_f32.min(inner_width);
     let start = pillars.cycle_page_start();
+    let page_nav =
+        |key: &'static str, title: &'static str, next: bool, disabled: bool, delta: i16| {
+            super::page_button(key, title, next, disabled)
+                .size(28.0)
+                .on_press_tx(move |state: &mut S, tx| {
+                    state
+                        .input_editor_mut()
+                        .draft
+                        .pillars
+                        .move_cycle_page(delta);
+                    tx.instant();
+                })
+                .build()
+        };
     let header = row()
         .w_full()
         .h(28.0)
@@ -241,34 +188,20 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
         .child(
             row()
                 .gap(4.0)
-                .child(
-                    super::page_button(
-                        "pillar-page-prev",
-                        "前六组",
-                        false,
-                        start == YearCycle::FIRST,
-                    )
-                    .size(28.0)
-                    .on_press_tx(|state: &mut S, tx| {
-                        state.input_editor_mut().draft.pillars.move_cycle_page(-1);
-                        tx.instant();
-                    })
-                    .build(),
-                )
-                .child(
-                    super::page_button(
-                        "pillar-page-next",
-                        "后六组",
-                        true,
-                        start + 5 >= YearCycle::LAST,
-                    )
-                    .size(28.0)
-                    .on_press_tx(|state: &mut S, tx| {
-                        state.input_editor_mut().draft.pillars.move_cycle_page(1);
-                        tx.instant();
-                    })
-                    .build(),
-                ),
+                .child(page_nav(
+                    "pillar-page-prev",
+                    "前六组",
+                    false,
+                    start == YearCycle::FIRST,
+                    -1,
+                ))
+                .child(page_nav(
+                    "pillar-page-next",
+                    "后六组",
+                    true,
+                    start + 5 >= YearCycle::LAST,
+                    1,
+                )),
         );
     let mut grid = CalendarGrid::new("pillar-cycle-grid", t("甲子年份组"))
         .columns(3)
@@ -298,20 +231,10 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
             })),
         );
     }
-    col()
-        .key("pillar-year-picker")
-        .instant_changes()
-        .transition(super::surface_motion(
-            if below { -4.0 } else { 4.0 },
-            0.97,
-            if below { 0.0 } else { 1.0 },
-        ))
+    super::popup_surface::<S>("pillar-year-picker", below, 0.97, 9.0, 0.16)
         .w(width)
         .padding(19.0)
         .gap(12.0)
-        .radius(9.0)
-        .fill(color(ColorToken::Canvas))
-        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.16))
         .child(header)
         .child(grid.build())
         .child(
@@ -326,6 +249,61 @@ pub(super) fn popup<S: InputEditorHost>(state: &S, inner_width: f32, below: bool
             ),
         )
         .anchored("pillar-cycle-trigger", Side::Top, Align::Center, 8.0)
-        .on_press(|_: &mut S| {})
         .focus_return("pillar-cycle-trigger")
+}
+
+/// 构建单个天干或地支选项，选中后关闭弹层并清除状态提示。
+fn pillar_option<S: InputEditorHost>(
+    key: String,
+    text: &'static str,
+    selected: bool,
+    disabled: bool,
+    accessible: String,
+    choose: impl Fn(&mut crate::workspace::input::InputEditor) -> bool + 'static,
+) -> El {
+    ChoiceOption::new(key, text, selected)
+        .size(1.0, 24.0)
+        .fill_width()
+        .borderless()
+        .disabled(disabled)
+        .label(t(accessible))
+        .on_select_tx(move |state: &mut S, tx| {
+            let source = state.input_editor_mut();
+            source.dismiss_popup();
+            choose(source);
+            source.draft.status.clear();
+            tx.instant();
+        })
+        .build()
+}
+
+/// 构建单柱下天干或地支的标题与单选列。
+fn pillar_part_column(
+    heading: &'static str,
+    key: String,
+    accessible: String,
+    items: impl IntoIterator<Item = El>,
+) -> El {
+    let mut group = col()
+        .key(key)
+        .w_full()
+        .padding(2.0)
+        .gap(1.0)
+        .radius(6.0)
+        .fill(color(ColorToken::Window))
+        .role("radiogroup")
+        .local_label(accessible)
+        .focus_group();
+    for item in items {
+        group = group.child(item);
+    }
+    col()
+        .w_full()
+        .child(el().w_full().h(20.0).center().child(regular_label(
+            heading,
+            13.0,
+            ColorToken::InkHint,
+        )))
+        .child(el().h(8.0))
+        .child(group)
 }

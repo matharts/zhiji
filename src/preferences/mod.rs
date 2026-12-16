@@ -6,6 +6,7 @@ pub(crate) mod persistence;
 pub(crate) mod settings;
 pub(crate) mod view;
 
+#[repr(usize)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Category {
     #[default]
@@ -17,13 +18,8 @@ pub(crate) enum Category {
 
 impl Category {
     /// 返回设置分类在导航中的固定顺序。
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::General => 0,
-            Self::Appearance => 1,
-            Self::Chart => 2,
-            Self::About => 3,
-        }
+    pub(crate) const fn index(self) -> usize {
+        self as usize
     }
 }
 

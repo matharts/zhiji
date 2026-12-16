@@ -99,24 +99,18 @@ fn timestamp(value: CivilDateTime) -> Result<i64> {
         return Err(Error::UnsupportedDate(UnsupportedReason::PillarRange));
     }
     Ok(i64::from(value.date.julian_day_number()) * DAY
-        + i64::from(value.time.hour()) * 3600
-        + i64::from(value.time.minute()) * 60
-        + i64::from(value.time.second()))
+        + i64::from(value.time.seconds_since_midnight()))
 }
 
 /// 将儒略日基准秒数还原为前推格里高利历字段。
 fn datetime(value: i64) -> Result<CivilDateTime> {
-    let seconds = value.rem_euclid(DAY);
+    let seconds = value.rem_euclid(DAY) as u32;
     Ok(CivilDateTime {
         date: SolarDate::from_jdn(
             value.div_euclid(DAY) as i32,
             CivilCalendar::ProlepticGregorian,
         )?,
-        time: TimeOfDay::new(
-            (seconds / 3600) as u8,
-            (seconds % 3600 / 60) as u8,
-            (seconds % 60) as u8,
-        )?,
+        time: TimeOfDay::from_seconds_since_midnight(seconds)?,
     })
 }
 
@@ -156,9 +150,14 @@ fn terms(native_year: i32) -> Result<Vec<Jie>> {
     Ok(out)
 }
 
+/// 将年份映射为 0 至 59 的六十甲子序数。
+fn year_ganzhi(year: i32) -> u8 {
+    (year - 1984).rem_euclid(60) as u8
+}
+
 /// 按节气记录得到同时生效的年月柱。
 fn year_month(boundary: &Jie) -> (Ganzhi, Ganzhi) {
-    let y = (boundary.pillar_year - 1984).rem_euclid(60) as u8;
+    let y = year_ganzhi(boundary.pillar_year);
     let m = ((i32::from(y % 10 % 5) * 12 + 2 + boundary.month).rem_euclid(60)) as u8;
     (Ganzhi(y), Ganzhi(m))
 }
@@ -388,7 +387,7 @@ pub fn reverse_birth_pillars_cancellable(
         let year = date.year();
         if ![-1, 0, 1]
             .into_iter()
-            .any(|shift| (year + shift - 1984).rem_euclid(60) == i32::from(target.year.index()))
+            .any(|shift| year_ganzhi(year + shift) == target.year.index())
         {
             continue;
         }
@@ -496,8 +495,8 @@ pub fn reverse_four_pillars(
         }
         let native = backend::native_day(jdn)?;
         let native_year = native.get_year() as i32;
-        if (native_year - 1984).rem_euclid(60) != i32::from(target.year.index())
-            && (native_year - 1 - 1984).rem_euclid(60) != i32::from(target.year.index())
+        if year_ganzhi(native_year) != target.year.index()
+            && year_ganzhi(native_year - 1) != target.year.index()
         {
             continue;
         }

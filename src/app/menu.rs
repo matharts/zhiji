@@ -7,7 +7,6 @@ use super::AppState;
 pub(super) struct MenuState {
     available: bool,
     files_available: bool,
-    export_available: bool,
     two_columns: bool,
     has_path: bool,
     chinese_variant: crate::i18n::ChineseVariant,
@@ -16,13 +15,9 @@ pub(super) struct MenuState {
 impl MenuState {
     /// 捕获菜单可用性和勾选值，作为最小菜单更新依据。
     fn capture(state: &AppState) -> Self {
-        let available = state.workspace_commands_available();
         Self {
-            available,
+            available: state.workspace_commands_available(),
             files_available: state.file_commands_available(),
-            export_available: available
-                && !state.document.is_busy()
-                && !state.tasks.export.is_busy(),
             two_columns: state.workspace.layout().two_columns,
             has_path: state.document.path().is_some(),
             chinese_variant: state.workspace.chinese_variant(),
@@ -31,6 +26,9 @@ impl MenuState {
 
     /// 从状态快照生成菜单条目、快捷键、可用性和布局勾选。
     fn items(self) -> Vec<MenuItem<AppState>> {
+        let file_item = |id, title, shortcut, action: fn(&mut AppState, &mut Tx)| {
+            item(id, title, Some("文件"), Some(shortcut), action).enabled(self.files_available)
+        };
         // 应用菜单分隔线由平台适配器管理，不能删除 Rune 注册并负责移除的分隔线。
         vec![
             item(
@@ -56,51 +54,29 @@ impl MenuState {
                 Some("cmd+q"),
                 AppState::request_quit,
             ),
-            item(
-                "new",
-                "新建草稿",
-                Some("文件"),
-                Some("cmd+n"),
-                AppState::menu_new,
-            )
-            .enabled(self.files_available),
-            item(
-                "open",
-                "打开草稿…",
-                Some("文件"),
-                Some("cmd+o"),
-                AppState::menu_open,
-            )
-            .enabled(self.files_available),
-            item(
+            file_item("new", "新建草稿", "cmd+n", |s, tx| {
+                s.run_file_menu_command(AppState::request_new_draft, tx)
+            }),
+            file_item("open", "打开草稿…", "cmd+o", |s, tx| {
+                s.run_file_menu_command(AppState::request_open_draft, tx)
+            }),
+            file_item(
                 "save",
                 if self.has_path {
                     "保存草稿"
                 } else {
                     "保存草稿…"
                 },
-                Some("文件"),
-                Some("cmd+s"),
-                AppState::menu_save,
-            )
-            .enabled(self.files_available),
-            item(
-                "save-as",
-                "另存为…",
-                Some("文件"),
-                Some("cmd+shift+s"),
-                AppState::menu_save_as,
-            )
-            .enabled(self.files_available),
+                "cmd+s",
+                |s, tx| s.run_file_menu_command(AppState::request_save_draft, tx),
+            ),
+            file_item("save-as", "另存为…", "cmd+shift+s", |s, tx| {
+                s.run_file_menu_command(AppState::request_save_as, tx)
+            }),
             MenuItem::separator().menu(crate::i18n::t("文件")),
-            item(
-                "export",
-                "导出图片…",
-                Some("文件"),
-                Some("cmd+shift+e"),
-                AppState::menu_export,
-            )
-            .enabled(self.export_available),
+            file_item("export", "导出图片…", "cmd+shift+e", |s, tx| {
+                s.run_file_menu_command(AppState::request_export, tx)
+            }),
             item(
                 "single-column",
                 "单列布局",
@@ -177,19 +153,20 @@ impl AppState {
             return;
         };
         let snapshot = MenuState::capture(self);
+        use crate::diagnostics::{DiagnosticEvent, PlatformFailure};
         if self.menu_state != Some(snapshot) {
             match handle.set_menu(snapshot.items()) {
                 Ok(()) => self.menu_state = Some(snapshot),
                 Err(_) => {
-                    crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
-                        crate::diagnostics::PlatformFailure::MenuUpdate,
-                    ))
+                    crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
+                        PlatformFailure::MenuUpdate,
+                    ));
                 }
             }
         }
         if !handle.take_menu_errors().is_empty() {
-            crate::diagnostics::record(crate::diagnostics::DiagnosticEvent::PlatformFailed(
-                crate::diagnostics::PlatformFailure::MenuInstall,
+            crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
+                PlatformFailure::MenuInstall,
             ));
         }
         #[cfg(target_os = "macos")]
@@ -198,62 +175,32 @@ impl AppState {
 
     /// 在菜单允许交互时重开窗口并显示设置。
     pub(crate) fn show_settings(&mut self, tx: &mut Tx) {
-        if !MenuState::capture(self).available {
+        if !self.workspace_commands_available() {
             return;
         }
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.open_window();
         self.workspace.show_settings();
         tx.animated();
     }
 
     /// 应用菜单请求的列数并安排布局动画。
     fn set_menu_columns(&mut self, two_columns: bool, tx: &mut Tx) {
-        if !MenuState::capture(self).available {
+        if !self.workspace_commands_available() {
             return;
         }
         self.workspace.set_columns(two_columns);
         tx.animated();
     }
 
-    /// 菜单可用时显示窗口并新建空白草稿。
-    pub(crate) fn menu_new(&mut self, tx: &mut Tx) {
-        self.run_file_menu_command(AppState::request_new_draft, tx);
-    }
-
-    /// 菜单可用时显示窗口并调用打开草稿入口。
-    pub(crate) fn menu_open(&mut self, tx: &mut Tx) {
-        self.run_file_menu_command(AppState::request_open_draft, tx);
-    }
-
-    /// 菜单可用时显示窗口并请求普通保存。
-    pub(crate) fn menu_save(&mut self, tx: &mut Tx) {
-        self.run_file_menu_command(AppState::request_save_draft, tx);
-    }
-
-    /// 菜单可用时显示窗口并请求另存为。
-    pub(crate) fn menu_save_as(&mut self, tx: &mut Tx) {
-        self.run_file_menu_command(AppState::request_save_as, tx);
-    }
-
     /// 菜单和快捷键执行普通文件命令前恢复窗口，可用性由文件流程决定。
-    fn run_file_menu_command(&mut self, command: fn(&mut AppState, &mut Tx), tx: &mut Tx) {
+    pub(super) fn run_file_menu_command(
+        &mut self,
+        command: fn(&mut AppState, &mut Tx),
+        tx: &mut Tx,
+    ) {
         if self.file_commands_available() {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
+            self.open_window();
             command(self, tx);
-        }
-    }
-
-    /// 菜单可用时显示窗口并请求图片导出。
-    pub(crate) fn menu_export(&mut self, tx: &mut Tx) {
-        if MenuState::capture(self).export_available {
-            if let Some(handle) = &self.app_handle {
-                handle.open();
-            }
-            self.request_export(tx);
         }
     }
 }

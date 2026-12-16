@@ -112,6 +112,15 @@ impl Weight {
         }
     }
 
+    /// 按是否为荧光笔返回对应基础描边宽度。
+    pub(crate) fn stroke_for(self, highlighter: bool) -> f32 {
+        if highlighter {
+            self.highlighter_stroke()
+        } else {
+            self.stroke()
+        }
+    }
+
     /// 返回线宽档位的中文名称。
     pub(crate) fn name(self) -> &'static str {
         match self {

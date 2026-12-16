@@ -21,11 +21,8 @@ const CHINESE_VARIANT_OPTIONS: [(&str, &str, ChineseVariant); 2] = [
 /// 组合外观、动效、字号、盘面配色和来因印章设置。
 pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
     let preferences = state.preferences();
-    col()
+    super::card()
         .transition(Transition::none())
-        .w_full()
-        .radius(8.0)
-        .fill(color(ColorToken::SurfaceTint))
         .child(option_row::<S, _>(
             "界面外观",
             "setting-appearance",
@@ -35,7 +32,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
                 ("dark", "深色", AppearanceMode::Dark),
             ],
             preferences.workspace.appearance,
-            preferences.workspace.appearance.index(),
             PreferenceChange::Appearance,
         ))
         .child(option_row::<S, _>(
@@ -47,7 +43,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
                 ("off", "关闭", MotionMode::Off),
             ],
             preferences.workspace.motion,
-            preferences.workspace.motion.index(),
             PreferenceChange::Motion,
         ))
         .child(option_row::<S, _>(
@@ -59,7 +54,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
                 ("large", "125%", UiScale::Large),
             ],
             preferences.workspace.ui_scale,
-            preferences.workspace.ui_scale.index(),
             PreferenceChange::UiScale,
         ))
         .child(option_row::<S, _>(
@@ -67,7 +61,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             "setting-chinese-variant",
             &CHINESE_VARIANT_OPTIONS,
             preferences.workspace.chinese_variant,
-            preferences.workspace.chinese_variant.index(),
             PreferenceChange::ChineseVariant,
         ))
         .child(option_row::<S, _>(
@@ -75,7 +68,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
             "setting-chart-chinese-variant",
             &CHINESE_VARIANT_OPTIONS,
             preferences.workspace.chart_chinese_variant,
-            preferences.workspace.chart_chinese_variant.index(),
             PreferenceChange::ChartChineseVariant,
         ))
         .child(option_row::<S, _>(
@@ -86,7 +78,6 @@ pub(super) fn render<S: PreferencesHost + ColorEditorHost>(state: &S) -> El {
                 ("inline", "线身内", InwardLabelPosition::Inline),
             ],
             preferences.workspace.inward_label_position,
-            usize::from(preferences.workspace.inward_label_position == InwardLabelPosition::Inline),
             PreferenceChange::InwardLabelPosition,
         ))
         .child(

@@ -49,29 +49,17 @@ pub(crate) fn render<S: PreferencesHost + AboutHost + ColorEditorHost>(
     state: &S,
     reduced_motion: bool,
 ) -> El {
-    let content = match state.settings_category() {
-        Category::General => col()
-            .key("settings-general")
-            .w_full()
-            .transition(Transition::none())
-            .child(general_options(state)),
-        Category::Appearance => col()
-            .key("settings-appearance")
-            .w_full()
-            .transition(Transition::none())
-            .child(appearance::render(state)),
-        Category::Chart => col()
-            .key("settings-chart")
-            .w_full()
-            .transition(Transition::none())
-            .child(chart_options(state)),
-        Category::About => col()
-            .key("settings-about")
-            .w_full()
-            .instant_changes()
-            .transition(Transition::none())
-            .child(about::render(state, reduced_motion)),
+    let (key, body, instant) = match state.settings_category() {
+        Category::General => ("settings-general", general_options(state), false),
+        Category::Appearance => ("settings-appearance", appearance::render(state), false),
+        Category::Chart => ("settings-chart", chart_options(state), false),
+        Category::About => ("settings-about", about::render(state, reduced_motion), true),
     };
+    let mut content = col().key(key).w_full().transition(Transition::none());
+    if instant {
+        content = content.instant_changes();
+    }
+    let content = content.child(body);
     col()
         .key("settings-panel")
         .transition(Transition::none())
@@ -154,14 +142,19 @@ fn categories<S: PreferencesHost>(state: &S) -> El {
     categories
 }
 
-/// 组合导出倍率、布局恢复和恢复默认等常规偏好。
-fn general_options<S: PreferencesHost>(state: &S) -> El {
-    let preferences = state.preferences();
+/// 设置页共用的浅色卡片容器。
+pub(super) fn card() -> El {
     col()
-        .transition(Transition::none())
         .w_full()
         .radius(8.0)
         .fill(color(ColorToken::SurfaceTint))
+}
+
+/// 组合导出倍率、布局恢复和恢复默认等常规偏好。
+fn general_options<S: PreferencesHost>(state: &S) -> El {
+    let preferences = state.preferences();
+    card()
+        .transition(Transition::none())
         .child(option_row::<S, _>(
             "图片倍率",
             "setting-export-scale",
@@ -171,7 +164,6 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
                 ("ultra", "3×", ExportScale::Ultra),
             ],
             preferences.workspace.export_scale,
-            preferences.workspace.export_scale.index(),
             PreferenceChange::ExportScale,
         ))
         .child(bool_option_row::<S>(
@@ -190,11 +182,8 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
 /// 组合取数方式、换日规则和显示记忆偏好。
 fn chart_options<S: PreferencesHost>(state: &S) -> El {
     let preferences = state.preferences();
-    col()
+    card()
         .transition(Transition::none())
-        .w_full()
-        .radius(8.0)
-        .fill(color(ColorToken::SurfaceTint))
         .child(option_row::<S, _>(
             "默认取数方式",
             "setting-date-mode",
@@ -204,7 +193,6 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
                 ("pillars", "干支反推", DateModePreference::Pillars),
             ],
             preferences.workspace.date_mode,
-            preferences.workspace.date_mode.index(),
             PreferenceChange::DateMode,
         ))
         .child(option_row::<S, _>(
@@ -212,7 +200,6 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
             "setting-late",
             &[("false", "当天", false), ("true", "次日", true)],
             preferences.late_zi_next,
-            usize::from(preferences.late_zi_next),
             PreferenceChange::LateZiNext,
         ))
         .child(option_row::<S, _>(
@@ -220,7 +207,6 @@ fn chart_options<S: PreferencesHost>(state: &S) -> El {
             "setting-pillar-day",
             &[("false", "0 点", false), ("true", "23 点", true)],
             preferences.pillar_day_start_zi,
-            usize::from(preferences.pillar_day_start_zi),
             PreferenceChange::PillarDayStartZi,
         ))
         .child(bool_option_row::<S>(
@@ -311,7 +297,6 @@ pub(super) fn bool_option_row<S: PreferencesHost + 'static>(
         key_prefix,
         &[("off", "关闭", false), ("on", "开启", true)],
         selected,
-        usize::from(selected),
         change,
     )
 }
@@ -322,13 +307,13 @@ pub(super) fn option_row<S, T>(
     key_prefix: &'static str,
     options: &[(&'static str, &'static str, T)],
     selected: T,
-    selected_index: usize,
     change: fn(T) -> PreferenceChange,
 ) -> El
 where
     S: PreferencesHost + 'static,
     T: Copy + PartialEq + 'static,
 {
+    let selected_index = options.iter().position(|(_, _, value)| *value == selected);
     let three = options.len() == 3;
     let (width, item_width, indicator_width, pitch) = if three {
         (198.0, 63.0, 63.0, 65.0)
@@ -342,7 +327,7 @@ where
         .columns(options.len())
         .sized_selection_indicator(
             format!("{key_prefix}-indicator"),
-            Some(selected_index),
+            selected_index,
             SelectionIndicator {
                 radius: 4.0,
                 width: indicator_width,

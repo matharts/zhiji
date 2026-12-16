@@ -123,6 +123,10 @@ impl Branch {
         // 地支从子开始编号，命盘数组则从寅开始。
         (self.0 as usize + 10) % 12
     }
+    /// 按寅宫为 0 的顺序构造地支，与 `palace_index` 互逆。
+    const fn from_palace_index(index: usize) -> Self {
+        Self(((index + 2) % 12) as u8)
+    }
 }
 
 impl FromStr for Branch {
@@ -256,7 +260,7 @@ pub fn natal_foundation(
             .zip(hour)
             .map(|(month, hour)| wrap(month.0 as i32 - 1 - hour.0 as i32))
     });
-    let main = main_index.map(|index| Branch(((index + 2) % 12) as u8));
+    let main = main_index.map(Branch::from_palace_index);
     let five_element = stem
         .zip(main)
         .map(|(stem, branch)| FIVE_ELEMENTS[stem.0 as usize % 5][branch.0 as usize / 2]);
@@ -345,8 +349,7 @@ pub fn calculate(input: &Input) -> Chart {
     let yearly_names = names_for(yearly_index, &YEARLY_NAMES);
     let five_element = foundation.five_element;
     let direction = input.stem.map(|stem| {
-        let gender = if input.gender == Gender::Male { 1 } else { 0 };
-        if gender == (stem.0 + 1) % 2 {
+        if (input.gender == Gender::Male) == (stem.0 % 2 == 0) {
             Direction::Forward
         } else {
             Direction::Reverse
@@ -434,22 +437,22 @@ pub fn calculate(input: &Input) -> Chart {
     }
 
     let palaces = std::array::from_fn(|i| {
-        let branch = Branch(((i + 2) % 12) as u8);
+        let branch = Branch::from_palace_index(i);
         let yearly_age = yearly_start.and_then(|(start, start_index)| {
             let offset = wrap(i as i32 - start_index as i32);
             (offset < 10).then_some(start + offset as u8)
         });
-        let palace_stars = stars[i].as_slice();
-        let mut resolved_stars = Vec::with_capacity(palace_stars.len());
-        for &id in palace_stars {
-            resolved_stars.push(Star {
+        let resolved_stars = stars[i]
+            .as_slice()
+            .iter()
+            .map(|&id| Star {
                 id,
                 birth: transformation(input.stem, id),
                 outward: transformation(stems[i], id),
                 // 对宫与当前宫位相隔六格。
                 inward: transformation(stems[(i + 6) % 12], id),
-            });
-        }
+            })
+            .collect();
         Palace {
             branch,
             stem: stems[i],

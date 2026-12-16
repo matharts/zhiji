@@ -93,38 +93,50 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             perimeterEdges,
         );
 
-        /** 将宫名和星名光栅化为纹理，并记录资源以便统一释放。 */
-        function makeLabel(cell: ChartCell): Three.CanvasTexture | null {
+        /** 将二维画布内容封装为 sRGB 纹理，并统一登记到释放列表。 */
+        function makeCanvasTexture(
+            width: number,
+            height: number,
+            draw: (context: CanvasRenderingContext2D) => void,
+            anisotropic = false,
+        ): Three.CanvasTexture | null {
             const surface = document.createElement("canvas");
-            surface.width = 1024;
-            surface.height = 1024;
+            surface.width = width;
+            surface.height = height;
             const context = surface.getContext("2d");
             if (!context) return null;
-            // 布局坐标保持不变，仅将字形光栅化精度加倍。
-            context.scale(2, 2);
-            context.textBaseline = "top";
-            context.fillStyle = "#d3c6df";
-            context.font =
-                '500 44px "PingFang SC", "Microsoft YaHei", sans-serif';
-            context.fillText(cell.palace, 30, 28);
-            context.textAlign = "right";
-            context.fillText(cell.branch, 482, 28);
-            context.textAlign = "left";
-            context.fillStyle = "#f1eaf8";
-            context.font =
-                '600 60px "PingFang SC", "Microsoft YaHei", sans-serif';
-            cell.stars.forEach((star, index) => {
-                context.fillText(
-                    star,
-                    30 + (index % 2) * 218,
-                    130 + Math.floor(index / 2) * 90,
-                );
-            });
+            draw(context);
             const texture = new THREE.CanvasTexture(surface);
             texture.colorSpace = THREE.SRGBColorSpace;
-            texture.anisotropy = Math.min(16, renderer.getMaxAnisotropy());
+            if (anisotropic) texture.anisotropy = Math.min(16, renderer.getMaxAnisotropy());
             textures.push(texture);
             return texture;
+        }
+
+        /** 将宫名和星名光栅化为纹理，并记录资源以便统一释放。 */
+        function makeLabel(cell: ChartCell): Three.CanvasTexture | null {
+            return makeCanvasTexture(1024, 1024, (context) => {
+                // 布局坐标保持不变，仅将字形光栅化精度加倍。
+                context.scale(2, 2);
+                context.textBaseline = "top";
+                context.fillStyle = "#d3c6df";
+                context.font =
+                    '500 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+                context.fillText(cell.palace, 30, 28);
+                context.textAlign = "right";
+                context.fillText(cell.branch, 482, 28);
+                context.textAlign = "left";
+                context.fillStyle = "#f1eaf8";
+                context.font =
+                    '600 60px "PingFang SC", "Microsoft YaHei", sans-serif';
+                cell.stars.forEach((star, index) => {
+                    context.fillText(
+                        star,
+                        30 + (index % 2) * 218,
+                        130 + Math.floor(index / 2) * 90,
+                    );
+                });
+            }, true);
         }
 
         chartExample.cells.forEach((cell, index) => {
@@ -139,26 +151,18 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
 
         /** 使用独立纹理标识三层；文字仅用于示意，不参与排盘计算。 */
         function makeLayerName(name: string): Three.CanvasTexture | null {
-            const surface = document.createElement("canvas");
-            surface.width = 1024;
-            surface.height = 512;
-            const context = surface.getContext("2d");
-            if (!context) return null;
-            context.strokeStyle = "rgba(199, 174, 236, 0.55)";
-            context.lineWidth = 2;
-            context.beginPath();
-            context.arc(512, 256, 160, 0, Math.PI * 2);
-            context.stroke();
-            context.fillStyle = "#eee2ff";
-            context.font = '500 84px "PingFang SC", "Microsoft YaHei", sans-serif';
-            context.textAlign = "center";
-            context.textBaseline = "middle";
-            context.fillText(name, 512, 258);
-            const texture = new THREE.CanvasTexture(surface);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.anisotropy = Math.min(16, renderer.getMaxAnisotropy());
-            textures.push(texture);
-            return texture;
+            return makeCanvasTexture(1024, 512, (context) => {
+                context.strokeStyle = "rgba(199, 174, 236, 0.55)";
+                context.lineWidth = 2;
+                context.beginPath();
+                context.arc(512, 256, 160, 0, Math.PI * 2);
+                context.stroke();
+                context.fillStyle = "#eee2ff";
+                context.font = '500 84px "PingFang SC", "Microsoft YaHei", sans-serif';
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+                context.fillText(name, 512, 258);
+            }, true);
         }
 
         const layers = [0, 1, 2].map((index) => {
@@ -287,24 +291,14 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
         geometries.push(segmentGeometry, arrowGeometry, timePointGeometry);
 
         /** 共用柔光纹理；运动光点只在飞化经过时点亮。 */
-        function makeGlowTexture(): Three.CanvasTexture | null {
-            const surface = document.createElement("canvas");
-            surface.width = 128;
-            surface.height = 128;
-            const context = surface.getContext("2d");
-            if (!context) return null;
+        const glowTexture = makeCanvasTexture(128, 128, (context) => {
             const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
             gradient.addColorStop(0, "rgba(255,255,255,0.95)");
             gradient.addColorStop(0.16, "rgba(222,204,255,0.6)");
             gradient.addColorStop(1, "rgba(174,133,255,0)");
             context.fillStyle = gradient;
             context.fillRect(0, 0, 128, 128);
-            const texture = new THREE.CanvasTexture(surface);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            textures.push(texture);
-            return texture;
-        }
-        const glowTexture = makeGlowTexture();
+        });
         const { createPrelude } = await import("./scene-prelude.ts");
         signal.throwIfAborted();
         const prelude = createPrelude(chart, { geometries, materials, textures }, glowTexture);
@@ -347,24 +341,19 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
 
         /** 生成面向镜头的四化标记，并登记纹理及材质所有权。 */
         function makeBadge(kind: TransformationKind): Three.Sprite | null {
-            const surface = document.createElement("canvas");
-            surface.width = 128;
-            surface.height = 128;
-            const context = surface.getContext("2d");
-            if (!context) return null;
-            context.fillStyle = "#d7c5ff";
-            context.beginPath();
-            context.arc(64, 64, 57, 0, Math.PI * 2);
-            context.fill();
-            context.fillStyle = "#21182c";
-            context.font =
-                '700 70px "PingFang SC", "Microsoft YaHei", sans-serif';
-            context.textAlign = "center";
-            context.textBaseline = "middle";
-            context.fillText(kind, 64, 66);
-            const texture = new THREE.CanvasTexture(surface);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            textures.push(texture);
+            const texture = makeCanvasTexture(128, 128, (context) => {
+                context.fillStyle = "#d7c5ff";
+                context.beginPath();
+                context.arc(64, 64, 57, 0, Math.PI * 2);
+                context.fill();
+                context.fillStyle = "#21182c";
+                context.font =
+                    '700 70px "PingFang SC", "Microsoft YaHei", sans-serif';
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+                context.fillText(kind, 64, 66);
+            });
+            if (!texture) return null;
             const material = new THREE.SpriteMaterial({
                 map: texture,
                 transparent: true,
@@ -391,7 +380,7 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
                 new THREE.Vector3(),
                 target.clone(),
             );
-            const lineMaterial = new THREE.MeshBasicMaterial({
+            const pathMaterial = new THREE.MeshBasicMaterial({
                 color: glowColors[index],
                 transparent: true,
                 depthWrite: false,
@@ -399,19 +388,13 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             });
             const line = new THREE.InstancedMesh(
                 segmentGeometry,
-                lineMaterial,
+                pathMaterial,
                 segmentCount,
             );
             line.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             line.visible = false;
             line.renderOrder = 10;
-            const arrowMaterial = new THREE.MeshBasicMaterial({
-                color: glowColors[index],
-                transparent: true,
-                depthWrite: false,
-                depthTest: false,
-            });
-            const arrow = new THREE.Mesh(arrowGeometry, arrowMaterial);
+            const arrow = new THREE.Mesh(arrowGeometry, pathMaterial);
             arrow.visible = false;
             arrow.renderOrder = 11;
             const sparkMaterial = new THREE.MeshBasicMaterial({
@@ -460,7 +443,7 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
                 chart.add(badge);
             }
             chart.add(line, arrow, spark, trail);
-            materials.push(lineMaterial, arrowMaterial, sparkMaterial, trailMaterial);
+            materials.push(pathMaterial, sparkMaterial, trailMaterial);
             paths.push({
                 curve,
                 source,
@@ -573,14 +556,17 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
             disposed = true;
             cancelAnimationFrame(frame);
         });
+        const setMotionUi = (paused: boolean) => {
+            if (motionLabel) motionLabel.textContent = paused ? "播放动画" : "暂停动画";
+            if (motionIcon) motionIcon.dataset.state = paused ? "paused" : "playing";
+        };
         cleanup.add(() => {
             if (replayButton) replayButton.hidden = true;
             delete host.dataset.scenePhase;
             delete host.dataset.sceneMotion;
             if (motionToggle) {
                 motionToggle.hidden = true;
-                if (motionLabel) motionLabel.textContent = "暂停动画";
-                if (motionIcon) motionIcon.dataset.state = "playing";
+                setMotionUi(false);
             }
         });
 
@@ -765,9 +751,7 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
                     const phase = (intro.active ? 0 : motion.flight) - index;
                     const progress = THREE.MathUtils.clamp(phase, 0, 1);
                     // 当前飞化最亮；已完成的路径保留为低亮度背景。
-                    const pathOpacity = THREE.MathUtils.clamp(1 - Math.max(0, phase - 1) * 0.26, 0.32, 1);
-                    line.material.opacity = pathOpacity;
-                    arrow.material.opacity = pathOpacity;
+                    line.material.opacity = THREE.MathUtils.clamp(1 - Math.max(0, phase - 1) * 0.26, 0.32, 1);
                     line.visible = progress > 0;
                     arrow.visible = progress > 0;
                     if (line.visible) {
@@ -802,7 +786,7 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
                     }
                     if (badge) {
                         badge.visible = progress > 0.7;
-                        badge.material.opacity = pathOpacity * THREE.MathUtils.smoothstep(progress, 0.7, 0.95);
+                        badge.material.opacity = line.material.opacity * THREE.MathUtils.smoothstep(progress, 0.7, 0.95);
                         if (badge.visible) curve.getPoint(0.58, badge.position);
                     }
                     spark.visible = progress > 0.02 && progress < 0.99 && spread > 0.05;
@@ -850,15 +834,13 @@ export async function mountScene(signal: AbortSignal): Promise<(() => Promise<vo
         // 用户暂停独立于页面可见性，恢复时仍遵守其余运行条件。
         const toggleMotion = () => {
             pausedByUser = !pausedByUser;
-            if (motionLabel) motionLabel.textContent = pausedByUser ? "播放动画" : "暂停动画";
-            if (motionIcon) motionIcon.dataset.state = pausedByUser ? "paused" : "playing";
+            setMotionUi(pausedByUser);
             restart();
         };
         // 显式重播会从混沌重新起步；离屏时仍由统一运行条件保持暂停。
         const replayScene = () => {
             pausedByUser = false;
-            if (motionLabel) motionLabel.textContent = "暂停动画";
-            if (motionIcon) motionIcon.dataset.state = "playing";
+            setMotionUi(false);
             choreography.restart();
             restart();
         };

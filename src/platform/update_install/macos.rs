@@ -1,7 +1,7 @@
 //! macOS 应用包定位、归档校验、代码签名核验与暂存替换。
 
 use super::{
-    InstallMode, Installed, ManualReason, authorized, restart_command,
+    InstallMode, Installed, ManualReason, authorized,
     unix::{copy_tree, exchange, replaceable_parent, with_recovery_checked},
 };
 use crate::updates::UpdateError;
@@ -49,9 +49,7 @@ pub(super) fn mac_destination(executable: &Path) -> Result<PathBuf, ManualReason
                     .and_then(|r| plist::Value::from_reader(std::io::Cursor::new(r.stdout)).ok());
                 let image = info
                     .as_ref()
-                    .and_then(plist::Value::as_dictionary)
-                    .and_then(|d| d.get("BusProtocol"))
-                    .and_then(plist::Value::as_string)
+                    .and_then(|v| plist_string(v, "BusProtocol"))
                     .is_some_and(|s| s.eq_ignore_ascii_case("Disk Image"));
                 return Err(if image {
                     ManualReason::DiskImage
@@ -116,12 +114,7 @@ impl MacBundle {
         }
         let info = plist::Value::from_file(path.join("Contents/Info.plist"))
             .map_err(|_| UpdateError::InvalidRelease)?;
-        let key = |key| {
-            info.as_dictionary()
-                .and_then(|d| d.get(key))
-                .and_then(plist::Value::as_string)
-                .ok_or(UpdateError::InvalidRelease)
-        };
+        let key = |key| plist_string(&info, key).ok_or(UpdateError::InvalidRelease);
         let file = fs::symlink_metadata(path.join("Contents/MacOS/zhiji"))
             .map_err(|_| UpdateError::InvalidRelease)?;
         if !file.is_file() {
@@ -143,7 +136,7 @@ pub(crate) fn stage_mac_archive(
     installed: &Path,
 ) -> Result<StagedMac, UpdateError> {
     let original = MacBundle::read(installed)?;
-    validate_mac_archive(bytes, version, installed)?;
+    validate_mac_archive_for(bytes, version, &original.identifier)?;
     let directory = tempfile::tempdir().map_err(|_| UpdateError::Install)?;
     tar::Archive::new(flate2::read::GzDecoder::new(bytes))
         .unpack(directory.path())
@@ -204,18 +197,13 @@ pub(crate) fn install_staged_mac(
     };
     let externally_installed = || {
         verify_mac_signer(installed, &candidate)?;
-        if mode.relaunch() {
-            restart_command(installed, mode)
-                .spawn()
-                .map_err(|_| UpdateError::Install)?;
-        }
+        super::relaunch_if_needed(installed, mode).map_err(|_| UpdateError::Install)?;
         Ok(Installed::External)
     };
     if current()? {
         return externally_installed();
     }
     let permission = std::cell::Cell::new(false);
-    let changed = std::cell::Cell::new(false);
     let result = with_recovery_checked(
         installed,
         |replacement| {
@@ -223,26 +211,12 @@ pub(crate) fn install_staged_mac(
             verify_mac_signer(replacement, installed)
                 .map_err(|_| io::Error::other("暂存应用签名无法验证"))
         },
-        |target| {
-            if mode.relaunch() {
-                restart_command(target, mode).spawn().map(drop)
-            } else {
-                Ok(())
-            }
-        },
+        |target| super::relaunch_if_needed(target, mode),
         exchange,
-        || {
-            let external = current()?;
-            changed.set(external);
-            if external {
-                Err(UpdateError::InstallBeforeReplace)
-            } else {
-                Ok(())
-            }
-        },
+        current,
         |e| permission.set(e.kind() == io::ErrorKind::PermissionDenied),
     );
-    if changed.get() {
+    if matches!(result, Ok(Installed::External)) {
         return externally_installed();
     }
     if result.is_err() && permission.get() && mode.user_requested() {
@@ -255,24 +229,37 @@ pub(crate) fn install_staged_mac(
         }
         return replaced.map(|()| Installed::Staged);
     }
-    result.map(|()| Installed::Staged)
+    result
 }
 
+fn plist_string<'a>(value: &'a plist::Value, key: &str) -> Option<&'a str> {
+    value
+        .as_dictionary()
+        .and_then(|dict| dict.get(key))
+        .and_then(plist::Value::as_string)
+}
+
+#[cfg(test)]
 /// 在调用安装库之前限制解压路径、类型和总大小，并核对包内版本及应用标识。
 pub(crate) fn validate_mac_archive(
     bytes: &[u8],
     version: &str,
     installed: &Path,
 ) -> Result<(), UpdateError> {
-    use std::io::Read;
-    use std::path::Component;
     let current = plist::Value::from_file(installed.join("Contents/Info.plist"))
         .map_err(|_| UpdateError::InvalidRelease)?;
-    let identifier = current
-        .as_dictionary()
-        .and_then(|dict| dict.get("CFBundleIdentifier"))
-        .and_then(plist::Value::as_string)
-        .ok_or(UpdateError::InvalidRelease)?;
+    let identifier =
+        plist_string(&current, "CFBundleIdentifier").ok_or(UpdateError::InvalidRelease)?;
+    validate_mac_archive_for(bytes, version, identifier)
+}
+
+fn validate_mac_archive_for(
+    bytes: &[u8],
+    version: &str,
+    identifier: &str,
+) -> Result<(), UpdateError> {
+    use std::io::Read;
+    use std::path::Component;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     let mut total = 0_u64;
     let mut matched_info = false;
@@ -316,15 +303,8 @@ pub(crate) fn validate_mac_archive(
                 .map_err(|_| UpdateError::InvalidRelease)?;
             let value = plist::Value::from_reader(std::io::Cursor::new(data))
                 .map_err(|_| UpdateError::InvalidRelease)?;
-            let dictionary = value.as_dictionary().ok_or(UpdateError::InvalidRelease)?;
-            if dictionary
-                .get("CFBundleShortVersionString")
-                .and_then(plist::Value::as_string)
-                != Some(version)
-                || dictionary
-                    .get("CFBundleIdentifier")
-                    .and_then(plist::Value::as_string)
-                    != Some(identifier)
+            if plist_string(&value, "CFBundleShortVersionString") != Some(version)
+                || plist_string(&value, "CFBundleIdentifier") != Some(identifier)
             {
                 return Err(UpdateError::InvalidRelease);
             }

@@ -97,8 +97,9 @@ impl Workspace {
             ToolbarAction::Select(tool) => self.select_marking_tool(tool),
             ToolbarAction::Weight(weight) => self.marking_mut().set_weight(weight),
             ToolbarAction::Ink(ink) => {
-                self.marking_mut().custom_color.open = false;
-                self.marking_mut().set_ink(ink);
+                let marking = self.marking_mut();
+                marking.custom_color.open = false;
+                marking.set_ink(ink);
             }
             ToolbarAction::CustomToggle => {
                 let color = self.marking().ink().rgb();
@@ -120,13 +121,13 @@ impl Workspace {
             }
             ToolbarAction::CustomText => self.marking_mut().custom_color.read_text(),
             ToolbarAction::CustomApply => {
-                if !self.marking().custom_color.valid {
+                let marking = self.marking_mut();
+                if !marking.custom_color.valid {
                     return;
                 }
-                let crate::color::Rgb(r, g, b) = self.marking().custom_color.rgb();
-                self.marking_mut().custom_color.open = false;
-                self.marking_mut()
-                    .set_ink(crate::annotation::Ink::Custom(r, g, b));
+                let crate::color::Rgb(r, g, b) = marking.custom_color.rgb();
+                marking.custom_color.open = false;
+                marking.set_ink(crate::annotation::Ink::Custom(r, g, b));
             }
             ToolbarAction::Undo => self.marking_edit().undo(),
             ToolbarAction::Redo => self.marking_edit().redo(),
@@ -222,17 +223,14 @@ impl Workspace {
         if self.divination_menu().is_some() {
             self.dismiss_menus();
         }
-        self.commit_annotation_text();
-        self.marking_mut().close_palette();
+        self.commit_text_and_close_marking_palette();
         if !self.layout.sidebar_collapsed {
             self.edit_colors().close_color();
         }
         self.layout.sidebar_collapsed = !self.layout.sidebar_collapsed;
         self.ui.animate_chart_scale = true;
     }
-}
 
-impl Workspace {
     /// 收起标注菜单，必要时展开侧栏后显示设置。
     pub(crate) fn show_settings(&mut self) {
         self.dismiss_menus();

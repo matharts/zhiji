@@ -2,10 +2,8 @@
 
 use std::io::Write;
 
-use super::{ExportError, FileOperation, WorkerOperation};
-use crate::diagnostics::{
-    DiagnosticEvent, ExportFailure, ExportFileOperation, ExportWorkerOperation,
-};
+use super::ExportError;
+use crate::diagnostics::{DiagnosticEvent, ExportFailure};
 
 /// 将失败阶段和底层原因组合为诊断行，不记录命盘内容。
 fn message(error: &ExportError) -> String {
@@ -27,15 +25,15 @@ fn message(error: &ExportError) -> String {
 fn event(error: &ExportError) -> DiagnosticEvent {
     DiagnosticEvent::ExportFailed(match error {
         ExportError::Write { operation, source } => ExportFailure::File {
-            operation: file_operation(*operation),
+            operation: *operation,
             kind: source.kind(),
         },
         ExportError::Start { operation, source } => ExportFailure::Start {
-            operation: worker_operation(*operation),
+            operation: *operation,
             kind: source.kind(),
         },
         ExportError::Panicked { operation, .. } => ExportFailure::WorkerPanic {
-            operation: worker_operation(*operation),
+            operation: *operation,
         },
         ExportError::Dialog(_) => ExportFailure::Dialog,
         ExportError::Render(_) => ExportFailure::Render,
@@ -43,26 +41,6 @@ fn event(error: &ExportError) -> DiagnosticEvent {
         ExportError::Cancelled => ExportFailure::Cancelled,
         ExportError::IdExhausted => ExportFailure::IdExhausted,
     })
-}
-
-/// 将运行时文件阶段映射为默认日志允许的固定类别。
-fn file_operation(operation: FileOperation) -> ExportFileOperation {
-    match operation {
-        FileOperation::CreateTemporary => ExportFileOperation::CreateTemporary,
-        FileOperation::EncodePng => ExportFileOperation::EncodePng,
-        FileOperation::SaveNew => ExportFileOperation::SaveNew,
-        FileOperation::Replace => ExportFileOperation::Replace,
-        FileOperation::RemoveTemporary => ExportFileOperation::RemoveTemporary,
-    }
-}
-
-/// 将后台任务阶段映射为默认日志允许的固定类别。
-fn worker_operation(operation: WorkerOperation) -> ExportWorkerOperation {
-    match operation {
-        WorkerOperation::RenderAndSave => ExportWorkerOperation::RenderAndSave,
-        WorkerOperation::Replace => ExportWorkerOperation::Replace,
-        WorkerOperation::Discard => ExportWorkerOperation::Discard,
-    }
 }
 
 /// 追加单行诊断，文件不存在时创建。

@@ -31,6 +31,18 @@ impl TimeOfDay {
     pub fn second(self) -> u8 {
         self.second
     }
+    /// 返回当日零点起的秒数。
+    pub(crate) fn seconds_since_midnight(self) -> u32 {
+        u32::from(self.hour) * 3600 + u32::from(self.minute) * 60 + u32::from(self.second)
+    }
+    /// 从当日零点起的秒数构造时刻。
+    pub(crate) fn from_seconds_since_midnight(seconds: u32) -> Result<Self> {
+        Self::new(
+            (seconds / 3600) as u8,
+            (seconds % 3600 / 60) as u8,
+            (seconds % 60) as u8,
+        )
+    }
 }
 
 /// 民用日期和时刻字段；尚未解析为唯一瞬间或 UTC 时间戳。

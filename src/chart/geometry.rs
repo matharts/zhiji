@@ -30,41 +30,53 @@ pub(super) struct ArrowHead {
     pub wings: [[f32; 2]; 2],
 }
 
+#[inline]
+fn lerp_point(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+#[inline]
+fn unit_dir(a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let length = dx.hypot(dy);
+    (length != 0.0).then_some([dx / length, dy / length])
+}
+
+#[inline]
+fn axis_distance(origin: f32, dir: f32, edge: f32, fallback: f32) -> f32 {
+    if dir.abs() > f32::EPSILON {
+        (edge - origin) / dir
+    } else {
+        fallback
+    }
+}
+
 /// 反向取对宫向心箭头尖端，用于连接线几何对齐。
 pub(super) fn opposite_inward_tip(points: &[[f32; 2]]) -> Option<[f32; 2]> {
     let [start, end] = points.first_chunk::<2>()?;
-    let between = |t: f32| {
-        [
-            start[0] + (end[0] - start[0]) * t,
-            start[1] + (end[1] - start[1]) * t,
-        ]
-    };
-    arrowhead(&[between(0.75), between(0.25)], ArrowKind::Inward).map(|head| head.tip)
+    arrowhead(
+        &[
+            lerp_point(*start, *end, 0.75),
+            lerp_point(*start, *end, 0.25),
+        ],
+        ArrowKind::Inward,
+    )
+    .map(|head| head.tip)
 }
 
 /// 将平端箭尾落在对宫内框线中心，退化方向返回空值。
 pub(super) fn inward_tail(points: &[[f32; 2]]) -> Option<[f32; 2]> {
     let [start, end] = points.first_chunk::<2>()?;
-    let dx = end[0] - start[0];
-    let dy = end[1] - start[1];
-    let length = dx.hypot(dy);
-    if length == 0.0 {
-        return None;
-    }
-    let [ux, uy] = [dx / length, dy / length];
+    let [ux, uy] = unit_dir(*start, *end)?;
     let x_edge = if ux > 0.0 { CENTER_MIN } else { CENTER_MAX };
     let y_edge = if uy > 0.0 { CENTER_MIN } else { CENTER_MAX };
-    let x_distance = if ux.abs() > f32::EPSILON {
-        (x_edge - start[0]) / ux
-    } else {
-        f32::NEG_INFINITY
-    };
-    let y_distance = if uy.abs() > f32::EPSILON {
-        (y_edge - start[1]) / uy
-    } else {
-        f32::NEG_INFINITY
-    };
-    let distance = x_distance.max(y_distance);
+    let distance = axis_distance(start[0], ux, x_edge, f32::NEG_INFINITY).max(axis_distance(
+        start[1],
+        uy,
+        y_edge,
+        f32::NEG_INFINITY,
+    ));
     Some([start[0] + ux * distance, start[1] + uy * distance])
 }
 
@@ -72,10 +84,7 @@ pub(super) fn inward_tail(points: &[[f32; 2]]) -> Option<[f32; 2]> {
 pub(super) fn inward_tail_cover(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
     let [start, end] = points.first_chunk::<2>()?;
     let tail = inward_tail(points)?;
-    let dx = end[0] - start[0];
-    let dy = end[1] - start[1];
-    let length = dx.hypot(dy);
-    let [ux, uy] = [dx / length, dy / length];
+    let [ux, uy] = unit_dir(*start, *end)?;
     let half = ARROW_WIDTH / 2.0;
     let normal = [-uy * half, ux * half];
     let back = [tail[0] - ux * SIZE, tail[1] - uy * SIZE];
@@ -133,13 +142,7 @@ pub(super) fn inward_tail_cover(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
 /// 按向心或离心类型对齐完整箭头描边和目标边界，零长度线段不生成箭头。
 pub(super) fn arrowhead(points: &[[f32; 2]], kind: ArrowKind) -> Option<ArrowHead> {
     let [before, end] = points.last_chunk::<2>()?;
-    let dx = end[0] - before[0];
-    let dy = end[1] - before[1];
-    let length = dx.hypot(dy);
-    if length == 0.0 {
-        return None;
-    }
-    let [ux, uy] = [dx / length, dy / length];
+    let [ux, uy] = unit_dir(*before, *end)?;
     let extension = match kind {
         ArrowKind::Inward => {
             let inset = (GRID_WIDTH + ARROW_WIDTH) / 2.0;
@@ -153,17 +156,9 @@ pub(super) fn arrowhead(points: &[[f32; 2]], kind: ArrowKind) -> Option<ArrowHea
             } else {
                 CENTER_MIN + inset
             };
-            let x_distance = if ux.abs() > f32::EPSILON {
-                (x_edge - end[0]) / ux
-            } else {
-                f32::INFINITY
-            };
-            let y_distance = if uy.abs() > f32::EPSILON {
-                (y_edge - end[1]) / uy
-            } else {
-                f32::INFINITY
-            };
-            x_distance.min(y_distance).max(0.0)
+            axis_distance(end[0], ux, x_edge, f32::INFINITY)
+                .min(axis_distance(end[1], uy, y_edge, f32::INFINITY))
+                .max(0.0)
         }
         ArrowKind::Outward => {
             let low = FRAME_MIN - FRAME_WIDTH / 2.0 + OUTER_TIP_INSET;
@@ -226,29 +221,26 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
-    /// 将命盘适配到可用正方形，普通面板中不超过原始尺寸。
-    pub(crate) fn fit(width: f32, height: f32) -> Self {
+    fn fit_capped(width: f32, height: f32, max_side: f32) -> Self {
         let available = width.min(height);
         if available.is_finite() && available > 0.0 {
             Self {
-                side: available.min(SIZE),
+                side: available.min(max_side),
             }
         } else {
             Self::default()
         }
     }
 
+    /// 将命盘适配到可用正方形，普通面板中不超过原始尺寸。
+    pub(crate) fn fit(width: f32, height: f32) -> Self {
+        Self::fit_capped(width, height, SIZE)
+    }
+
     /// 将命盘适配到宽屏可用空间，允许超过参考尺寸以保持全屏可读性。
     pub(crate) fn fit_expanded(width: f32, height: f32) -> Self {
         const EXPANDED_MAX: f32 = 1120.0;
-        let available = width.min(height);
-        if available.is_finite() && available > 0.0 {
-            Self {
-                side: available.min(EXPANDED_MAX),
-            }
-        } else {
-            Self::default()
-        }
+        Self::fit_capped(width, height, EXPANDED_MAX)
     }
 
     /// 侧栏收起时允许放大，同时保留控件安全间距。
@@ -286,13 +278,7 @@ pub(super) fn inward(index: usize) -> [[f32; 2]; 2] {
     };
     let start = anchor((index + 6) % 12);
     let end = anchor(index);
-    let between = |t: f32| {
-        [
-            start[0] + (end[0] - start[0]) * t,
-            start[1] + (end[1] - start[1]) * t,
-        ]
-    };
-    [between(0.25), between(0.75)]
+    [lerp_point(start, end, 0.25), lerp_point(start, end, 0.75)]
 }
 
 /// 按宫位方向和四化占位生成离心路径及文字位置。
@@ -311,31 +297,23 @@ pub(super) fn outward(
         (56.0, 30.0 / (spacing.total - 1) as f32)
     };
     let arrow_y = first_y + interval * spacing.ordinal as f32;
-    let side_start = if spacing.has_birth { 55.0 } else { 38.0 };
-    let bottom_start = side_start;
+    let start_y = if spacing.has_birth { 55.0 } else { 38.0 };
     // 字母放在外框边缘之外的留白中心，侧边字母与横向箭身同高。
     let margin_center = (FRAME_MIN - FRAME_WIDTH / 2.0) / 2.0;
-    let (points, label_center) = match index {
-        1 | 2 => {
-            let exit = -local_x - 8.0;
+    match index {
+        1 | 2 | 7 | 8 => {
+            let (exit, label_x) = if index <= 2 {
+                (-local_x - 8.0, margin_center)
+            } else {
+                (PALACE - local_x + 8.0, SIZE - margin_center)
+            };
             (
                 vec![
-                    [x + 8.0, y + side_start],
+                    [x + 8.0, y + start_y],
                     [x + 8.0, y + arrow_y],
                     [x + exit, y + arrow_y],
                 ],
-                [margin_center, y + arrow_y],
-            )
-        }
-        7 | 8 => {
-            let exit = PALACE - local_x + 8.0;
-            (
-                vec![
-                    [x + 8.0, y + side_start],
-                    [x + 8.0, y + arrow_y],
-                    [x + exit, y + arrow_y],
-                ],
-                [SIZE - margin_center, y + arrow_y],
+                [label_x, y + arrow_y],
             )
         }
         3..=6 => (
@@ -343,11 +321,10 @@ pub(super) fn outward(
             [x + 8.0, margin_center],
         ),
         _ => (
-            vec![[x + 8.0, y + bottom_start], [x + 8.0, y + 154.0]],
+            vec![[x + 8.0, y + start_y], [x + 8.0, y + 154.0]],
             [x + 8.0, SIZE - margin_center],
         ),
-    };
-    (points, label_center)
+    }
 }
 
 #[cfg(test)]

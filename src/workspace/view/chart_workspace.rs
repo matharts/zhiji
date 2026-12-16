@@ -60,20 +60,24 @@ pub(crate) fn chart_context<S: WorkspaceHost>(
     let chart = workspace.session().chart();
     let (width, height) = window_size.unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE);
     let x = anchor.window.x.clamp(0.0, (width - 164.0).max(0.0));
-    let menu_height = if index.is_some() { 74.0 } else { 42.0 };
+    let (menu_height, trigger, menu_key, menu_label) = match index {
+        Some(i) => (
+            74.0,
+            format!("palace-{i}"),
+            "palace-context-menu",
+            "宫位操作",
+        ),
+        None => (
+            42.0,
+            "mark-more".to_owned(),
+            "chart-context-menu",
+            "盘面操作",
+        ),
+    };
     let y = anchor.window.y.clamp(0.0, (height - menu_height).max(0.0));
-    let trigger = index.map_or_else(|| "mark-more".to_owned(), |i| format!("palace-{i}"));
     let mut menu = menu_panel()
-        .key(if index.is_some() {
-            "palace-context-menu"
-        } else {
-            "chart-context-menu"
-        })
-        .local_label(if index.is_some() {
-            "宫位操作"
-        } else {
-            "盘面操作"
-        })
+        .key(menu_key)
+        .local_label(menu_label)
         .absolute(x, y)
         .focus_group()
         .focus_return(trigger.clone());

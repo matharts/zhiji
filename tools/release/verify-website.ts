@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { extname, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { files } from '../checks/context.ts';
+import { runCli } from '../cli.ts';
 
 const PUBLIC_ROUTES = ['/', '/download/', '/experience/', '/features/', '/guide/', '/one-screen/'];
 const ASSET_TYPES = new Map<string, readonly string[]>([
@@ -121,20 +122,15 @@ export async function verifyPublishedWebsite(directory: string, address: string)
   return probes.length;
 }
 
-if (import.meta.main) {
+runCli(async () => {
   const [directory, address, extra] = process.argv.slice(2);
-  try {
-    if (!directory || !address || extra) {
-      throw Error('Usage: node tools/release/verify-website.ts <dist> <origin|--manifest>');
-    }
-    if (address === '--manifest') {
-      console.log(websiteDeploymentManifest(directory).map(probe => probe.path).join('\n'));
-    } else {
-      const count = await verifyPublishedWebsite(directory, address);
-      console.log(`Verified ${count} public website paths against the current build.`);
-    }
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
+  if (!directory || !address || extra) {
+    throw Error('Usage: node tools/release/verify-website.ts <dist> <origin|--manifest>');
   }
-}
+  if (address === '--manifest') {
+    console.log(websiteDeploymentManifest(directory).map(probe => probe.path).join('\n'));
+  } else {
+    const count = await verifyPublishedWebsite(directory, address);
+    console.log(`Verified ${count} public website paths against the current build.`);
+  }
+}, import.meta.main);

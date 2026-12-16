@@ -12,7 +12,7 @@ use zhiji_ui::{
 
 use super::{
     InputEditorHost, InputStep, SubmitOutcome,
-    model::{DateMode, DatePopup, DateValidation, PillarKey, PillarPart, SolarField},
+    model::{DateMode, DatePopup, DateValidation, PillarPart, SolarField},
 };
 
 /// 创建保持内容立即可交互的缩放位移弹层过渡。
@@ -70,9 +70,8 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
     let width = 592.0_f32.min((vw - 48.0).max(0.0));
     let inner_width = (width - 56.0).max(0.0);
     let mode = source.draft.mode;
-    let is_result = matches!(source.step(), InputStep::Candidates { .. });
-    let is_fold = matches!(source.step(), InputStep::Fold { .. });
-    let is_zone = matches!(source.step(), InputStep::Zone(_));
+    let is_editing = matches!(source.step(), InputStep::Editing);
+    let is_pillars_search = is_editing && mode == DateMode::Pillars;
     let (step, pane) = match source.step() {
         InputStep::Zone(_) => ("zone", timezone_choice::<S>(state)),
         InputStep::Candidates { .. } => ("result", candidates::<S>(state)),
@@ -87,7 +86,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
         ),
     };
     let mut body = col().w_full();
-    if !is_result && !is_fold && !is_zone {
+    if is_editing {
         body = body.child(mode_row::<S>(state, inner_width));
     }
     let pane = el()
@@ -107,11 +106,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
     let mut actions = row().gap(12.0).items_center().child(
         Button::new(
             "date-source-cancel",
-            t(if is_result || is_fold || is_zone {
-                "返回"
-            } else {
-                "取消"
-            }),
+            t(if is_editing { "取消" } else { "返回" }),
         )
         .outlined()
         .on_press_tx(|state: &mut S, _tx| {
@@ -122,7 +117,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
     actions = actions.child(
         Button::new(
             "date-source-submit",
-            t(if mode == DateMode::Pillars && !is_result && !is_zone {
+            t(if is_pillars_search {
                 if source.is_searching() {
                     "查询中…"
                 } else {
@@ -132,14 +127,7 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
                 "确认"
             }),
         )
-        .size(
-            if mode == DateMode::Pillars && !is_result && !is_zone {
-                120.0
-            } else {
-                72.0
-            },
-            32.0,
-        )
+        .size(if is_pillars_search { 120.0 } else { 72.0 }, 32.0)
         .primary(true)
         .disabled(source.draft.popup != DatePopup::None
             || matches!(source.step(), InputStep::Candidates { values, .. } if values.is_empty()))
@@ -182,11 +170,15 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
             .grow(1.0),
         )
         .child(actions);
-    let close = IconButton::new("date-source-close", t("关闭日期取数"), close_icon())
-        .on_press_tx(|state: &mut S, _tx| {
-            state.input_editor_mut().close();
-        })
-        .build();
+    let close = IconButton::new(
+        "date-source-close",
+        t("关闭日期取数"),
+        zhiji_ui::icon(zhiji_ui::Icon::Close, 16.0, ColorToken::InkHint),
+    )
+    .on_press_tx(|state: &mut S, _tx| {
+        state.input_editor_mut().close();
+    })
+    .build();
     let mut dialog = ModalDialog::new("date-source", t("日期取数"), body, footer)
         .viewport(vw, vh)
         .close_button(close)
@@ -237,19 +229,15 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
             inner_width,
             popup_below(cx, "pillar-cycle-trigger", 182.0, 8.0, vh, false),
         )),
-        DatePopup::Birthplace => Some(places::popup::<S>(
-            state,
-            (inner_width - 100.0).max(100.0),
-            vh,
-            popup_below(
-                cx,
-                "birthplace-control",
-                356.0_f32.min((vh - 196.0).max(180.0)),
-                8.0,
-                vh,
-                false,
-            ),
-        )),
+        DatePopup::Birthplace => {
+            let height = 356.0_f32.min((vh - 196.0).max(180.0));
+            Some(places::popup::<S>(
+                state,
+                (inner_width - 100.0).max(100.0),
+                height,
+                popup_below(cx, "birthplace-control", height, 8.0, vh, false),
+            ))
+        }
         DatePopup::None => None,
     } {
         dialog = dialog.child(popup);
@@ -291,21 +279,13 @@ pub(super) fn render<S: InputEditorHost>(state: &S, cx: &mut Cx<S>) -> Option<El
 }
 
 /// 将校验结果映射到取数面板的稳定焦点目标。
-fn validation_focus(invalid: DateValidation) -> &'static str {
+fn validation_focus(invalid: DateValidation) -> String {
     match invalid {
-        DateValidation::Solar(SolarField::Day) => "solar-days",
-        DateValidation::Solar(SolarField::Hour) => "solar-hour",
-        DateValidation::Solar(SolarField::Minute) => "solar-minute",
-        DateValidation::Pillar(key, part) => match (key, part) {
-            (PillarKey::Year, PillarPart::Stem) => "pillar-year-stems",
-            (PillarKey::Year, PillarPart::Branch) => "pillar-year-branches",
-            (PillarKey::Month, PillarPart::Stem) => "pillar-month-stems",
-            (PillarKey::Month, PillarPart::Branch) => "pillar-month-branches",
-            (PillarKey::Day, PillarPart::Stem) => "pillar-day-stems",
-            (PillarKey::Day, PillarPart::Branch) => "pillar-day-branches",
-            (PillarKey::Hour, PillarPart::Stem) => "pillar-hour-stems",
-            (PillarKey::Hour, PillarPart::Branch) => "pillar-hour-branches",
-        },
+        DateValidation::Solar(SolarField::Day) => "solar-days".into(),
+        DateValidation::Solar(SolarField::Hour) => "solar-hour".into(),
+        DateValidation::Solar(SolarField::Minute) => "solar-minute".into(),
+        DateValidation::Pillar(key, PillarPart::Stem) => format!("pillar-{}-stems", key.id()),
+        DateValidation::Pillar(key, PillarPart::Branch) => format!("pillar-{}-branches", key.id()),
     }
 }
 
@@ -322,54 +302,85 @@ fn format_clock(t: zhiji_calendar::CivilDateTime) -> String {
     )
 }
 
+/// 零分配比较键，用于在候选时间重叠检测中替代字符串比较。
+fn clock_key(t: zhiji_calendar::CivilDateTime) -> (i32, u8, u8, u8, u8, u8) {
+    (
+        t.date.year(),
+        t.date.month(),
+        t.date.day(),
+        t.time.hour(),
+        t.time.minute(),
+        t.time.second(),
+    )
+}
+
+/// 构造确认步骤共用的无边框单选列表项。
+fn step_choice<S: InputEditorHost>(
+    key: String,
+    title: String,
+    selected: bool,
+    on_select: impl Fn(&mut S) -> bool + 'static,
+) -> El {
+    ChoiceOption::new(key, title, selected)
+        .fill_width()
+        .borderless()
+        .on_select_tx(move |state: &mut S, tx| {
+            on_select(state);
+            tx.instant();
+        })
+        .build()
+}
+
+/// 构造带无障碍分组语义的纵向单选容器。
+fn radio_list(title: &'static str, gap: f32) -> El {
+    col()
+        .w_full()
+        .gap(gap)
+        .role("radiogroup")
+        .local_label(title)
+        .focus_group()
+}
+
 /// 展示反推候选区间，对重叠当地时刻补充区分信息并要求明确选择。
 fn candidates<S: InputEditorHost>(state: &S) -> El {
     let source = state.input_editor();
     let InputStep::Candidates { values, selected } = source.step() else {
         return col();
     };
-    let mut list = col()
-        .w_full()
-        .gap(6.0)
-        .role("radiogroup")
-        .local_label("选择候选时间")
-        .focus_group();
+    let mut list = radio_list("选择候选时间", 6.0);
     for (index, item) in values.iter().enumerate() {
         let mut label = format!(
             "{}  至  {}",
             format_clock(item.local.start),
             format_clock(item.local.end)
         );
-        let overlaps: Vec<_> = values
-            .iter()
-            .enumerate()
-            .filter(|(other_index, other)| {
-                *other_index != index
-                    && other.offset != item.offset
-                    && format_clock(other.local.start) < format_clock(item.local.end)
-                    && format_clock(item.local.start) < format_clock(other.local.end)
-            })
-            .collect();
-        if !overlaps.is_empty() {
-            label.push_str(
-                if overlaps.iter().any(|(other_index, _)| *other_index < index) {
-                    "（第二次）"
-                } else {
-                    "（第一次）"
-                },
-            );
+        let (start, end) = (clock_key(item.local.start), clock_key(item.local.end));
+        let (mut has_overlap, mut has_earlier) = (false, false);
+        for (other_index, other) in values.iter().enumerate() {
+            if other_index != index
+                && other.offset != item.offset
+                && clock_key(other.local.start) < end
+                && start < clock_key(other.local.end)
+            {
+                has_overlap = true;
+                if other_index < index {
+                    has_earlier = true;
+                }
+            }
         }
-        let selected = *selected == Some(index);
-        list = list.child(
-            ChoiceOption::new(format!("date-candidate-{index}"), t(label), selected)
-                .fill_width()
-                .borderless()
-                .on_select_tx(move |state: &mut S, tx| {
-                    state.input_editor_mut().select_candidate(index);
-                    tx.instant();
-                })
-                .build(),
-        );
+        if has_overlap {
+            label.push_str(if has_earlier {
+                "（第二次）"
+            } else {
+                "（第一次）"
+            });
+        }
+        list = list.child(step_choice(
+            format!("date-candidate-{index}"),
+            t(label),
+            *selected == Some(index),
+            move |state: &mut S| state.input_editor_mut().select_candidate(index),
+        ));
     }
     let cycle = source.draft.pillars.cycle();
     let clipped_range = cycle
@@ -410,32 +421,18 @@ fn repeated_time<S: InputEditorHost>(state: &S) -> El {
     let InputStep::Fold { options, .. } = source.step() else {
         return col();
     };
-    let mut choices = col()
-        .w_full()
-        .gap(8.0)
-        .role("radiogroup")
-        .local_label("选择出生时刻")
-        .focus_group();
+    let mut choices = radio_list("选择出生时刻", 8.0);
     for (index, value) in options.iter().copied().enumerate() {
-        let chosen = source.fold_is_selected(value);
-        choices = choices.child(
-            ChoiceOption::new(
-                format!("date-fold-{index}"),
-                t(if index == 0 {
-                    "第一次出现"
-                } else {
-                    "第二次出现"
-                }),
-                chosen,
-            )
-            .fill_width()
-            .borderless()
-            .on_select_tx(move |state: &mut S, tx| {
-                state.input_editor_mut().select_fold(value);
-                tx.instant();
-            })
-            .build(),
-        );
+        choices = choices.child(step_choice(
+            format!("date-fold-{index}"),
+            t(if index == 0 {
+                "第一次出现"
+            } else {
+                "第二次出现"
+            }),
+            source.fold_is_selected(value),
+            move |state: &mut S| state.input_editor_mut().select_fold(value),
+        ));
     }
     col()
         .w_full()
@@ -455,31 +452,20 @@ fn timezone_choice<S: InputEditorHost>(state: &S) -> El {
     let InputStep::Zone(place) = source.step() else {
         return col();
     };
-    let mut choices = col()
-        .w_full()
-        .gap(8.0)
-        .role("radiogroup")
-        .local_label("选择出生时使用的时间")
-        .focus_group();
+    let mut choices = radio_list("选择出生时使用的时间", 8.0);
     for (index, zone) in place.timezones.iter().enumerate() {
-        let selected = source.zone_is_selected(zone);
         let title = match zone.as_str() {
             "Asia/Shanghai" => "北京时间",
             "Asia/Urumqi" => "新疆时间",
             _ => zone.as_str(),
         };
-        let title = t(title);
-        let zone = zone.clone();
-        choices = choices.child(
-            ChoiceOption::new(format!("date-zone-{index}"), title, selected)
-                .fill_width()
-                .borderless()
-                .on_select_tx(move |state: &mut S, tx| {
-                    state.input_editor_mut().select_zone(&zone);
-                    tx.instant();
-                })
-                .build(),
-        );
+        let zone_owned = zone.clone();
+        choices = choices.child(step_choice(
+            format!("date-zone-{index}"),
+            t(title),
+            source.zone_is_selected(zone),
+            move |state: &mut S| state.input_editor_mut().select_zone(&zone_owned),
+        ));
     }
     col()
         .w_full()
@@ -519,21 +505,17 @@ fn mode_row<S: InputEditorHost>(state: &S, width: f32) -> El {
     ] {
         let title = t(title);
         modes = modes.child(
-            ChoiceOption::new(
-                format!("date-mode-{key}"),
-                title.clone(),
-                source.draft.mode == mode,
-            )
-            .fill_width()
-            .borderless()
-            .group_indicator()
-            .on_select_tx(move |state: &mut S, tx| {
-                let source = state.input_editor_mut();
-                source.set_mode(mode);
-                tx.motion(Spring::NONE);
-                tx.color_motion(Spring::NONE);
-            })
-            .build(),
+            ChoiceOption::new(format!("date-mode-{key}"), title, source.draft.mode == mode)
+                .fill_width()
+                .borderless()
+                .group_indicator()
+                .on_select_tx(move |state: &mut S, tx| {
+                    let source = state.input_editor_mut();
+                    source.set_mode(mode);
+                    tx.motion(Spring::NONE);
+                    tx.color_motion(Spring::NONE);
+                })
+                .build(),
         );
     }
     let mut gender = Segmented::new(t("出生性别"))
@@ -586,9 +568,26 @@ fn mode_row<S: InputEditorHost>(state: &S, width: f32) -> El {
         )
 }
 
-/// 返回取数面板关闭按钮所用图标。
-fn close_icon() -> El {
-    zhiji_ui::icon(zhiji_ui::Icon::Close, 16.0, ColorToken::InkHint)
+/// 构建带入场过渡、阴影及点击拦截的通用取数弹层容器。
+fn popup_surface<S: InputEditorHost>(
+    key: &'static str,
+    below: bool,
+    scale: f32,
+    radius: f32,
+    shadow_alpha: f32,
+) -> El {
+    col()
+        .key(key)
+        .instant_changes()
+        .transition(surface_motion(
+            if below { -4.0 } else { 4.0 },
+            scale,
+            if below { 0.0 } else { 1.0 },
+        ))
+        .radius(radius)
+        .fill(zhiji_ui::color(ColorToken::Canvas))
+        .shadow(8.0, 28.0, rune::Color::BLACK.alpha(shadow_alpha))
+        .on_press(|_: &mut S| {})
 }
 
 /// 为各取数页提供一致的翻页动作和禁用颜色。

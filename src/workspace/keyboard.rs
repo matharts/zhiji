@@ -14,68 +14,23 @@ impl Workspace {
             }
             return true;
         }
-        if event.key == Key::Escape {
-            if self.comments.preview.take().is_some() {
-                tx.instant();
-                return true;
-            }
-            if self.marking_mut().custom_color.open {
-                self.marking_mut().custom_color.open = false;
-                tx.instant();
-                return true;
-            }
-            if self.edit_colors().dismiss() {
-                tx.instant();
-                return true;
-            }
-            if self.ui.reset_confirmation {
-                self.ui.reset_confirmation = false;
-                tx.instant();
-                return true;
-            }
-            if self.ui.settings_open {
-                self.set_settings_open(false);
-                tx.animated();
-                return true;
-            }
-            if self.marking_mut().cancel_text() {
-                tx.blur();
-                tx.instant();
-                return true;
-            }
-            if self.discard_annotation_draw() {
-                tx.instant();
-                return true;
-            }
-            if self.marking_mut().deselect() {
-                tx.instant();
-                return true;
-            }
-            if self.marking().tool() != Tool::Select {
-                self.marking_edit().select(Tool::Select);
-                tx.instant();
-                return true;
-            }
-        }
-        if matches!(event.key, Key::Command('z'))
-            && !event.mods.shift
-            && self.marking().text().is_none()
-            && self.color_editor.active_target().is_none()
-            && self.marking().can_undo()
-        {
-            self.marking_edit().undo();
-            tx.instant();
+        if event.key == Key::Escape && self.dismiss_escape(tx) {
             return true;
         }
-        if (matches!(event.key, Key::Command('z')) && event.mods.shift
-            || matches!(event.key, Key::Command('y')))
-            && self.marking().text().is_none()
-            && self.color_editor.active_target().is_none()
-            && self.marking().can_redo()
-        {
-            self.marking_edit().redo();
-            tx.instant();
-            return true;
+        if self.marking().text().is_none() && self.color_editor.active_target().is_none() {
+            let is_undo = matches!(event.key, Key::Command('z')) && !event.mods.shift;
+            let is_redo = (matches!(event.key, Key::Command('z')) && event.mods.shift)
+                || matches!(event.key, Key::Command('y'));
+            if is_undo && self.marking().can_undo() {
+                self.marking_edit().undo();
+                tx.instant();
+                return true;
+            }
+            if is_redo && self.marking().can_redo() {
+                self.marking_edit().redo();
+                tx.instant();
+                return true;
+            }
         }
         let focused_object = tx
             .focused()
@@ -114,6 +69,38 @@ impl Workspace {
             }
         }
         false
+    }
+
+    /// 按模态优先级响应 Escape，返回是否已消费按键。
+    fn dismiss_escape(&mut self, tx: &mut Tx) -> bool {
+        if self.comments.preview.take().is_some()
+            || std::mem::replace(&mut self.marking_mut().custom_color.open, false)
+            || self.edit_colors().dismiss()
+            || std::mem::replace(&mut self.ui.reset_confirmation, false)
+        {
+            tx.instant();
+            return true;
+        }
+        if self.ui.settings_open {
+            self.set_settings_open(false);
+            tx.animated();
+            return true;
+        }
+        if self.marking_mut().cancel_text() {
+            tx.blur();
+            tx.instant();
+            return true;
+        }
+        let dismissed = self.discard_annotation_draw()
+            || self.marking_mut().deselect()
+            || (self.marking().tool() != Tool::Select && {
+                self.marking_edit().select(Tool::Select);
+                true
+            });
+        if dismissed {
+            tx.instant();
+        }
+        dismissed
     }
 }
 

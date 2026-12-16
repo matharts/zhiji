@@ -4,9 +4,11 @@ use rune::{
 };
 
 use super::super::{ColorEditorHost, PreferencesHost};
+use super::picker::PendingEdit as NumberField;
 use crate::i18n::{LocalizedEl, regular_label, t};
 use crate::preferences::color_editor::{
     Channel, ColorDrag, ColorField, ColorSlider, ColorTarget, EditPhase, Format, FormatMenuAction,
+    PickerView,
 };
 use crate::transformation;
 use zhiji_core::Transformation;
@@ -65,13 +67,8 @@ pub(crate) fn color_controls<S: ColorEditorHost>(state: &S) -> El {
                                 .center()
                                 .a11y_hidden()
                                 .child(
-                                    zhiji_ui::color_preview(
-                                        Color::from(state.palette().color(value)).alpha(
-                                            f32::from(state.palette().opacity(value)) / 255.0,
-                                        ),
-                                        14,
-                                    )
-                                    .clip_rounded(3.0),
+                                    zhiji_ui::color_preview(state.palette().rgba(value), 14)
+                                        .clip_rounded(3.0),
                                 ),
                         ),
                 )
@@ -109,9 +106,7 @@ pub(crate) fn color_reset<S: ColorEditorHost>() -> El {
 }
 
 /// 创建颜色格式选择入口，展开状态从当前编辑器读取。
-fn color_format_selector<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-) -> El {
+fn color_format_selector<S: ColorEditorHost>(picker: &PickerView<'_>) -> El {
     hover_feedback(
         row()
             .key("color-format")
@@ -184,22 +179,6 @@ fn bind_text_input<S: ColorEditorHost>(element: El, field: ColorField, submit: b
     }
 }
 
-#[derive(Clone, Copy)]
-enum NumberField {
-    Channel(Channel),
-    Opacity,
-}
-
-impl NumberField {
-    /// 将数值步进器类型映射到对应编辑字段。
-    fn color_field(self) -> ColorField {
-        match self {
-            Self::Channel(channel) => ColorField::Channel(channel),
-            Self::Opacity => ColorField::Opacity,
-        }
-    }
-}
-
 /// 为颜色通道或透明度字段添加上下步进按钮。
 fn color_stepper<S: ColorEditorHost>(field: NumberField, width: f32) -> El {
     let name = match field {
@@ -211,25 +190,20 @@ fn color_stepper<S: ColorEditorHost>(field: NumberField, width: f32) -> El {
         .fill(color(ColorToken::Canvas))
         .border(1.0, color(ColorToken::Border))
         .absolute(width - 17.0, 1.0);
-    for (direction, delta) in [("up", 1), ("down", -1)] {
+    for (direction, delta, title, glyph) in [
+        ("up", 1, "增加", zhiji_ui::Icon::Up),
+        ("down", -1, "减少", zhiji_ui::Icon::Down),
+    ] {
         actions = actions.child(hover_feedback(
             el().key(format!("{name}-{direction}"))
                 .size(16.0, 11.0)
                 .hover(color(ColorToken::Window))
                 .role("button")
-                .local_label(if delta > 0 { "增加" } else { "减少" })
+                .local_label(title)
                 .center()
-                .child(zhiji_ui::icon(
-                    if delta > 0 {
-                        zhiji_ui::Icon::Up
-                    } else {
-                        zhiji_ui::Icon::Down
-                    },
-                    8.0,
-                    ColorToken::InkDisabled,
-                ))
+                .child(zhiji_ui::icon(glyph, 8.0, ColorToken::InkDisabled))
                 .on_press(move |state: &mut S, tx: &mut rune::Tx| {
-                    state.edit_colors().step(field.color_field(), delta);
+                    state.edit_colors().step(field.field(), delta);
                     tx.instant();
                 }),
         ));
@@ -283,7 +257,7 @@ fn number_input_field<S: ColorEditorHost>(
 ) -> El {
     let width = spec.width;
     let show_percent = percent_x.filter(|_| !spec.edit.text.ends_with('%'));
-    let color_field = field.color_field();
+    let color_field = field.field();
     let mut element = styled_color_input::<S>(spec, color_field, true).on_input_key(
         move |state: &mut S, event, tx| {
             let delta = match event.key {
@@ -309,28 +283,19 @@ fn number_input_field<S: ColorEditorHost>(
     color_field_hover::<S>(element, color_field)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChannelFormat {
-    Rgb,
-    Hsb,
-}
-
 /// 按 RGB 或 HSB 格式生成通道输入框及其范围名称。
 fn color_channel_field<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-    format: ChannelFormat,
+    picker: &PickerView<'_>,
+    is_hsb: bool,
     channel: Channel,
     hovered: bool,
 ) -> El {
+    const CHANNEL_LABELS: [[&str; 3]; 2] = [
+        ["红色通道", "绿色通道", "蓝色通道"],
+        ["色相角度", "饱和度百分比", "亮度百分比"],
+    ];
     let index = channel.index();
-    let accessible = match (format, index) {
-        (ChannelFormat::Rgb, 0) => "红色通道",
-        (ChannelFormat::Rgb, 1) => "绿色通道",
-        (ChannelFormat::Rgb, _) => "蓝色通道",
-        (ChannelFormat::Hsb, 0) => "色相角度",
-        (ChannelFormat::Hsb, 1) => "饱和度百分比",
-        (ChannelFormat::Hsb, _) => "亮度百分比",
-    };
+    let accessible = CHANNEL_LABELS[usize::from(is_hsb)][index];
     number_input_field::<S>(
         InputSpec {
             edit: &picker.channel_edits[index],
@@ -340,7 +305,7 @@ fn color_channel_field<S: ColorEditorHost>(
             accessible,
         },
         NumberField::Channel(channel),
-        (format == ChannelFormat::Hsb && index != 0).then_some(25.0),
+        (is_hsb && index != 0).then_some(25.0),
         hovered,
     )
 }
@@ -351,20 +316,19 @@ pub(crate) fn color_format_overlay<S: ColorEditorHost>(state: &S) -> Option<El> 
     if !picker.format_menu_open {
         return None;
     }
-    let mut menu = col()
-        .key("color-format-menu")
-        .instant_changes()
-        .transition(zhiji_ui::popover_transition(true))
-        .w(72.0)
-        .padding(4.0)
-        .gap(2.0)
-        .fill(color(ColorToken::Canvas))
-        .radius(5.0)
-        .border(1.0, color(ColorToken::BorderSoft))
-        .shadow(3.0, 12.0, rune::Color::BLACK.alpha(0.15))
-        .role("listbox")
-        .local_label("颜色格式")
-        .focus_group();
+    let mut menu = zhiji_ui::floating_surface(
+        col()
+            .key("color-format-menu")
+            .instant_changes()
+            .transition(zhiji_ui::popover_transition(true))
+            .w(72.0)
+            .padding(4.0)
+            .gap(2.0),
+        5.0,
+    )
+    .role("listbox")
+    .local_label("颜色格式")
+    .focus_group();
     for format in Format::ALL {
         menu = menu.child(hover_feedback(
             el().key(format!("color-format-{}", format.name().to_lowercase()))
@@ -440,9 +404,7 @@ pub(crate) fn color_arrow<S: ColorEditorHost>(state: &S) -> Option<El> {
 }
 
 /// 将共享颜色面板的手势绑定到可取消的颜色编辑事务。
-fn color_plane<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-) -> El {
+fn color_plane<S: ColorEditorHost>(picker: &PickerView<'_>) -> El {
     zhiji_ui::ColorPlane::new(
         "color-plane",
         t("颜色饱和度和亮度"),
@@ -460,7 +422,7 @@ fn color_plane<S: ColorEditorHost>(
 }
 
 /// 绑定色相拖动和按角度步进。
-fn hue_slider<S: ColorEditorHost>(picker: &crate::preferences::color_editor::PickerView<'_>) -> El {
+fn hue_slider<S: ColorEditorHost>(picker: &PickerView<'_>) -> El {
     zhiji_ui::HueSlider::new("color-hue", t("色相"), picker.hue_strip, picker.hue)
         .on_drag_tx(|state: &mut S, phase, cancelled, hue, tx| {
             state
@@ -476,10 +438,7 @@ fn hue_slider<S: ColorEditorHost>(picker: &crate::preferences::color_editor::Pic
 }
 
 /// 绑定透明度拖动和百分比步进，并使用当前 RGB 生成渐变。
-fn opacity_slider<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-    rgb: crate::color::Rgb,
-) -> El {
+fn opacity_slider<S: ColorEditorHost>(picker: &PickerView<'_>, rgb: crate::color::Rgb) -> El {
     zhiji_ui::OpacitySlider::new(
         "color-opacity",
         t("透明度"),
@@ -500,7 +459,7 @@ fn opacity_slider<S: ColorEditorHost>(
 }
 
 /// 构建十六进制输入及固定井号装饰，编辑状态仍由业务层持有。
-fn hex_input<S: ColorEditorHost>(picker: &crate::preferences::color_editor::PickerView<'_>) -> El {
+fn hex_input<S: ColorEditorHost>(picker: &PickerView<'_>) -> El {
     styled_color_input::<S>(
         InputSpec {
             edit: picker.edit,
@@ -520,10 +479,7 @@ fn hex_input<S: ColorEditorHost>(picker: &crate::preferences::color_editor::Pick
 }
 
 /// 构建透明度百分比输入及悬停步进器。
-fn opacity_input<S: ColorEditorHost>(
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-    hovered: bool,
-) -> El {
+fn opacity_input<S: ColorEditorHost>(picker: &PickerView<'_>, hovered: bool) -> El {
     number_input_field::<S>(
         InputSpec {
             edit: picker.opacity_edit,
@@ -539,10 +495,7 @@ fn opacity_input<S: ColorEditorHost>(
 }
 
 /// 按格式组合十六进制或三通道输入，只为飞宫显示透明度。
-fn color_inputs<S: ColorEditorHost>(
-    state: &S,
-    picker: &crate::preferences::color_editor::PickerView<'_>,
-) -> El {
+fn color_inputs<S: ColorEditorHost>(state: &S, picker: &PickerView<'_>) -> El {
     let mut inputs = row()
         .gap(4.0)
         .h(24.0)
@@ -551,15 +504,11 @@ fn color_inputs<S: ColorEditorHost>(
     match picker.format {
         Format::Hex => inputs = inputs.child(hex_input::<S>(picker)),
         Format::Rgb | Format::Hsb => {
-            let format = if picker.format == Format::Rgb {
-                ChannelFormat::Rgb
-            } else {
-                ChannelFormat::Hsb
-            };
+            let is_hsb = picker.format == Format::Hsb;
             for channel in Channel::ALL {
                 inputs = inputs.child(color_channel_field::<S>(
                     picker,
-                    format,
+                    is_hsb,
                     channel,
                     state.color_editor().hovered_field() == Some(ColorField::Channel(channel)),
                 ));
@@ -593,40 +542,36 @@ pub(crate) fn color_overlay<S: ColorEditorHost + PreferencesHost>(state: &S) -> 
     if picker.target.allows_opacity() {
         sliders = sliders.child(opacity_slider::<S>(&picker, rgb));
     }
-    let panel = col()
-        .key("color-picker")
-        // 背景淡入时，子控件从第一帧开始即可交互。
-        .instant_changes()
-        .transition(Transition {
-            insertion: Effect::opacity(0.6),
-            removal: Effect::opacity(0.0),
-            springs: SpringPair::new(Spring::new(0.2, 0.0), Spring::new(0.15, 0.0)),
-            ..Transition::opacity()
-        })
-        .w(258.0)
-        .padding(12.0)
-        .gap(12.0)
-        .items_start()
-        .fill(color(ColorToken::Canvas))
-        .radius(8.0)
-        .border(1.0, color(ColorToken::BorderSoft))
-        .shadow(3.0, 12.0, rune::Color::BLACK.alpha(0.15))
-        .on_press(|state: &mut S, tx: &mut rune::Tx| {
-            state.edit_colors().prepare_interaction();
-            tx.instant();
-        })
-        .child(color_plane::<S>(&picker))
-        .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(sliders)
-                .child(zhiji_ui::color_preview(
-                    Color::from(rgb).alpha(f32::from(picker.opacity) / 255.0),
-                    28,
-                )),
-        )
-        .child(color_inputs(state, &picker));
+    let panel = zhiji_ui::floating_surface(
+        col()
+            .key("color-picker")
+            // 背景淡入时，子控件从第一帧开始即可交互。
+            .instant_changes()
+            .transition(Transition {
+                insertion: Effect::opacity(0.6),
+                removal: Effect::opacity(0.0),
+                springs: SpringPair::new(Spring::new(0.2, 0.0), Spring::new(0.15, 0.0)),
+                ..Transition::opacity()
+            })
+            .w(258.0)
+            .padding(12.0)
+            .gap(12.0)
+            .items_start(),
+        8.0,
+    )
+    .on_press(|state: &mut S, tx: &mut rune::Tx| {
+        state.edit_colors().prepare_interaction();
+        tx.instant();
+    })
+    .child(color_plane::<S>(&picker))
+    .child(
+        row()
+            .gap(12.0)
+            .center_y()
+            .child(sliders)
+            .child(zhiji_ui::color_preview(rgb.rgba(picker.opacity), 28)),
+    )
+    .child(color_inputs(state, &picker));
     let (side, align, offset) = match picker.target {
         ColorTarget::Flying(_) => (Side::Bottom, Align::Start, 11.0),
         ColorTarget::Seal => (Side::Top, Align::End, 8.0),

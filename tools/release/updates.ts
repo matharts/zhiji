@@ -13,30 +13,24 @@ const publicKeyFile = join(root, 'packaging/updates/public-key.txt');
 const mirrorTargets = ['macos-aarch64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64'];
 const maxNotesBytes = 4096;
 
-interface ReleaseInput {
+interface ReleaseBase {
   version: string;
   target: string;
   format: string;
-  filename: string;
-  signature: string;
   size: number;
+  signature: string;
   notes?: string;
   urgent?: boolean;
   prior_urgent?: string;
   history?: { version: string; notes: string }[];
 }
 
-interface ReleaseManifest {
-  version: string;
-  target: string;
-  format: string;
-  size: number;
-  signature: string;
+interface ReleaseInput extends ReleaseBase {
+  filename: string;
+}
+
+interface ReleaseManifest extends ReleaseBase {
   url: string;
-  notes?: string;
-  urgent?: boolean;
-  prior_urgent?: string;
-  history?: { version: string; notes: string }[];
 }
 
 interface RunOptions {

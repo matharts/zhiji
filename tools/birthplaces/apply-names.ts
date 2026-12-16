@@ -8,36 +8,21 @@ import {
   writeCatalog,
 } from './catalog.ts';
 import { NAME_SNAPSHOTS, snapshotPath } from './pipeline.ts';
-import { applyNameAssignments } from './name-assignments.ts';
+import { type NameAssignment, applyNameAssignments, isValidPlaceName } from './name-assignments.ts';
 import { runCli } from '../cli.ts';
 
-interface NameAssignment {
-  id: string;
-  name: string;
-  english: string;
-  country: string;
-  longitude: number;
-  oldName: string;
+interface SourceNameAssignment extends NameAssignment {
   nameLanguage?: string;
 }
 
 export interface NameSnapshot {
-  places: NameAssignment[];
+  places: SourceNameAssignment[];
   originalUrl?: string;
 }
 
 /** 验证每个来源分配仍指向原地点，并把名称改动集中在世界目录对象上。 */
 export function applyNames(world: WorldCatalog, source: NameSnapshot): number {
-  const assignments = source.places.map(item => ({
-    id: item.id,
-    english: item.english,
-    country: item.country,
-    longitude: item.longitude,
-    oldName: item.oldName,
-    name: item.name,
-    validName: /\p{Script=Han}/u.test(item.name) || (item.nameLanguage === 'original' && item.name === item.english),
-  }));
-  const applied = applyNameAssignments(world, assignments, item => item.validName);
+  const applied = applyNameAssignments(world, source.places, isValidPlaceName);
   if (source.originalUrl === 'https://data.gov.tw/dataset/15211') {
     const append = (value: string | undefined, addition: string) => {
       const current = value ?? '';

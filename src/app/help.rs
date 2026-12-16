@@ -65,9 +65,7 @@ impl AppState {
         }
         self.workspace.finish_transient_edits();
         self.help = Some(HelpPage::Guide);
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.open_window();
         tx.instant();
     }
 

@@ -112,13 +112,7 @@ impl Drawing {
             return;
         }
         let [x, y, width, height] = bounds;
-        let corners = vec![
-            [x, y],
-            [x + width, y],
-            [x + width, y + height],
-            [x, y + height],
-        ];
-        self.shape = std::mem::take(&mut self.shape).fill(corners, fill);
+        self.shape = std::mem::take(&mut self.shape).fill(quad(x, y, x + width, y + height), fill);
     }
 
     /// 绘制可选填充和方角边框，使用色块保留参考矩形的方正连接。
@@ -133,15 +127,7 @@ impl Drawing {
     ) {
         let mut shape = std::mem::take(&mut self.shape);
         if let Some(fill) = fill {
-            shape = shape.fill(
-                vec![
-                    [x, y],
-                    [x + width, y],
-                    [x + width, y + height],
-                    [x, y + height],
-                ],
-                fill.resolve(self.night),
-            );
+            shape = shape.fill(quad(x, y, x + width, y + height), fill.resolve(self.night));
         }
         if border > 0.0 {
             // Rune 闭合描边使用斜角连接，改用填充条以保持参考 SVG 的方角。
@@ -156,10 +142,7 @@ impl Drawing {
                 [left, y + half, x + half, y + height - half],
                 [x + width - half, y + half, right, y + height - half],
             ] {
-                shape = shape.fill(
-                    vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-                    GRID_INK.resolve(self.night),
-                );
+                shape = shape.fill(quad(x0, y0, x1, y1), GRID_INK.resolve(self.night));
             }
         }
         self.shape = shape;
@@ -476,28 +459,31 @@ pub(crate) fn render_with_motion(
     let mut labels = drawing.labels.into_iter().peekable();
     while let Some(label) = labels.next() {
         if animated {
-            if let motion::LabelMotion::Star(star) = label.motion {
-                let mut group = vec![label];
-                while labels.peek().is_some_and(
-                    |next| matches!(next.motion, motion::LabelMotion::Star(other) if other == star),
-                ) {
-                    group.push(labels.next().expect("peeked star label"));
+            match label.motion {
+                motion::LabelMotion::Star(star) => {
+                    let group = take_label_group(
+                        label,
+                        &mut labels,
+                        |next| matches!(next.motion, motion::LabelMotion::Star(other) if other == star),
+                    );
+                    let highlight = drawing
+                        .highlights
+                        .iter()
+                        .find(|(other, _, _)| *other == star)
+                        .map(|(_, bounds, fill)| (*bounds, *fill));
+                    content = content.child(motion::star(star, group, highlight));
                 }
-                let highlight = drawing
-                    .highlights
-                    .iter()
-                    .find(|(other, _, _)| *other == star)
-                    .map(|(_, bounds, fill)| (*bounds, *fill));
-                content = content.child(motion::star(star, group, highlight));
-            } else if let motion::LabelMotion::Palace(slot, role, name) = label.motion {
-                let mut group = vec![label];
-                while labels.peek().is_some_and(|next| matches!(next.motion,
-                    motion::LabelMotion::Palace(other, other_role, _) if other == slot && other_role == role)) {
-                    group.push(labels.next().expect("peeked palace label"));
+                motion::LabelMotion::Palace(slot, role, name) => {
+                    let group = take_label_group(label, &mut labels, |next| {
+                        matches!(
+                            next.motion,
+                            motion::LabelMotion::Palace(other, other_role, _)
+                                if other == slot && other_role == role
+                        )
+                    });
+                    content = content.child(motion::palace(role, name, group));
                 }
-                content = content.child(motion::palace(role, name, group));
-            } else {
-                content = content.child(motion::label(label));
+                _ => content = content.child(motion::label(label)),
             }
             continue;
         }
@@ -514,6 +500,22 @@ pub(crate) fn render_with_motion(
         .size(SIZE, SIZE)
         .fill(PAPER.resolve(night))
         .child(content)
+}
+
+fn quad(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
+    vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+}
+
+fn take_label_group<I: Iterator<Item = Label>>(
+    first: Label,
+    labels: &mut std::iter::Peekable<I>,
+    same: impl Fn(&Label) -> bool,
+) -> Vec<Label> {
+    let mut group = vec![first];
+    while labels.peek().is_some_and(&same) {
+        group.push(labels.next().expect("peeked label"));
+    }
+    group
 }
 
 #[cfg(test)]

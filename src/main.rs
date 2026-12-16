@@ -89,114 +89,66 @@ fn window_spec() -> AppSpec<AppState> {
         on_key: Some(app::keyboard::on_key),
         poll: Some(AppState::poll),
         #[cfg(feature = "visual-test")]
-        scenes: &[
-            ("reference", |state| scenes::select_sample(state, false)),
-            ("launch-play", |s| {
-                s.launch = app::launch::Launch::playback_fixture()
-            }),
-            ("female", |state| scenes::select_sample(state, true)),
-            ("update-available", |state| {
-                scenes::update_preview(state, false)
-            }),
-            ("update-error", |state| scenes::update_preview(state, true)),
-            ("update-checking", |state| {
-                scenes::update_state_preview(state, "checking")
-            }),
-            ("update-checking-download", |state| {
-                scenes::update_state_preview(state, "checking-download")
-            }),
-            ("update-current", |state| {
-                scenes::update_state_preview(state, "current")
-            }),
-            ("update-unpublished", |state| {
-                scenes::update_state_preview(state, "unpublished")
-            }),
-            ("update-notes", |state| {
-                scenes::update_state_preview(state, "available")
-            }),
-            ("update-downloading", |state| {
-                scenes::update_state_preview(state, "downloading")
-            }),
-            ("update-speed", |state| {
-                scenes::update_state_preview(state, "speed")
-            }),
-            ("update-check-size", |s| {
-                scenes::update_state_preview(s, "size")
-            }),
-            ("update-reconnect", |s| {
-                scenes::update_state_preview(s, "reconnect")
-            }),
-            ("update-unpack", |s| {
-                scenes::update_state_preview(s, "unpack")
-            }),
-            ("update-confirm", |s| {
-                scenes::update_state_preview(s, "confirm")
-            }),
-            ("update-confirm-draft", |s| {
-                scenes::update_state_preview(s, "confirm-draft")
-            }),
-            ("update-background-wait", |s| {
-                scenes::update_state_preview(s, "background-wait")
-            }),
-            ("update-waiting", |s| {
-                scenes::update_state_preview(s, "waiting")
-            }),
-            ("update-verifying", |state| {
-                scenes::update_state_preview(state, "verifying")
-            }),
-            ("update-complete", |s| {
-                scenes::update_state_preview(s, "complete")
-            }),
-            ("update-ready", |state| {
-                scenes::update_state_preview(state, "ready")
-            }),
-            ("update-unsaved", |state| {
-                scenes::update_state_preview(state, "unsaved")
-            }),
-            ("update-installing", |state| {
-                scenes::update_state_preview(state, "installing")
-            }),
-            ("update-failed-network", |state| {
-                scenes::update_state_preview(state, "failed-network")
-            }),
-            ("update-failed-download", |state| {
-                scenes::update_state_preview(state, "failed-download")
-            }),
-            ("update-failed-signature", |state| {
-                scenes::update_state_preview(state, "failed-signature")
-            }),
-            ("update-failed-save", |state| {
-                scenes::update_state_preview(state, "failed-save")
-            }),
-            ("update-manual-download", |state| {
-                scenes::update_state_preview(state, "manual-download")
-            }),
-            ("update-unavailable", |state| {
-                scenes::update_state_preview(state, "unavailable")
-            }),
-            #[cfg(unix)]
-            ("update-failed-recovery", |state| {
-                scenes::update_state_preview(state, "failed-recovery")
-            }),
-            ("launch-stars", |s| {
-                s.launch = app::launch::Launch::fixture(0.50)
-            }),
-            ("launch-polarity", |s| {
-                s.launch = app::launch::Launch::fixture(2.96)
-            }),
-            ("launch-logo-transition", |s| {
-                s.launch = app::launch::Launch::fixture(3.68)
-            }),
-            ("launch-logo", |s| {
-                s.launch = app::launch::Launch::fixture(4.4)
-            }),
-            ("launch-grid", |s| {
-                s.launch = app::launch::Launch::fixture(5.95)
-            }),
-            ("launch-landing", |s| {
-                s.launch = app::launch::Launch::fixture(7.4)
-            }),
-        ],
+        scenes: {
+            macro_rules! update_scene {
+                ($name:literal => $state:literal) => {
+                    ($name, |s: &mut AppState| {
+                        scenes::update_state_preview(s, $state)
+                    })
+                };
+            }
+            macro_rules! launch_scene {
+                ($name:literal => $t:literal) => {
+                    ($name, |s: &mut AppState| {
+                        s.launch = app::launch::Launch::fixture($t)
+                    })
+                };
+            }
+            &[
+                ("reference", |state| scenes::select_sample(state, false)),
+                ("launch-play", |s| {
+                    s.launch = app::launch::Launch::playback_fixture()
+                }),
+                ("female", |state| scenes::select_sample(state, true)),
+                ("update-available", |state| {
+                    scenes::update_preview(state, false)
+                }),
+                ("update-error", |state| scenes::update_preview(state, true)),
+                update_scene!("update-checking" => "checking"),
+                update_scene!("update-checking-download" => "checking-download"),
+                update_scene!("update-current" => "current"),
+                update_scene!("update-unpublished" => "unpublished"),
+                update_scene!("update-notes" => "available"),
+                update_scene!("update-downloading" => "downloading"),
+                update_scene!("update-speed" => "speed"),
+                update_scene!("update-check-size" => "size"),
+                update_scene!("update-reconnect" => "reconnect"),
+                update_scene!("update-unpack" => "unpack"),
+                update_scene!("update-confirm" => "confirm"),
+                update_scene!("update-confirm-draft" => "confirm-draft"),
+                update_scene!("update-background-wait" => "background-wait"),
+                update_scene!("update-waiting" => "waiting"),
+                update_scene!("update-verifying" => "verifying"),
+                update_scene!("update-complete" => "complete"),
+                update_scene!("update-ready" => "ready"),
+                update_scene!("update-unsaved" => "unsaved"),
+                update_scene!("update-installing" => "installing"),
+                update_scene!("update-failed-network" => "failed-network"),
+                update_scene!("update-failed-download" => "failed-download"),
+                update_scene!("update-failed-signature" => "failed-signature"),
+                update_scene!("update-failed-save" => "failed-save"),
+                update_scene!("update-manual-download" => "manual-download"),
+                update_scene!("update-unavailable" => "unavailable"),
+                #[cfg(unix)]
+                update_scene!("update-failed-recovery" => "failed-recovery"),
+                launch_scene!("launch-stars" => 0.50),
+                launch_scene!("launch-polarity" => 2.96),
+                launch_scene!("launch-logo-transition" => 3.68),
+                launch_scene!("launch-logo" => 4.4),
+                launch_scene!("launch-grid" => 5.95),
+                launch_scene!("launch-landing" => 7.4),
+            ]
+        },
         ..AppSpec::new("知几", WINDOW_SIZE, AppState::default, app::view::render)
     }
 }

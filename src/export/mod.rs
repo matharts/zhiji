@@ -45,21 +45,9 @@ pub(crate) enum ExportError {
     IdExhausted,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum FileOperation {
-    CreateTemporary,
-    EncodePng,
-    SaveNew,
-    Replace,
-    RemoveTemporary,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum WorkerOperation {
-    RenderAndSave,
-    Replace,
-    Discard,
-}
+pub(crate) use crate::diagnostics::{
+    ExportFileOperation as FileOperation, ExportWorkerOperation as WorkerOperation,
+};
 
 impl ExportError {
     /// 为底层文件错误附加失败阶段。
@@ -123,16 +111,15 @@ impl CommitControl {
     const CANCELLED: u8 = 1;
     const COMMITTING: u8 = 2;
 
+    fn transition(&self, to: u8) -> bool {
+        self.0
+            .compare_exchange(Self::PREPARING, to, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
     /// 仅在准备阶段接受取消，已进入提交时返回假。
     fn cancel(&self) -> bool {
-        self.0
-            .compare_exchange(
-                Self::PREPARING,
-                Self::CANCELLED,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
+        self.transition(Self::CANCELLED)
     }
 
     /// 查询后台工作是否已收到取消。
@@ -142,14 +129,7 @@ impl CommitControl {
 
     /// 争取文件提交资格，取消或重复提交时返回假。
     fn begin_commit(&self) -> bool {
-        self.0
-            .compare_exchange(
-                Self::PREPARING,
-                Self::COMMITTING,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
+        self.transition(Self::COMMITTING)
     }
 }
 
@@ -262,14 +242,16 @@ impl Export {
         answer: Result<Option<PathBuf>, FileDialogError>,
         wake: Option<Waker>,
     ) -> bool {
-        if !matches!(&self.status, State::Choosing { id: current, .. } if *current == id) {
-            return false;
-        }
-        let State::Choosing {
-            snapshot, scale, ..
-        } = std::mem::replace(&mut self.status, State::Idle)
-        else {
-            unreachable!("the current request was checked above")
+        let (snapshot, scale) = match std::mem::replace(&mut self.status, State::Idle) {
+            State::Choosing {
+                id: current,
+                snapshot,
+                scale,
+            } if current == id => (snapshot, scale),
+            other => {
+                self.status = other;
+                return false;
+            }
         };
         match answer {
             Ok(Some(path)) => {
@@ -339,12 +321,12 @@ impl Export {
         accept: bool,
         wake: Option<Waker>,
     ) -> bool {
-        if !matches!(&self.status, State::Confirming { id, .. } if *id == request) {
-            return false;
-        }
-        let State::Confirming { id, pending } = std::mem::replace(&mut self.status, State::Idle)
-        else {
-            unreachable!("the confirmation state was checked above")
+        let (id, pending) = match std::mem::replace(&mut self.status, State::Idle) {
+            State::Confirming { id, pending } if id == request => (id, pending),
+            other => {
+                self.status = other;
+                return false;
+            }
         };
         if accept {
             self.start_worker(id, wake, WorkerOperation::Replace, move |control| {
@@ -410,15 +392,12 @@ impl Export {
 
     /// 进程退出时将结果通道交给清理线程，避免窗口线程析构待清理临时文件。
     pub(crate) fn abandon(&mut self) {
-        if !matches!(self.status, State::Saving { .. }) {
-            return;
-        }
-        #[cfg(feature = "visual-test")]
-        crate::typesetting_probe::record("export-abandon");
         let State::Saving { receiver, .. } = std::mem::replace(&mut self.status, State::Idle)
         else {
-            unreachable!("the saving state was checked above")
+            return;
         };
+        #[cfg(feature = "visual-test")]
+        crate::typesetting_probe::record("export-abandon");
         let _ = std::thread::Builder::new()
             .name("chart-export-cleanup".into())
             .spawn(move || drop(receiver));
