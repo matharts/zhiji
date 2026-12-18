@@ -208,9 +208,11 @@ fn unavailable_marker_directory_never_prevents_finish() {
 #[test]
 /// 验证 Escape 跳过，开场期间命盘快捷键被阻止。
 fn escape_skips_and_workspace_shortcuts_are_blocked_during_intro() {
-    let mut state = AppState::default();
-    state.launch = Launch {
-        active: true,
+    let state = AppState {
+        launch: Launch {
+            active: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut runtime = rune::Runtime::new(

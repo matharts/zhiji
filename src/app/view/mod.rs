@@ -140,10 +140,7 @@ fn workspace_content(
     // 侧栏变化可触发命盘动画，直接调整窗口尺寸必须即时跟随指针。
     let window_is_resizing = cx
         .layout_size("window-root")
-        .zip(state.window_size)
-        .is_some_and(|([width, height], old)| {
-            (old.0 - width).abs() > 0.5 || (old.1 - height).abs() > 0.5
-        });
+        .is_some_and(|size| state.window.is_resizing(size));
     let chart_view = chart_workspace::render_interactive::<AppState>(
         state,
         state.seal_images,
@@ -268,7 +265,7 @@ fn attach_menus_and_feedback(
             state.workspace.marking_context_menu().map(|anchor| {
                 marking_menu::context(
                     anchor.window,
-                    state.window_size,
+                    state.window.size(),
                     state.workspace.marking(),
                     context_action,
                     chart_workspace::comment_entry::<AppState>(
@@ -278,13 +275,13 @@ fn attach_menus_and_feedback(
                     ),
                 )
             }),
-            chart_workspace::chart_context::<AppState>(&state.workspace, state.window_size),
+            chart_workspace::chart_context::<AppState>(&state.workspace, state.window.size()),
             menu::marking_feedback(state),
             menu::document_feedback(state, draft_status.is_some()),
             crate::app::updates::overlay(state, viewport),
         ],
     );
-    if state.preferences_error {
+    if state.preferences.has_error() {
         root = root.child(
             el().key("preferences-error")
                 .padding(8.0)
@@ -304,7 +301,7 @@ fn attach_menus_and_feedback(
                     zhiji_ui::Button::new("preferences-recovery-open", crate::i18n::t("处理"))
                         .outlined()
                         .on_press_tx(|state: &mut AppState, tx| {
-                            state.preferences_dialog = true;
+                            state.open_preferences_dialog();
                             tx.instant();
                         })
                         .build(),
@@ -410,8 +407,8 @@ fn attach_launch_overlay(
 pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::fonts::begin_frame(state.workspace.chinese_variant().tag());
     let _locale = crate::i18n::scope(state.workspace.chinese_variant());
-    let night = state.workspace.appearance().resolve(cx.system_dark());
-    state.workspace.set_effective_night(night);
+    let system_dark = cx.system_dark();
+    let night = state.workspace.appearance().resolve(system_dark);
     let _theme = zhiji_ui::theme_scope(night);
     // Windows 窗口按钮跟随应用实际主题，避免系统深色模式下在浅色标题栏绘制白色图标。
     cx.caption_color(zhiji_ui::color(zhiji_ui::ColorToken::InkNavigation));
@@ -422,7 +419,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let window_width = cx
         .layout_size("window-root")
         .map(|size| size[0])
-        .or(state.window_size.map(|size| size.0))
+        .or(state.window.size().map(|size| size.0))
         .unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE.0);
     let columns = WorkspaceColumns::new(window_width, collapsed);
     let chart_layout = if collapsed {
@@ -469,21 +466,18 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .h_full()
         .fill(background)
         .on_screen_layout(|state: &mut AppState, [x, y, _, _]| {
-            state.window_position = Some((x, y));
+            state.window.set_position((x, y));
         })
-        .on_layout_tx(|state: &mut AppState, [_, _, width, height], tx| {
+        .on_layout_tx(move |state: &mut AppState, [_, _, width, height], tx| {
+            let night_changed = state.workspace.sync_system_dark(system_dark);
             let restored_size = state.take_pending_window_size();
             if let Some(size) = restored_size {
                 tx.resize_window_instant(size);
             }
-            if state
-                .window_size
-                .replace((width, height))
-                .is_some_and(|old| (old.0 - width).abs() > 0.5 || (old.1 - height).abs() > 0.5)
-            {
+            if state.window.observe_size([width, height]) {
                 state.workspace.stop_layout_animation();
                 tx.instant();
-            } else if restored_size.is_some() {
+            } else if restored_size.is_some() || night_changed {
                 tx.instant();
             } else {
                 tx.live_only();

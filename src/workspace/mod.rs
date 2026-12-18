@@ -177,15 +177,15 @@ impl Workspace {
         &mut self.marking_mut().custom_color.edit
     }
 
-    /// 返回视图构建时解析后的实际昼夜模式。
+    /// 返回当前生效的实际昼夜模式。
     pub(crate) fn night_mode(&self) -> bool {
-        self.ui.night.get()
+        self.ui.night
     }
 
     #[cfg(test)]
     /// 为测试同时指定外观偏好和实际昼夜状态。
     pub(crate) fn set_night_mode(&mut self, night: bool) {
-        self.ui.night.set(night);
+        self.ui.night = night;
         self.preferences.appearance = if night {
             AppearanceMode::Dark
         } else {
@@ -193,9 +193,13 @@ impl Workspace {
         };
     }
 
-    /// 更新系统外观解析结果，不改变用户选择的外观模式。
-    pub(crate) fn set_effective_night(&self, night: bool) {
-        self.ui.night.set(night);
+    /// 同步系统深色环境并在实际昼夜变化时返回真，不改变用户选择的外观模式。
+    pub(crate) fn sync_system_dark(&mut self, system_dark: bool) -> bool {
+        let night = self.preferences.appearance.resolve(system_dark);
+        let changed = self.ui.night != night;
+        self.ui.system_dark = system_dark;
+        self.ui.night = night;
+        changed
     }
 
     /// 读取用户选择的外观模式。
@@ -203,14 +207,10 @@ impl Workspace {
         self.preferences.appearance
     }
 
-    /// 更改外观偏好；显式昼夜模式立即生效，跟随系统留待环境解析。
+    /// 更改外观偏好并立即按最近观测到的系统环境解析实际昼夜状态。
     pub(crate) fn set_appearance(&mut self, appearance: AppearanceMode) {
         self.preferences.appearance = appearance;
-        match appearance {
-            AppearanceMode::System => {}
-            AppearanceMode::Light => self.ui.night.set(false),
-            AppearanceMode::Dark => self.ui.night.set(true),
-        }
+        self.ui.night = appearance.resolve(self.ui.system_dark);
     }
 
     /// 应用来因印章偏好，范围为应用当前外观与图片输出。
@@ -386,14 +386,19 @@ impl Workspace {
         &self.session
     }
 
-    /// 取得屏幕当前的盘面外观，图片捕获时冻结同一组参数。
-    pub(crate) fn chart_appearance(&self) -> ChartAppearance {
+    /// 按给定昼夜状态组合盘面外观，供只读视图直接使用当前帧已解析的主题。
+    pub(crate) fn chart_appearance_for(&self, night: bool) -> ChartAppearance {
         ChartAppearance {
-            night: self.night_mode(),
+            night,
             chinese_variant: self.preferences.chart_chinese_variant,
             inward_label_position: self.preferences.inward_label_position,
             seal: self.preferences.seal_appearance,
         }
+    }
+
+    /// 取得屏幕当前的盘面外观，图片捕获时冻结同一组参数。
+    pub(crate) fn chart_appearance(&self) -> ChartAppearance {
+        self.chart_appearance_for(self.night_mode())
     }
 
     /// 冻结命盘、可见标注和实际主题，隐藏标注不进入图片。

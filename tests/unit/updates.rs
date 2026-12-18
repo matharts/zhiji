@@ -1272,7 +1272,7 @@ fn titlebar_download_speed_collapses_only_when_the_header_runs_out_of_room() {
         (1300.0, true, true),
     ] {
         let mut state = AppState::default();
-        state.window_size = Some((width, 600.0));
+        state.set_window_size((width, 600.0));
         state.workspace.set_settings_open(settings);
         state.updates = Updates::with_status(UpdateStatus::Downloading {
             release: ReleaseDetails {
@@ -1308,7 +1308,7 @@ fn narrow_update_and_hide_have_independent_click_targets() {
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
     let mut state = AppState::default();
-    state.window_size = Some((650.0, 600.0));
+    state.set_window_size((650.0, 600.0));
     state.workspace.set_settings_open(true);
     state.updates = Updates::with_status(UpdateStatus::Ready(ReleaseDetails {
         version: "2.0.0".into(),
@@ -1424,7 +1424,7 @@ fn narrow_discovered_update_starts_the_request_at_the_old_hide_corner() {
     let (url, server) = test_update_server(vec![response]);
     let offer = signed_offer("2.0.0", None);
     let mut state = AppState::default();
-    state.window_size = Some((650.0, 600.0));
+    state.set_window_size((650.0, 600.0));
     state.workspace.set_settings_open(true);
     state.updates = Updates::with_status(UpdateStatus::Available(offer.details()));
     state.updates.offer = Some(offer);
@@ -1911,12 +1911,12 @@ fn hidden_restart_and_deferred_dialog_preserve_installed_notes_until_drawn() {
 
     let mut reopened = launch();
     reopened.update(|s, tx| {
-        s.preferences_dialog = true;
+        s.open_preferences_dialog();
         s.poll(0.0, tx);
     });
     assert!(reopened.state.updates.installed_notes.is_none());
     reopened.update(|s, tx| {
-        s.preferences_dialog = false;
+        s.close_preferences_dialog();
         s.poll(0.0, tx);
     });
     reopened.frame(0.3);
@@ -2100,10 +2100,10 @@ fn late_confirmation_keeps_the_other_dialog_in_front() {
     }));
     state.updates.recheck = Some(ReadyAction::Confirm);
     state.updates.recheck_ui_until = Some(Instant::now());
-    state.preferences_dialog = true;
+    state.open_preferences_dialog();
     state.poll(0.0, &mut rune::Tx::default());
-    assert!(state.preferences_dialog && !state.updates.confirm_open);
-    state.preferences_dialog = false;
+    assert!(state.preferences_dialog_open() && !state.updates.confirm_open);
+    state.close_preferences_dialog();
     state.poll(0.0, &mut rune::Tx::default());
     assert!(!state.updates.confirm_open);
     assert!(matches!(state.updates.status(), UpdateStatus::Ready(_)));

@@ -25,7 +25,7 @@ impl MenuState {
     }
 
     /// 从状态快照生成菜单条目、快捷键、可用性和布局勾选。
-    fn items(self) -> Vec<MenuItem<AppState>> {
+    pub(super) fn items(self) -> Vec<MenuItem<AppState>> {
         let file_item = |id, title, shortcut, action: fn(&mut AppState, &mut Tx)| {
             item(id, title, Some("文件"), Some(shortcut), action).enabled(self.files_available)
         };
@@ -145,32 +145,12 @@ pub(crate) fn install(app: App<AppState>) -> App<AppState> {
 impl AppState {
     /// 菜单相关状态改变时更新原生菜单，并读取异步安装错误。
     pub(super) fn sync_menu(&mut self) {
-        if !cfg!(target_os = "macos") {
+        if !cfg!(target_os = "macos") || !self.host.has_handle() {
             return;
         }
         let _locale = crate::i18n::scope(self.workspace.chinese_variant());
-        let Some(handle) = &self.app_handle else {
-            return;
-        };
         let snapshot = MenuState::capture(self);
-        use crate::diagnostics::{DiagnosticEvent, PlatformFailure};
-        if self.menu_state != Some(snapshot) {
-            match handle.set_menu(snapshot.items()) {
-                Ok(()) => self.menu_state = Some(snapshot),
-                Err(_) => {
-                    crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
-                        PlatformFailure::MenuUpdate,
-                    ));
-                }
-            }
-        }
-        if !handle.take_menu_errors().is_empty() {
-            crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
-                PlatformFailure::MenuInstall,
-            ));
-        }
-        #[cfg(target_os = "macos")]
-        crate::platform::macos::complete_menus();
+        self.host.sync_menu(snapshot);
     }
 
     /// 在菜单允许交互时重开窗口并显示设置。

@@ -4,8 +4,9 @@ use rune::{Image, Tx, Waker};
 use std::time::{Duration, Instant};
 use zhiji_core::Input;
 
-use super::preferences::Recovery;
-use crate::chart::{SealAppearance, SealImages, seal_images};
+use super::host::{RuntimeHost, WindowGeometry};
+use super::preferences::{NoticeSaveOutcome, PreferenceState};
+use crate::chart::{SealImages, seal_images};
 use crate::diagnostics::{DiagnosticEvent, PreferenceReadFailure};
 use crate::preferences::PreferencesHost;
 use crate::preferences::color_editor::ColorEdit;
@@ -17,31 +18,19 @@ use crate::workspace::Workspace;
 
 pub(crate) struct AppState {
     pub(super) file_flow: super::file_flow::FileFlow,
-    pub(super) document_title: Option<String>,
+    pub(super) window: WindowGeometry,
+    pub(super) host: RuntimeHost,
+    pub(super) preferences: PreferenceState,
     pub(crate) launch: super::launch::Launch,
     pub(crate) workspace: Workspace,
     pub(crate) document: crate::draft::DraftState,
     pub(crate) tasks: Tasks,
     pub(crate) seal_images: Option<&'static SealImages>,
-    pub(crate) app_icon: Option<Image>,
-    pub(crate) window_size: Option<(f32, f32)>,
-    pub(crate) window_position: Option<(f32, f32)>,
-    pub(super) preferences_path: Option<std::path::PathBuf>,
-    pending_window_size: Option<(f32, f32)>,
-    submitted_colors: Option<(crate::color::Palette, SealAppearance)>,
-    pub(super) preference_writer: crate::preferences::persistence::PreferenceWriter,
-    pub(crate) preferences_error: bool,
-    notice_before_save: Option<([u64; 3], u64)>,
-    pub(super) preferences_recovery: Recovery,
-    pub(crate) preferences_dialog: bool,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
-    pub(crate) help: Option<super::help::HelpPage>,
+    pub(super) help: Option<super::help::HelpPage>,
     pub(crate) updates: crate::updates::Updates,
-    pub(super) restart_feedback: Option<super::updates::RestartFeedback>,
+    pub(super) restart_feedback: super::updates::RestartFeedback,
     pub(crate) text_copy: super::text_copy::TextCopyFeedback,
-    pub(super) waker: Option<Waker>,
-    pub(super) app_handle: Option<rune::AppHandle<AppState>>,
-    pub(super) menu_state: Option<super::menu::MenuState>,
 }
 
 #[derive(Default)]
@@ -175,7 +164,7 @@ impl crate::preferences::AboutHost for AppState {
 
     /// 复用窗口身份所用的内嵌应用图标。
     fn app_icon(&self) -> Option<&Image> {
-        self.app_icon.as_ref()
+        self.host.app_icon()
     }
 
     /// 借用日志目录及后台打开状态。
@@ -185,7 +174,7 @@ impl crate::preferences::AboutHost for AppState {
 
     /// 发起系统目录打开任务，并在完成后统一轮询反馈。
     fn open_diagnostics(&mut self, tx: &mut Tx) {
-        if let Some(wake) = self.waker.clone() {
+        if let Some(wake) = self.host.waker() {
             self.diagnostics.open(wake);
             tx.instant();
         }
@@ -196,7 +185,7 @@ impl crate::preferences::AboutHost for AppState {
         if self.launch.active() || self.is_closing() {
             return;
         }
-        if let Some(wake) = self.waker.clone() {
+        if let Some(wake) = self.host.waker() {
             self.launch = super::launch::Launch::replay(wake);
             tx.instant();
         }
@@ -287,8 +276,8 @@ impl PreferencesHost for AppState {
         defaults.window.size = Some(crate::preferences::settings::DEFAULT_WINDOW_SIZE.into());
         self.workspace.finish_preferences_reset();
         self.apply_preferences(defaults);
-        self.window_size = Some(crate::preferences::settings::DEFAULT_WINDOW_SIZE);
-        self.pending_window_size = Some(crate::preferences::settings::DEFAULT_WINDOW_SIZE);
+        self.window
+            .queue_reset_size(crate::preferences::settings::DEFAULT_WINDOW_SIZE);
         self.persist_preferences();
     }
 }
@@ -365,15 +354,17 @@ impl AppState {
     /// 安装应用句柄、读取偏好，并按运行模式准备首次启动流程。
     pub(crate) fn with_handle(handle: rune::AppHandle<Self>, headless: bool) -> Self {
         let mut state = Self {
-            app_handle: Some(handle),
+            host: RuntimeHost::with_handle(handle),
             ..Self::default()
         };
-        state.preferences_path = crate::preferences::settings::path();
+        state
+            .preferences
+            .set_path(crate::preferences::settings::path());
         state.load_preferences();
         state.document.mark_clean(state.workspace.draft_snapshot());
         if !headless {
             crate::diagnostics::enable();
-            if let Recovery::Blocked(error) = state.preferences_recovery {
+            if let Some(error) = state.preferences.blocked_error() {
                 crate::diagnostics::record(DiagnosticEvent::PreferencesReadFailed(match error {
                     ReadError::Missing => PreferenceReadFailure::Missing,
                     ReadError::Io(kind) => PreferenceReadFailure::Io(kind),
@@ -401,36 +392,9 @@ impl AppState {
 
     /// 仅文件缺失时迁移旧配置；读取故障使用临时默认值并锁住自动覆盖。
     fn load_preferences(&mut self) {
-        let loaded = self
-            .preferences_path
-            .as_deref()
-            .map(crate::preferences::settings::read)
-            .unwrap_or(Err(ReadError::Missing));
-        let (preferences, recovery) = match loaded {
-            Ok(preferences) => (preferences, Recovery::Healthy),
-            Err(ReadError::Missing) => {
-                let mut preferences = Preferences::default();
-                if let Some(path) = crate::preferences::appearance::path()
-                    && path.exists()
-                {
-                    preferences.values.workspace.appearance =
-                        if crate::preferences::appearance::read(&path) {
-                            AppearanceMode::Dark
-                        } else {
-                            AppearanceMode::Light
-                        };
-                }
-                (preferences, Recovery::Healthy)
-            }
-            Err(error) => {
-                let mut temporary = Preferences::default();
-                temporary.values.automatic_updates = false;
-                (temporary, Recovery::Blocked(error))
-            }
-        };
+        let (preferences, recovery) = self.preferences.load();
         self.apply_preferences(preferences);
-        self.preferences_recovery = recovery;
-        self.preferences_error = !matches!(recovery, Recovery::Healthy);
+        self.preferences.finish_load(recovery);
     }
 
     /// 安装偏好并校验窗口恢复值，不直接移动尚未创建的原生窗口。
@@ -454,26 +418,17 @@ impl AppState {
             } else {
                 crate::session::Display::default()
             });
-        if preferences.values.workspace.restore_layout {
-            self.workspace.apply_layout(preferences.window);
-            self.pending_window_size = preferences.window.size.and_then(|[width, height]| {
-                (width.is_finite() && height.is_finite() && width >= 600.0 && height >= 400.0)
-                    .then_some((width, height))
-            });
-            self.window_position = preferences
-                .window
-                .position
-                .and_then(|[x, y]| (x.is_finite() && y.is_finite()).then_some((x, y)));
+        let restore_layout = preferences.values.workspace.restore_layout;
+        self.workspace.apply_layout(if restore_layout {
+            preferences.window
         } else {
-            self.workspace.apply_layout(WindowLayout::default());
-            self.pending_window_size = None;
-            self.window_position = None;
-        }
-        self.submitted_colors = Some((
+            WindowLayout::default()
+        });
+        self.window.restore(preferences.window, restore_layout);
+        self.preferences.mark_applied(
             self.workspace.session().palette().clone(),
             self.workspace.preferences().seal_appearance,
-        ));
-        self.preferences_error = false;
+        );
     }
 
     /// 从工作区和窗口观测值汇总持久化偏好，不包含排盘文档。
@@ -484,16 +439,16 @@ impl AppState {
             palette: self.workspace.session().palette().clone(),
             display: self.workspace.session().display().clone(),
             window: WindowLayout {
-                size: self.window_size.map(|(width, height)| [width, height]),
-                position: self.window_position.map(|(x, y)| [x, y]),
+                size: self.window.size().map(|(width, height)| [width, height]),
+                position: self.window.position().map(|(x, y)| [x, y]),
                 ..layout
             },
         }
     }
 
     pub(super) fn change_update_notice(&mut self, hide: bool, tx: &mut Tx) {
-        self.notice_before_save
-            .get_or_insert((self.updates.hidden_version, self.updates.hidden_until));
+        self.preferences
+            .begin_notice_change((self.updates.hidden_version, self.updates.hidden_until));
         if hide {
             self.updates.snooze();
         } else {
@@ -506,69 +461,27 @@ impl AppState {
         tx.instant();
     }
 
-    /// 隐藏确认只在落盘后出现。若连续切换期间有一次写入成功，失败时回到实际落盘的选择。
-    fn finish_notice_save(&mut self) {
-        if self.preference_writer.is_busy() {
-            return;
-        }
-        let Some(previous) = self.notice_before_save.take() else {
-            return;
-        };
-        if self.preferences_error {
-            let saved = self
-                .preference_writer
-                .last_saved_values()
-                .map(|v| (v.update_hidden_version, v.update_hidden_until))
-                .unwrap_or(previous);
-            self.updates.restore_notice();
-            (self.updates.hidden_version, self.updates.hidden_until) = saved;
-        } else if self.updates.hidden_until != 0 {
-            self.updates.confirm_snooze();
+    /// 按设置写入结果确认隐藏提醒或回滚到已落盘值。
+    fn apply_notice_save_outcome(&mut self, outcome: Option<NoticeSaveOutcome>) {
+        match outcome {
+            Some(NoticeSaveOutcome::Rollback(saved)) => {
+                self.updates.restore_notice();
+                (self.updates.hidden_version, self.updates.hidden_until) = saved;
+            }
+            Some(NoticeSaveOutcome::Saved) if self.updates.hidden_until != 0 => {
+                self.updates.confirm_snooze();
+            }
+            Some(NoticeSaveOutcome::Saved) | None => {}
         }
     }
 
     /// 冻结当前偏好并提交串行写入；已提交配色阻止失败后的逐帧重试。
     pub(super) fn persist_preferences(&mut self) {
         let preferences = self.current_preferences();
-        self.submitted_colors = Some((
-            preferences.palette.clone(),
-            preferences.values.workspace.seal_appearance,
-        ));
-        if matches!(self.preferences_recovery, Recovery::Blocked(_)) {
-            self.preferences_error = true;
-            self.finish_notice_save();
-            return;
-        }
-        let Some(path) = self.preferences_path.clone() else {
-            self.preferences_error = self.app_handle.is_some();
-            self.finish_notice_save();
-            return;
-        };
-        if matches!(self.preferences_recovery, Recovery::Approved) {
-            self.preference_writer
-                .recover(path, preferences, self.waker.clone());
-        } else {
-            self.preference_writer
-                .request(path, preferences, self.waker.clone());
-        }
-        self.report_preferences_result();
-    }
-
-    /// 在提交失败或任务完成时更新一次反馈，不输出路径和设置内容。
-    fn report_preferences_result(&mut self) {
-        if !self.preference_writer.is_busy()
-            && self.preference_writer.failure().is_none()
-            && matches!(self.preferences_recovery, Recovery::Approved)
-        {
-            self.preference_writer.complete_recovery();
-            self.preferences_recovery = Recovery::Healthy;
-        }
-        self.preferences_error = self.preference_writer.failure().is_some()
-            || !matches!(self.preferences_recovery, Recovery::Healthy);
-        self.finish_notice_save();
-        if let Some(kind) = self.preference_writer.failure() {
-            crate::diagnostics::record(DiagnosticEvent::PreferencesWriteFailed(kind));
-        }
+        let outcome =
+            self.preferences
+                .persist(preferences, self.host.has_handle(), self.host.waker());
+        self.apply_notice_save_outcome(outcome);
     }
 
     /// 返回当前草稿文件名，未命名时为空。
@@ -594,20 +507,24 @@ impl AppState {
 
     /// 打开或激活主窗口（如已有平台句柄）。
     pub(super) fn open_window(&self) {
-        if let Some(handle) = &self.app_handle {
-            handle.open();
-        }
+        self.host.open_window();
     }
 
     /// 取走尚未应用的窗口尺寸，确保同一恢复请求只消费一次。
     pub(crate) fn take_pending_window_size(&mut self) -> Option<(f32, f32)> {
-        self.pending_window_size.take()
+        self.window.take_pending_size()
     }
 
     #[cfg(test)]
     /// 为后台任务测试注入可控唤醒器。
     pub(crate) fn set_test_waker(&mut self, waker: Waker) {
-        self.waker = Some(waker);
+        self.host.set_waker(waker);
+    }
+
+    #[cfg(test)]
+    /// 为测试直接设定当前窗口逻辑尺寸。
+    pub(crate) fn set_window_size(&mut self, size: (f32, f32)) {
+        self.window.set_size(size);
     }
 
     /// 借用当前工作区的生效会话。
@@ -622,31 +539,19 @@ impl AppState {
         document.mark_clean(workspace.draft_snapshot());
         Self {
             file_flow: super::file_flow::FileFlow::default(),
-            document_title: None,
+            window: WindowGeometry::default(),
+            host: RuntimeHost::default(),
+            preferences: PreferenceState::default(),
             workspace,
             launch: super::launch::Launch::default(),
             document,
             tasks: Tasks::default(),
             seal_images: None,
-            app_icon: None,
-            window_size: None,
-            window_position: None,
-            preferences_path: None,
-            pending_window_size: None,
-            submitted_colors: None,
-            preference_writer: crate::preferences::persistence::PreferenceWriter::default(),
-            preferences_error: false,
-            notice_before_save: None,
-            preferences_recovery: Recovery::Healthy,
-            preferences_dialog: false,
             diagnostics: crate::diagnostics::Diagnostics::default(),
             help: None,
             updates: crate::updates::Updates::default(),
-            restart_feedback: None,
+            restart_feedback: super::updates::RestartFeedback::default(),
             text_copy: super::text_copy::TextCopyFeedback::default(),
-            waker: None,
-            app_handle: None,
-            menu_state: None,
         }
     }
 
@@ -679,7 +584,7 @@ impl AppState {
         };
         let options = crate::export::dialog_options(self.workspace.session().input());
         tx.save_file(options, move |state: &mut Self, answer, tx| {
-            if state.tasks.export.selected(id, answer, state.waker.clone()) {
+            if state.tasks.export.selected(id, answer, state.host.waker()) {
                 tx.instant();
             }
         });
@@ -699,7 +604,7 @@ impl AppState {
             tx.instant();
             return;
         }
-        self.tasks.copy_image.start(snapshot, self.waker.clone());
+        self.tasks.copy_image.start(snapshot, self.host.waker());
         if self.tasks.copy_image.feedback().is_some() {
             tx.wake_after(Duration::from_secs(3));
         }
@@ -751,7 +656,7 @@ impl AppState {
         }
         let snapshot = self.workspace.draft_snapshot();
         if !save_as && self.document.path().is_some() {
-            self.document.save_current(snapshot, self.waker.clone());
+            self.document.save_current(snapshot, self.host.waker());
             self.save_preferences_during_exit_save();
             tx.instant();
             return;
@@ -772,7 +677,7 @@ impl AppState {
         }
         .filter(crate::i18n::t("命盘草稿"), &["ziwei"]);
         tx.save_file(options, |state: &mut Self, answer, tx| {
-            state.document.save_answer(answer, state.waker.clone());
+            state.document.save_answer(answer, state.host.waker());
             state.save_preferences_during_exit_save();
             state.poll_files(tx);
             state.wake_draft_feedback(tx);
@@ -798,7 +703,7 @@ impl AppState {
         }
         .filter(crate::i18n::t("命盘草稿"), &["ziwei"]);
         tx.open_file(options, |state: &mut Self, answer, tx| {
-            state.document.open_answer(answer, state.waker.clone());
+            state.document.open_answer(answer, state.host.waker());
             state.wake_draft_feedback(tx);
             tx.instant();
         });
@@ -807,7 +712,7 @@ impl AppState {
 
     /// 接受或取消草稿确认，仅在返回已校验恢复数据时替换工作区。
     pub(crate) fn confirm_draft(&mut self, accept: bool, tx: &mut Tx) {
-        if let Some(draft) = self.document.confirm(accept, self.waker.clone()) {
+        if let Some(draft) = self.document.confirm(accept, self.host.waker()) {
             self.install_opened_draft(draft, tx);
         } else {
             tx.instant();
@@ -817,7 +722,7 @@ impl AppState {
 
     /// 取消当前草稿确认，不安装恢复结果。
     pub(crate) fn cancel_draft_confirmation(&mut self) {
-        self.document.confirm(false, self.waker.clone());
+        self.document.confirm(false, self.host.waker());
     }
 
     /// 将替换决定提交给对应导出请求并触发界面刷新。
@@ -830,7 +735,7 @@ impl AppState {
         if self
             .tasks
             .export
-            .confirm_replace(id, replace, self.waker.clone())
+            .confirm_replace(id, replace, self.host.waker())
         {
             tx.instant();
         }
@@ -840,7 +745,7 @@ impl AppState {
     pub(crate) fn cancel_export_confirmation(&mut self, id: crate::export::RequestId) {
         self.tasks
             .export
-            .confirm_replace(id, false, self.waker.clone());
+            .confirm_replace(id, false, self.host.waker());
     }
 
     /// 推进更新状态机、协调自动重启时机，并持久化变更的更新调度字段。
@@ -902,15 +807,11 @@ impl AppState {
 
     /// 颜色或印章外观编辑结束后，仅在相对已提交快照发生变化时触发持久化。
     fn sync_color_preferences(&mut self) -> bool {
-        if self.preferences_path.is_some()
-            && self.workspace.color_editor().active_target().is_none()
-            && self
-                .submitted_colors
-                .as_ref()
-                .is_none_or(|(palette, seal)| {
-                    palette != self.workspace.session().palette()
-                        || *seal != self.workspace.preferences().seal_appearance
-                })
+        if self.workspace.color_editor().active_target().is_none()
+            && self.preferences.colors_need_persist(
+                self.workspace.session().palette(),
+                self.workspace.preferences().seal_appearance,
+            )
         {
             self.persist_preferences();
             true
@@ -922,10 +823,8 @@ impl AppState {
     /// 轮询所有任务和反馈到期状态，再处理偏好保存与关闭收尾。
     /// 使用非短路组合，确保某项已变化时也不会跳过其余任务。
     pub(crate) fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let preferences_changed = self.preference_writer.poll();
-        if preferences_changed {
-            self.report_preferences_result();
-        }
+        let (preferences_changed, notice_outcome) = self.preferences.poll();
+        self.apply_notice_save_outcome(notice_outcome);
         let diagnostics_changed = self.diagnostics.poll();
         let updates_changed = self.poll_updates(tx);
         let text_copy_changed = self.text_copy.expire();
@@ -979,25 +878,13 @@ impl crate::workspace::view::WorkspaceHost for AppState {
 
 /// 安装平台退出回调、后台唤醒和图像资源，不改变文档内容。
 pub(crate) fn setup(state: &mut AppState, wake: Waker) {
-    #[cfg(target_os = "macos")]
-    if let Some(handle) = state.app_handle.clone()
-        && crate::platform::macos::install_quit_handler(move || {
-            handle.update(AppState::request_quit);
-        })
-        .is_err()
-    {
-        crate::diagnostics::record(DiagnosticEvent::PlatformFailed(
-            crate::diagnostics::PlatformFailure::QuitHandlerInstall,
-        ));
-    }
+    state.host.install_platform(wake.clone());
     state.workspace.set_waker(wake.clone());
     state.seal_images = Some(seal_images(wake.clone()));
-    state.app_icon = Some(crate::assets::app_icon(wake.clone()));
     state.launch.prepare(wake.clone());
     if !rune::tooling::is_headless() {
-        state.updates.start(wake.clone());
+        state.updates.start(wake);
     }
-    state.waker = Some(wake);
 }
 
 #[cfg(test)]

@@ -8,9 +8,9 @@ use std::sync::Arc;
 fn wide_state() -> AppState {
     let wake: rune::Waker = Arc::new(|| {});
     let mut state = AppState::with_input(crate::scenes::sample_input(false));
-    state.window_size = Some((1728.0, 1084.0));
+    state.set_window_size((1728.0, 1084.0));
     state.seal_images = Some(crate::chart::seal_images(wake.clone()));
-    state.app_icon = Some(crate::assets::app_icon(wake));
+    state.host.set_app_icon(crate::assets::app_icon(wake));
     state
 }
 

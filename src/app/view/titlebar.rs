@@ -215,8 +215,8 @@ pub(super) fn render(
             .child(actions);
     }
     let mut app_icon = state
-        .app_icon
-        .as_ref()
+        .host
+        .app_icon()
         .map_or_else(el, |icon| el().size(16.0, 16.0).pixels(icon.pixels()))
         .a11y_hidden();
     let mut inline_status = None;
