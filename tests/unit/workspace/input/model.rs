@@ -1,4 +1,6 @@
 use super::*;
+use zhiji_calendar::{GregorianMonth, TimeOfDay};
+use zhiji_core::{Branch, Stem};
 
 /// 构造有效的日期模型样例。
 fn date(year: u16, month: u8, day: u8) -> CivilDate {
