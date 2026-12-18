@@ -88,17 +88,27 @@ impl Updates {
         }
     }
 
-    pub(super) fn background_download_allowed(&self, offer: &Offer) -> bool {
+    pub(super) fn background_download_allowed_at(&self, offer: &Offer, now_secs: u64) -> bool {
         self.automatic
             && self.auto_download
             && self
                 .schedule
-                .download_delay(Self::now_seconds(), offer.latest_urgent.is_some())
+                .download_delay(now_secs, offer.latest_urgent.is_some())
                 .is_zero()
     }
 
+    #[cfg(test)]
+    pub(super) fn background_download_allowed(&self, offer: &Offer) -> bool {
+        self.background_download_allowed_at(offer, Self::now_seconds())
+    }
+
+    pub(super) fn record_download_at(&mut self, now_secs: u64) {
+        self.schedule.last_download = now_secs;
+    }
+
+    #[cfg(test)]
     pub(super) fn record_download(&mut self) {
-        self.schedule.last_download = Self::now_seconds();
+        self.record_download_at(Self::now_seconds());
     }
 
     pub(crate) fn observe_work(&mut self, busy: bool) {

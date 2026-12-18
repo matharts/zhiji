@@ -1,4 +1,7 @@
 //! 三端共用的更新生命周期；网络与验签在后台执行，安装须先完成文档退出保护。
+//!
+//! 本文件作为薄的组合与副作用执行层，核心纯状态流转见 `machine`，
+//! 后台单槽执行见 `worker`，只读界面查询见 `query`。
 
 use cargo_packager_updater::Update;
 use rune::Waker;
@@ -7,27 +10,33 @@ use std::path::Path;
 #[cfg(all(test, unix))]
 use std::path::PathBuf;
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use crate::platform::update_install::ManualReason;
-use crate::task::{Cancellation, JoinTask};
+#[cfg(test)]
+use crate::task::Cancellation;
 
+mod machine;
 pub(crate) mod notes;
 mod notice;
 mod progress;
+mod query;
 mod schedule;
 mod status;
 mod transport;
+mod worker;
 
+use machine::Effect;
 #[cfg(test)]
 use progress::DownloadSample;
 use progress::ProgressSlot;
 pub(crate) use status::{DownloadActivity, ReleaseDetails, UpdateError, UpdateStatus};
+#[cfg(test)]
+use worker::PendingPhase;
+use worker::{Pending, Work, WorkerPoll};
+
 const PROGRESS_REFRESH: Duration = Duration::from_millis(700);
 const RESTART_REPLY_WAIT: Duration = Duration::from_secs(10);
 const NOTES_DIALOG_WAIT: Duration = Duration::from_secs(15);
@@ -118,37 +127,6 @@ impl Prepared {
     }
 }
 
-type Work = dyn FnOnce(Cancellation, ProgressSlot) -> Result<Outcome, UpdateError> + Send;
-
-struct Retry {
-    timeout: Option<Duration>,
-    work: Box<Work>,
-}
-
-enum PendingPhase {
-    Running {
-        progress: ProgressSlot,
-        next_progress: Instant,
-        deadline: Option<Instant>,
-    },
-    // 同步网络调用可能尚未返回。只保留最近一次重试，旧结果和进度已失效。
-    Retiring(Option<Retry>),
-}
-
-struct Pending {
-    completion_woke: Arc<AtomicBool>,
-    task: JoinTask<Result<Outcome, UpdateError>>,
-    phase: PendingPhase,
-}
-
-impl Pending {
-    /// 通知工作取消，保留执行槽直到线程退出；已排队的重试也可以取消。
-    fn retire(&mut self) {
-        self.task.cancel();
-        self.phase = PendingPhase::Retiring(None);
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RestartTiming {
     WhenSafe,
@@ -200,7 +178,8 @@ pub(crate) struct Updates {
     pub(crate) last_install: Option<ReleaseDetails>,
     notes_profile: Option<std::path::PathBuf>,
     quiet_notes_day: String,
-    // 第一次可见且无其他弹窗时读取，实际绘制说明后才清除磁盘记录。
+    // 第一次可见且无其他弹窗时读取，实际绘制说明后才清除磁盘记录；
+    // Rune 的 `on_frame_drawn` 仅提供只读 `&Runtime<AppState>`，故保留 `Cell` 以维持“绘制完成再归档”的语义。
     pending_notes_dir: Option<std::path::PathBuf>,
     drawn_notes_dir: std::cell::Cell<Option<std::path::PathBuf>>,
     pub(crate) hidden_version: [u64; 3],
@@ -284,6 +263,17 @@ impl Default for Updates {
     }
 }
 
+fn managed_by_deb() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::update_install::managed_by_deb()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 impl Updates {
     #[cfg(any(test, feature = "visual-test"))]
     /// 固定界面状态不接触更新源或安装目录。
@@ -315,11 +305,6 @@ impl Updates {
         self.next_check = Some(Instant::now() + Duration::from_secs(5));
     }
 
-    /// 只读界面访问不触发请求。
-    pub(crate) fn status(&self) -> &UpdateStatus {
-        &self.status
-    }
-
     pub(crate) fn observe_input(&mut self, last: Option<Instant>, dialog_open: bool) {
         if let Some(at) = last
             && Some(at) != self.last_input
@@ -329,120 +314,16 @@ impl Updates {
                 Some(at + Duration::from_secs(if dialog_open { 15 * 60 } else { 2 * 60 }));
         }
     }
-    pub(crate) fn recently_used(&self) -> bool {
-        !self.requested_wait() && self.using_until.is_some_and(|until| Instant::now() < until)
-    }
-    pub(crate) fn requested_wait(&self) -> bool {
-        self.restart_wait
-            .is_some_and(|wait| wait.origin != RestartWaitOrigin::Background)
-    }
-    pub(crate) fn checking_restart(&self) -> bool {
-        self.status == UpdateStatus::Checking
-            && matches!(self.recheck, Some(ReadyAction::Restart(_)))
-            && self.recheck_ui_until.is_some()
-    }
 
-    pub(crate) fn refreshing(&self) -> bool {
-        matches!(self.status, UpdateStatus::Checking)
-            && (self.recheck.is_some() || self.download_requested())
-    }
-
-    pub(crate) fn download_requested(&self) -> bool {
-        matches!(
-            self.download_request,
-            Some(DownloadRequest::Download | DownloadRequest::DownloadAndRestart)
-        )
-    }
-
-    /// 状态栏立即回显用户发起的下载，同时后台继续验证最新清单。
-    pub(crate) fn checking_label(&self) -> &'static str {
-        if self.download_requested() {
-            "正在下载…"
-        } else {
-            "正在检查更新…"
-        }
-    }
-    pub(crate) fn retry_install(&self) -> bool {
-        if self.prepared.is_none() {
-            return false;
-        }
-        match self.status {
-            UpdateStatus::Failed(UpdateError::Install) => true,
-            #[cfg(unix)]
-            UpdateStatus::Failed(
-                UpdateError::InstallBeforeReplace | UpdateError::InstallRolledBack,
-            ) => true,
-            _ => false,
-        }
-    }
     pub(crate) fn refresh_ready(&mut self, action: ReadyAction) -> bool {
-        let restarting = matches!(action, ReadyAction::Restart(_) | ReadyAction::WhenIdle);
-        let checking_in_background = matches!(
-            self.recheck,
-            Some(ReadyAction::Background | ReadyAction::NotesShown)
-        );
-        let ui_deadline = match action {
-            ReadyAction::Confirm => Some(Instant::now() + NOTES_DIALOG_WAIT),
-            ReadyAction::Restart(_) => Some(Instant::now() + RESTART_REPLY_WAIT),
-            _ => None,
-        };
-        if restarting && (self.prepared_for_restart || !self.auto_download) {
-            if checking_in_background && self.pending.is_some() {
-                // 重启已选定的包时，迟到的时钟检查不能在文档保存期间换掉它。
-                self.retire_pending();
-            }
-            return false;
-        }
-        if checking_in_background && self.pending.is_some() {
-            if self.recheck == Some(ReadyAction::NotesShown) && action == ReadyAction::Confirm {
-                self.confirm_open = true;
-                return true;
-            }
-            self.recheck = Some(action);
-            self.recheck_ui_until = ui_deadline;
-            if action != ReadyAction::Background {
-                self.status = UpdateStatus::Checking;
-            }
-            return true;
-        }
-        let Some(prepared) = self.prepared.as_ref() else {
-            return false;
-        };
-        if (!restarting
-            && self
-                .checked_at
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(300)))
-            || self.pending.is_some()
-        {
-            return false;
-        }
-        let destination = prepared.offer.update.extract_path.clone();
-        self.recheck = Some(action);
-        self.recheck_ui_until = ui_deadline;
-        self.disarm_restart();
-        if action != ReadyAction::Background {
-            self.status = UpdateStatus::Checking;
-        }
-        self.spawn_check(Some(destination));
-        true
+        let (started, effect) = self.plan_refresh_ready(action, Instant::now());
+        self.apply_effect(effect);
+        started
     }
 
+    #[cfg(test)]
     fn finish_recheck(&mut self, action: ReadyAction) {
-        self.recheck_ui_until = None;
-        let Some(prepared) = &self.prepared else {
-            return;
-        };
-        // 重启自己选择的包在等待文件收尾之后仍然有效，避免反复复查。
-        if matches!(action, ReadyAction::Restart(_) | ReadyAction::WhenIdle) {
-            self.prepared_for_restart = true;
-        }
-        self.status = UpdateStatus::Ready(prepared.offer.details());
-        match action {
-            ReadyAction::Background | ReadyAction::NotesShown => (),
-            ReadyAction::Confirm => self.confirm_open = true,
-            ReadyAction::Restart(timing) => self.restart_requested = Some(timing),
-            ReadyAction::WhenIdle => self.arm_restart(RestartWaitOrigin::Background),
-        }
+        self.finish_recheck_at(action, Instant::now());
     }
 
     fn retire_pending(&mut self) {
@@ -453,63 +334,11 @@ impl Updates {
         self.recheck_ui_until = None;
     }
 
-    fn restore_ready_status(&mut self) -> bool {
-        let Some(prepared) = &self.prepared else {
-            return false;
-        };
-        self.status = UpdateStatus::Ready(prepared.offer.details());
-        true
-    }
-
     pub(crate) fn close_confirm(&mut self) {
         self.confirm_open = false;
         if matches!(self.status, UpdateStatus::Ready(_)) {
             self.restore_ready_status();
         }
-    }
-
-    /// 包的准备失败仅保留已验证的版本信息；从标题栏重试始终先重新验证发布清单。
-    pub(crate) fn retry_download(&self) -> bool {
-        matches!(
-            self.status,
-            UpdateStatus::Failed(UpdateError::Download | UpdateError::PackageSignature)
-        ) || self.offer.is_some()
-            && matches!(
-                self.status,
-                UpdateStatus::Failed(UpdateError::InvalidRelease | UpdateError::Install)
-            )
-    }
-
-    pub(crate) fn is_installing(&self) -> bool {
-        self.status == UpdateStatus::Installing
-    }
-
-    fn current_offer(&self) -> Option<&Offer> {
-        self.offer
-            .as_ref()
-            .or_else(|| self.prepared.as_ref().map(|p| &p.offer))
-    }
-
-    pub(crate) fn failure_help(&self, action: &str) -> String {
-        let version = self.current_offer().map(|o| o.update.version.as_str());
-        let reason = self
-            .failure_detail
-            .clone()
-            .or_else(|| self.status.message());
-        version
-            .into_iter()
-            .chain(reason.as_deref().map(crate::i18n::t).as_deref())
-            .chain(Some(action))
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
-
-    pub(crate) fn has_download_offer(&self) -> bool {
-        self.offer.is_some()
-    }
-
-    pub(crate) fn package_size(&self) -> Option<u64> {
-        self.offer.as_ref().and_then(|offer| offer.size)
     }
 
     pub(crate) fn now_seconds() -> u64 {
@@ -519,32 +348,12 @@ impl Updates {
             .as_secs()
     }
 
-    pub(crate) fn waiting(&self) -> bool {
-        self.restart_wait.is_some()
-    }
-
     pub(crate) fn arm_restart(&mut self, origin: RestartWaitOrigin) {
-        if self.retry_install() {
-            self.restore_ready_status();
-        }
-        let now = Instant::now();
-        self.restart_wait = Some(RestartWait {
-            next_review: now + WAIT_REFRESH,
-            since: now,
-            origin,
-        });
+        self.arm_restart_at(origin, Instant::now());
     }
 
     pub(crate) fn disarm_restart(&mut self) {
         self.restart_wait = None;
-    }
-
-    /// 只有安装请求返回等待时，才从这个回复起防双击。下载完成本身不是一次点击。
-    pub(crate) fn can_click_waiting(&self) -> bool {
-        self.restart_wait.is_some_and(|wait| {
-            wait.origin != RestartWaitOrigin::InstallResponse
-                || wait.since.elapsed() >= Duration::from_millis(1500)
-        })
     }
 
     /// 窗口动画或输入唤醒时也遵循等待轮询节奏；用户点击另行立即处理。
@@ -557,11 +366,6 @@ impl Updates {
         }
         wait.next_review = now + WAIT_REFRESH;
         true
-    }
-
-    /// 三端使用同一持久化偏好。
-    pub(crate) fn automatic(&self) -> bool {
-        self.automatic
     }
 
     /// 切换检查策略不会自动重启，也不会中断用户已确认的安装。
@@ -579,211 +383,88 @@ impl Updates {
     }
 
     fn sync_auto_restart(&mut self) {
-        if self.requested_wait() {
-            return;
-        }
-        if self.automatic
-            && self.auto_restart
-            && matches!(&self.status, UpdateStatus::Ready(r) if Some(&r.version) != self.schedule.skipped_restart.as_ref())
-        {
-            if !self.waiting() {
-                self.arm_restart(RestartWaitOrigin::Background);
-            }
-        } else {
-            self.disarm_restart();
-        }
+        self.sync_auto_restart_at(Instant::now());
     }
 
     /// 手动检查独立于自动开关，并合并正在进行中的任务。
     pub(crate) fn check(&mut self) {
-        if self.status.busy() || self.status.recovery_path().is_some() {
-            return;
-        }
-        self.retry_download_at = None;
-        if self.retry_install() {
-            self.recheck = Some(ReadyAction::Background);
-            self.check_feed(Some(DownloadRequest::ManualCheck));
-            return;
-        }
-        if self.restore_ready_status() {
-            return;
-        }
-        self.check_feed(Some(DownloadRequest::ManualCheck));
-    }
-
-    fn check_feed(&mut self, request: Option<DownloadRequest>) {
-        #[cfg(target_os = "linux")]
-        if crate::platform::update_install::managed_by_deb() {
-            self.next_check = None;
-            if request.is_some() {
-                self.status = UpdateStatus::Failed(UpdateError::Unavailable);
-            }
-            return;
-        }
-        self.download_request = request;
-        self.status = UpdateStatus::Checking;
-        self.spawn_check(None);
-    }
-
-    fn spawn_check(&mut self, destination: Option<std::path::PathBuf>) {
-        self.note_check_started();
-        let feed = self.feed.clone();
-        self.spawn(Some(CHECK_TIMEOUT), move |cancel, _| {
-            let resolved = destination
-                .map(Ok)
-                .unwrap_or_else(crate::platform::update_install::destination);
-            transport::check(&feed, resolved.as_deref(), &cancel)
-        });
+        let effect = self.plan_check(managed_by_deb());
+        self.apply_effect(effect);
     }
 
     /// 下载与重启共用更新动作入口；安装前仍须退出流程另行批准。
     pub(crate) fn advance(&mut self) {
-        if self.status.busy() || self.status.recovery_path().is_some() {
-            return;
-        }
-        if self.prepared.is_some() && self.offer.is_none() {
-            self.restart_requested = Some(RestartTiming::WhenSafe);
-        } else if self.offer.is_some() {
-            self.download(false);
-        } else {
-            self.check();
-        }
+        let effect = self.plan_advance(managed_by_deb());
+        self.apply_effect(effect);
     }
 
     /// 点击的是最新可用的版本。复查完成后才让签名清单决定下载目标。
     pub(crate) fn download(&mut self, restart: bool) {
-        self.request_download(if restart {
+        let request = if restart {
             DownloadRequest::DownloadAndRestart
         } else {
             DownloadRequest::Download
-        });
-    }
-
-    fn request_download(&mut self, request: DownloadRequest) {
-        if self.status.busy() {
-            return;
-        }
-        let Some(offer) = &self.offer else { return };
-        let destination = offer.update.extract_path.clone();
-        self.download_request = Some(request);
-        self.foreground_download = request != DownloadRequest::Automatic;
-        self.failure_detail = None;
-        self.retry_download_at = None;
-        self.status = UpdateStatus::Checking;
-        self.spawn_check(Some(destination));
-    }
-
-    fn accept_offer(&mut self, mut offer: Offer, request: Option<DownloadRequest>) {
-        // 镜像暂时落后时保留同一发布渠道中此前已验签的较高版本。
-        if let Some(known) = self.offer.take()
-            && known.newer_than(&offer)
-        {
-            offer = known;
-        }
-        self.notes_open = false;
-        let foreground = matches!(
-            request,
-            Some(DownloadRequest::Download | DownloadRequest::DownloadAndRestart)
-        ) || self.recheck.is_some();
-        let download = foreground
-            || if request == Some(DownloadRequest::ManualCheck) {
-                self.auto_download
-            } else {
-                self.background_download_allowed(&offer)
-            };
-        self.offer = Some(offer.clone());
-        if !download {
-            self.status = UpdateStatus::Available(offer.details());
-            return;
-        }
-        let restart = request == Some(DownloadRequest::DownloadAndRestart);
-        self.foreground_download = foreground;
-        self.prepared = None;
-        self.prepared_for_restart = false;
-        self.failure_detail = None;
-        self.retry_download_at = None;
-        self.status = UpdateStatus::Downloading {
-            release: offer.details(),
-            percent: offer.size.map(|_| 0),
-            activity: DownloadActivity::default(),
         };
-        let feed = self.feed.clone();
-        // 慢连接只要持续收到字节就继续，由传输层处理单次停滞与有限次重试。
-        self.spawn(None, move |cancel, progress| {
-            let payload = transport::download(&feed, &offer, &cancel, &progress)?;
-            Ok(Outcome::Downloaded {
-                prepared: Prepared { offer, payload },
-                restart,
-            })
-        });
+        let effect = self.plan_request_download(request);
+        self.apply_effect(effect);
+    }
+
+    #[cfg(test)]
+    fn accept_offer(&mut self, offer: Offer, request: Option<DownloadRequest>) {
+        let effect = self.plan_accept_offer(offer, request, Self::now_seconds());
+        self.apply_effect(effect);
     }
 
     /// 仅检查和下载可以取消，安装开始后等待其明确成功或失败。
     pub(crate) fn cancel(&mut self) {
-        if matches!(
-            self.status,
-            UpdateStatus::Checking | UpdateStatus::Downloading { .. }
-        ) {
-            self.retire_pending();
-            self.offer = None;
-            self.download_request = None;
-            if !self.restore_ready_status() {
-                self.status = UpdateStatus::Idle;
+        let effect = self.plan_cancel();
+        self.apply_effect(effect);
+    }
+
+    /// 统一执行纯状态流转产出的副作用指令。
+    fn apply_effect(&mut self, effect: Effect) {
+        match effect {
+            Effect::None => {}
+            Effect::RetirePending => self.retire_pending(),
+            Effect::SpawnCheck { destination } => {
+                self.note_check_started();
+                let feed = self.feed.clone();
+                self.spawn_boxed(Some(CHECK_TIMEOUT), worker::check_job(feed, destination));
+            }
+            Effect::SpawnDownload { offer, restart } => {
+                let feed = self.feed.clone();
+                self.spawn_boxed(None, worker::download_job(feed, *offer, restart));
+            }
+            Effect::SpawnInstall { prepared, mode } => {
+                // 保存文档时可能已开始后台复查，先回收它，再把安装放进同一个执行槽。
+                self.retire_pending();
+                self.spawn_boxed(None, worker::install_job(prepared, mode));
             }
         }
     }
 
     /// 更新共用一个执行槽，取消或超时后的重试等到旧线程退出才开始计时。
+    #[cfg(test)]
     fn spawn(
         &mut self,
         timeout: Option<Duration>,
         job: impl FnOnce(Cancellation, ProgressSlot) -> Result<Outcome, UpdateError> + Send + 'static,
     ) {
+        self.spawn_boxed(timeout, Box::new(job));
+    }
+
+    fn spawn_boxed(&mut self, timeout: Option<Duration>, job: Box<Work>) {
         if let Some(pending) = &mut self.pending {
-            if let PendingPhase::Retiring(retry) = &mut pending.phase {
-                *retry = Some(Retry {
-                    timeout,
-                    work: Box::new(job),
-                });
-            }
+            pending.queue_retry(timeout, job);
             return;
         }
         let Some(wake) = self.wake.clone() else {
             self.status = UpdateStatus::Failed(UpdateError::Unavailable);
             return;
         };
-        let progress = ProgressSlot::new(self.package_size().map(|_| 0));
-        let worker_progress = progress.clone();
-        // 完成通知可能比线程实际退出早一帧，此时单独安排回收，不等下一次进度刷新。
-        let completion_woke = Arc::new(AtomicBool::new(false));
-        let notified = completion_woke.clone();
-        let wake_on_completion: Waker = Arc::new(move || {
-            notified.store(true, Ordering::Release);
-            wake();
-        });
-        match JoinTask::spawn("zhiji-updater", Some(wake_on_completion), move |cancel| {
-            job(cancel, worker_progress)
-        }) {
-            Ok(task) => {
-                self.pending = Some(Pending {
-                    completion_woke,
-                    task,
-                    phase: PendingPhase::Running {
-                        next_progress: Instant::now() + PROGRESS_REFRESH,
-                        progress,
-                        deadline: timeout.map(|duration| Instant::now() + duration),
-                    },
-                });
-            }
-            Err(_) => {
-                if self.status == UpdateStatus::Installing {
-                    self.install_result = Some(false);
-                }
-                self.status = UpdateStatus::Failed(UpdateError::Worker);
-                self.recheck = None;
-                self.recheck_ui_until = None;
-                self.download_request = None;
-            }
+        match Pending::spawn(timeout, self.package_size().map(|_| 0), wake, job) {
+            Ok(pending) => self.pending = Some(pending),
+            Err(()) => self.apply_spawn_failed(),
         }
     }
 
@@ -793,336 +474,65 @@ impl Updates {
     }
 
     fn poll_at(&mut self, now: Instant) -> bool {
-        if self.recheck_ui_until.is_some_and(|until| now >= until) {
-            self.recheck_ui_until = None;
-            // 慢清单继续请求。说明先用已验签的版本；迟到的结果只补内容，不再打开弹窗。
-            if self.recheck == Some(ReadyAction::Confirm) && self.restore_ready_status() {
-                self.recheck = Some(ReadyAction::NotesShown);
-                self.confirm_open = true;
+        let now_secs = Self::now_seconds();
+        let timer = self.poll_timers_at(now, now_secs, managed_by_deb());
+        if timer.changed {
+            self.apply_effect(timer.effect);
+            return true;
+        }
+        let downloading = matches!(self.status, UpdateStatus::Downloading { .. });
+        match worker::poll_pending(&mut self.pending, now, downloading) {
+            WorkerPoll::Idle | WorkerPoll::Retired => false,
+            WorkerPoll::SpawnRetry(retry) => {
+                self.spawn_boxed(retry.timeout, retry.work);
+                true
             }
-            return true;
-        }
-        if self.poll_restart_clock(now) {
-            return true;
-        }
-        if self.hidden_until != 0 && self.hidden_until <= Self::now_seconds() {
-            self.hidden_until = 0;
-            self.snooze_feedback = None;
-            return true;
-        }
-        if self.snooze_feedback.is_some_and(|at| at <= now) {
-            self.snooze_feedback = None;
-            return true;
-        }
-        if self.pending.is_none() && self.automatic_retry().is_some_and(|at| at <= now) {
-            self.request_download(DownloadRequest::Automatic);
-            return true;
-        }
-        if self.pending.is_none() && self.next_automatic_check().is_some_and(|time| now >= time) {
-            if self.prepared.is_some() {
-                if !self.refresh_ready(ReadyAction::Background) {
-                    self.next_check = Some(now + self.schedule.interval());
-                }
-            } else {
-                self.check_feed(None);
-            }
-            return true;
-        }
-        let Some(pending) = self.pending.as_mut() else {
-            return false;
-        };
-        let result = match &mut pending.phase {
-            PendingPhase::Retiring(retry) => {
-                if pending.task.try_join().is_none() {
-                    return false;
-                }
-                let retry = retry.take();
-                self.pending = None;
-                if let Some(Retry { timeout, work }) = retry {
-                    self.spawn(timeout, work);
-                    return true;
-                }
-                return false;
-            }
-            PendingPhase::Running {
-                progress,
-                deadline,
-                next_progress,
+            WorkerPoll::Progress {
+                percent: next_percent,
+                activity: next_activity,
             } => {
-                if let Some(result) = pending.task.try_join() {
-                    self.failure_detail = progress.failure_detail();
-                    result.unwrap_or(Err(UpdateError::Worker))
-                } else if deadline.is_some_and(|time| now >= time) {
-                    pending.retire();
-                    if let Some(action) = self.recheck.take()
-                        && matches!(self.status, UpdateStatus::Checking | UpdateStatus::Ready(_))
-                    {
-                        self.checked_at = Some(now);
-                        self.finish_recheck(action);
-                        return true;
-                    }
-                    let checking_download = matches!(self.download_request.take(), Some(request) if request != DownloadRequest::ManualCheck);
-                    self.status = UpdateStatus::Failed(
-                        if checking_download
-                            || matches!(self.status, UpdateStatus::Downloading { .. })
-                        {
-                            self.retry_download_at = Some(now + DOWNLOAD_RETRY_INTERVAL);
-                            self.failure_detail = Some(
-                                if checking_download {
-                                    "检查下载版本超时"
-                                } else {
-                                    "下载超时"
-                                }
-                                .into(),
-                            );
-                            UpdateError::Download
-                        } else {
-                            UpdateError::Network
-                        },
-                    );
-                    return true;
-                } else if let UpdateStatus::Downloading {
+                if let UpdateStatus::Downloading {
                     percent, activity, ..
                 } = &mut self.status
                 {
-                    if now < *next_progress {
-                        return false;
-                    }
-                    *next_progress = now + PROGRESS_REFRESH;
-                    let (next_percent, next_activity) = progress.snapshot_at(now);
                     let changed = next_percent != *percent || next_activity != *activity;
                     *percent = next_percent;
                     *activity = next_activity;
-                    return changed;
+                    changed
                 } else {
-                    return false;
+                    false
                 }
             }
-        };
-        self.pending = None;
-        self.finish_work(result);
-        true
+            WorkerPoll::TimedOut => {
+                self.apply_timeout(now);
+                true
+            }
+            WorkerPoll::Finished {
+                result,
+                failure_detail,
+            } => {
+                self.failure_detail = failure_detail;
+                let effect = self.apply_work_result(*result, now, now_secs);
+                self.apply_effect(effect);
+                true
+            }
+        }
     }
 
+    #[cfg(test)]
     fn finish_work(&mut self, result: Result<Outcome, UpdateError>) {
-        let urgent = match &result {
-            Ok(Outcome::Checked(Some(offer))) => offer.latest_urgent,
-            Ok(Outcome::ManualDownload { latest_urgent, .. }) => *latest_urgent,
-            _ => None,
-        };
-        self.known_urgent = self.known_urgent.max(urgent);
-        self.recheck_ui_until = None;
-        let installing = self.status == UpdateStatus::Installing;
-        let request = self.download_request.take();
-        if matches!(self.status, UpdateStatus::Checking | UpdateStatus::Ready(_))
-            && let Some(action) = self.recheck.take()
-        {
-            self.checked_at = Some(Instant::now());
-            let mut replace = false;
-            if let Ok(Outcome::Checked(Some(offer))) = &result
-                && let Some(staged) = &mut self.prepared
-            {
-                if staged.offer.update.version == offer.update.version {
-                    // 只补同一已验签版本的缺失说明，替换时仍使用原下载包的元数据。
-                    if staged.offer.notes().is_none()
-                        && offer.notes().is_some()
-                        && let Some(staged) = Arc::get_mut(staged)
-                    {
-                        staged.offer.update.body.clone_from(&offer.update.body);
-                    }
-                } else if offer.newer_than(&staged.offer) {
-                    replace = match action {
-                        ReadyAction::Confirm | ReadyAction::NotesShown => false,
-                        ReadyAction::Background => {
-                            !self.waiting() && self.background_download_allowed(offer)
-                        }
-                        ReadyAction::Restart(_) | ReadyAction::WhenIdle => self.auto_download,
-                    };
-                }
-            }
-            if !replace {
-                // 已用本地说明打开的确认框维持当时的内容，避免阅读中途跳动。
-                if action != ReadyAction::NotesShown || !self.confirm_open {
-                    self.finish_recheck(action);
-                }
-                return;
-            }
-            self.recheck = (action != ReadyAction::Background).then_some(action);
-        }
-        match result {
-            Ok(Outcome::ManualDownload {
-                download_url,
-                reason,
-                release,
-                latest_urgent,
-            }) => {
-                self.checked_at = Some(Instant::now());
-                self.offer = None;
-                self.status = UpdateStatus::ManualDownload {
-                    download_url,
-                    reason,
-                    release,
-                    latest_urgent,
-                };
-            }
-            Ok(Outcome::Checked(Some(offer))) => {
-                self.checked_at = Some(Instant::now());
-                self.accept_offer(offer, request);
-            }
-            Ok(Outcome::Checked(None)) => {
-                if let Some(known) = self.offer.take() {
-                    self.accept_offer(known, request);
-                } else {
-                    self.status = UpdateStatus::Current;
-                }
-            }
-            Ok(Outcome::Unpublished) => {
-                self.offer = None;
-                self.status = UpdateStatus::Unpublished;
-            }
-            Ok(Outcome::Downloaded { prepared, restart }) => {
-                self.offer = None;
-                self.record_download();
-                self.prepared_for_restart = restart;
-                self.notes_open = false;
-                self.status = UpdateStatus::Ready(prepared.offer.details());
-                self.prepared = Some(Arc::new(prepared));
-                if let Some(action) = self.recheck.take() {
-                    self.disarm_restart();
-                    self.finish_recheck(action);
-                } else if restart {
-                    self.arm_restart(RestartWaitOrigin::DownloadClick);
-                } else {
-                    self.sync_auto_restart();
-                }
-            }
-            Ok(Outcome::Installed) => self.install_result = Some(true),
-            Err(UpdateError::Cancelled) if installing && self.prepared.is_some() => {
-                // 用户撤销系统授权时保留已验签的包，允许在同一会话再次手动重启。
-                self.finish_recheck(ReadyAction::Background);
-                self.skip_ready_restart();
-                self.install_result = Some(false);
-            }
-            Err(error) => {
-                let error = if request.is_some_and(|r| r != DownloadRequest::ManualCheck)
-                    && error == UpdateError::Network
-                {
-                    self.failure_detail = Some("无法连接更新服务器".into());
-                    UpdateError::Download
-                } else {
-                    error
-                };
-                self.recheck = None;
-                let rejected_package = matches!(self.status, UpdateStatus::Downloading { .. })
-                    && matches!(
-                        error,
-                        UpdateError::Signature | UpdateError::InvalidRelease | UpdateError::Install
-                    );
-                if rejected_package {
-                    // 不把之前一次断线的旧原因当成这次校验失败原因。
-                    self.failure_detail = Some(
-                        match error {
-                            UpdateError::Signature => "更新签名校验失败，已拒绝安装",
-                            UpdateError::InvalidRelease => "更新包解压或内容校验失败",
-                            _ => "无法准备已下载的更新包",
-                        }
-                        .into(),
-                    );
-                }
-                if error == UpdateError::Download || rejected_package {
-                    self.retry_download_at = Some(Instant::now() + DOWNLOAD_RETRY_INTERVAL);
-                }
-                self.status =
-                    UpdateStatus::Failed(if rejected_package && error == UpdateError::Signature {
-                        UpdateError::PackageSignature
-                    } else {
-                        error
-                    });
-                if !rejected_package
-                    && !matches!(self.status, UpdateStatus::Failed(UpdateError::Download))
-                {
-                    self.offer = None;
-                }
-                if installing {
-                    self.install_result = Some(false);
-                }
-            }
-        }
+        let effect = self.apply_work_result(result, Instant::now(), Self::now_seconds());
+        self.apply_effect(effect);
     }
 
     /// 持有线程时定时跟进进度、截止时间和回收：完成唤醒可能早于线程退出。
     pub(crate) fn next_wake(&self) -> Option<Duration> {
-        let now = Instant::now();
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|task| task.completion_woke.load(Ordering::Acquire))
-        {
-            return Some(Duration::from_millis(1));
-        }
-        if let Some(wait) = &self.restart_wait {
-            Some(wait.next_review.saturating_duration_since(now))
-        } else if let Some(pending) = &self.pending {
-            match &pending.phase {
-                PendingPhase::Running { next_progress, .. }
-                    if matches!(self.status, UpdateStatus::Downloading { .. }) =>
-                {
-                    Some(next_progress.saturating_duration_since(now))
-                }
-                _ => Some(self.recheck_ui_until.map_or(PROGRESS_REFRESH, |until| {
-                    until.saturating_duration_since(now).min(PROGRESS_REFRESH)
-                })),
-            }
-        } else {
-            let snooze = (self.hidden_until != 0).then(|| {
-                Duration::from_secs(self.hidden_until.saturating_sub(Self::now_seconds()))
-            });
-            [
-                self.next_automatic_check(),
-                self.schedule.restart_recheck,
-                self.snooze_feedback,
-                self.automatic_retry(),
-            ]
-            .into_iter()
-            .flatten()
-            .map(|at| at.saturating_duration_since(now))
-            .chain(snooze)
-            .min()
-        }
+        self.next_wake_at(Instant::now(), Self::now_seconds())
     }
 
-    fn automatic_retry(&self) -> Option<Instant> {
-        (self.automatic && self.auto_download && self.offer.is_some() && self.retry_download())
-            .then_some(self.retry_download_at)
-            .flatten()
-    }
-
-    /// 人工恢复前保留失败提示，避免后续检查覆盖备份位置。
+    #[cfg(test)]
     fn next_automatic_check(&self) -> Option<Instant> {
-        let can_check = self.prepared.is_none()
-            || (matches!(self.status, UpdateStatus::Ready(_))
-                && !self.waiting()
-                && !self.confirm_open);
-        if self.automatic
-            && can_check
-            && self.automatic_retry().is_none()
-            && self.status.recovery_path().is_none()
-        {
-            let fetch = self
-                .offer
-                .as_ref()
-                .filter(|_| matches!(self.status, UpdateStatus::Available(_)) && self.auto_download)
-                .map(|offer| {
-                    Instant::now()
-                        + self
-                            .schedule
-                            .download_delay(Self::now_seconds(), offer.latest_urgent.is_some())
-                });
-            self.next_check
-                .map(|due| fetch.map_or(due, |at| at.min(due)))
-        } else {
-            None
-        }
+        self.next_automatic_check_at(Instant::now(), Self::now_seconds())
     }
 
     /// 重启意图只消费一次，用户取消后不会污染普通退出。
@@ -1130,47 +540,13 @@ impl Updates {
         self.restart_requested.take()
     }
 
-    pub(crate) fn can_install_on_quit(&self) -> bool {
-        self.prepared.is_some()
-            && self.offer.is_none()
-            && match self.status {
-                UpdateStatus::Ready(_) | UpdateStatus::Failed(UpdateError::Install) => true,
-                #[cfg(unix)]
-                UpdateStatus::Failed(UpdateError::InstallBeforeReplace) => true,
-                _ => self.refreshing(),
-            }
-    }
-
     /// 文档和偏好完成保存后才开始安装；安装任务不能被普通取消丢弃。
     pub(crate) fn resume_install(
         &mut self,
         mode: crate::platform::update_restart::InstallMode,
     ) -> bool {
-        let Some(prepared) = self.prepared.clone() else {
-            self.status = UpdateStatus::Failed(UpdateError::Install);
-            return false;
-        };
-        // 保存文档时可能已开始后台复查，先回收它，再把安装放进同一个执行槽。
-        self.retire_pending();
-        self.disarm_restart();
-        self.installing_on_quit = !mode.relaunch();
-        self.status = UpdateStatus::Installing;
-        self.spawn(None, move |_, _| {
-            let installed = prepared.install(mode)?;
-            // 另一进程替换的版本可能不同，不能写入本次暂存包的说明。
-            if installed == crate::platform::update_install::Installed::Staged
-                && let Some(dir) = crate::preferences::settings::config_dir()
-                && let Err(error) = notes::remember_install(&dir, &prepared.offer.details(), mode)
-            {
-                crate::diagnostics::write_default(
-                    crate::diagnostics::DiagnosticEvent::UpdateNotesFailed {
-                        operation: crate::diagnostics::UpdateNotesOperation::RememberInstall,
-                        kind: error.kind(),
-                    },
-                );
-            }
-            Ok(Outcome::Installed)
-        });
+        let effect = self.plan_resume_install(mode);
+        self.apply_effect(effect);
         self.pending.is_some()
     }
 

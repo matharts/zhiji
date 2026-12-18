@@ -3395,3 +3395,180 @@ fn completed_short_response_surfaces_retry_without_network_backoff() {
         started.elapsed().as_secs_f64() * 1000.
     );
 }
+
+#[test]
+/// 纯状态流转在 deb 托管与手动检查之间产出明确副作用，不依赖后台线程。
+fn pure_plan_check_and_deb_managed_policy() {
+    let now = Instant::now();
+    let mut u = Updates {
+        next_check: Some(now + Duration::from_secs(60)),
+        ..Updates::default()
+    };
+    assert!(matches!(u.plan_check_feed(None, true), Effect::None));
+    assert!(u.next_check.is_none());
+    assert_eq!(u.status(), &UpdateStatus::Idle);
+
+    assert!(matches!(u.plan_check(true), Effect::None));
+    assert_eq!(u.status(), &UpdateStatus::Failed(UpdateError::Unavailable));
+
+    let mut u = Updates::default();
+    assert!(matches!(
+        u.plan_check(false),
+        Effect::SpawnCheck { destination: None }
+    ));
+    assert_eq!(u.status(), &UpdateStatus::Checking);
+    assert!(u.download_request == Some(DownloadRequest::ManualCheck));
+
+    let offer = signed_offer("2.0.0", None);
+    let mut retry_install = Updates {
+        status: UpdateStatus::Failed(UpdateError::Install),
+        prepared: Some(Arc::new(Prepared {
+            offer,
+            payload: empty_payload(),
+        })),
+        ..Updates::default()
+    };
+    assert!(matches!(
+        retry_install.plan_check(false),
+        Effect::SpawnCheck { destination: None }
+    ));
+    assert!(retry_install.recheck == Some(ReadyAction::Background));
+}
+
+#[test]
+/// 就绪复查在 300 秒新鲜期内跳过重复请求，过期后产出清单复查副作用并设置界面超时。
+fn pure_plan_refresh_ready_respects_freshness_and_emits_effect() {
+    let now = Instant::now();
+    let offer = signed_offer("2.0.0", Some("说明"));
+    let expected_dest = offer.update.extract_path.clone();
+    let mut u = Updates {
+        status: UpdateStatus::Ready(offer.details()),
+        prepared: Some(Arc::new(Prepared {
+            offer,
+            payload: empty_payload(),
+        })),
+        checked_at: Some(now),
+        ..Updates::default()
+    };
+    u.arm_restart_at(RestartWaitOrigin::Background, now);
+
+    let (started, effect) =
+        u.plan_refresh_ready(ReadyAction::Confirm, now + Duration::from_secs(299));
+    assert!(!started);
+    assert!(matches!(effect, Effect::None));
+    assert!(u.waiting());
+
+    let after = now + Duration::from_secs(300);
+    let (started, effect) = u.plan_refresh_ready(ReadyAction::Confirm, after);
+    assert!(started);
+    assert!(matches!(
+        effect,
+        Effect::SpawnCheck {
+            destination: Some(dest)
+        } if dest == expected_dest
+    ));
+    assert_eq!(u.status(), &UpdateStatus::Checking);
+    assert_eq!(u.recheck_ui_until, Some(after + NOTES_DIALOG_WAIT));
+    assert!(!u.waiting());
+
+    u.prepared_for_restart = true;
+    let (started, effect) =
+        u.plan_refresh_ready(ReadyAction::Restart(RestartTiming::WhenSafe), after);
+    assert!(!started);
+    assert!(matches!(effect, Effect::None));
+}
+
+#[test]
+/// 超时状态迁移区分就绪复查、下载前校验与普通网络检查。
+fn pure_apply_timeout_distinguishes_recheck_download_and_network() {
+    let now = Instant::now();
+    let offer = signed_offer("2.0.0", None);
+
+    let mut rechecking = Updates {
+        status: UpdateStatus::Checking,
+        prepared: Some(Arc::new(Prepared {
+            offer,
+            payload: empty_payload(),
+        })),
+        recheck: Some(ReadyAction::Confirm),
+        recheck_ui_until: Some(now + NOTES_DIALOG_WAIT),
+        ..Updates::default()
+    };
+    rechecking.apply_timeout(now);
+    assert!(matches!(rechecking.status(), UpdateStatus::Ready(_)));
+    assert!(rechecking.confirm_open);
+    assert_eq!(rechecking.checked_at, Some(now));
+
+    let mut dl_check = Updates {
+        status: UpdateStatus::Checking,
+        download_request: Some(DownloadRequest::Download),
+        ..Updates::default()
+    };
+    dl_check.apply_timeout(now);
+    assert_eq!(
+        dl_check.status(),
+        &UpdateStatus::Failed(UpdateError::Download)
+    );
+    assert_eq!(
+        dl_check.retry_download_at,
+        Some(now + DOWNLOAD_RETRY_INTERVAL)
+    );
+    assert_eq!(dl_check.failure_detail.as_deref(), Some("检查下载版本超时"));
+
+    let mut net_check = Updates {
+        status: UpdateStatus::Checking,
+        download_request: Some(DownloadRequest::ManualCheck),
+        ..Updates::default()
+    };
+    net_check.apply_timeout(now);
+    assert_eq!(
+        net_check.status(),
+        &UpdateStatus::Failed(UpdateError::Network)
+    );
+    assert!(net_check.retry_download_at.is_none());
+}
+
+#[test]
+/// 纯工作结果归并与定时唤醒计算完全由显式时间点驱动。
+fn pure_apply_work_result_and_next_wake_at_are_deterministic() {
+    let now = Instant::now();
+    let now_secs = 1_700_000_000;
+    let offer = signed_offer("2.1.0", Some("变更"));
+
+    let mut manual = Updates {
+        auto_download: false,
+        status: UpdateStatus::Checking,
+        ..Updates::default()
+    };
+    let effect = manual.apply_work_result(Ok(Outcome::Checked(Some(offer.clone()))), now, now_secs);
+    assert!(matches!(effect, Effect::None));
+    assert!(matches!(manual.status(), UpdateStatus::Available(r) if r.version == "2.1.0"));
+
+    let mut auto = Updates {
+        auto_download: true,
+        status: UpdateStatus::Checking,
+        ..Updates::default()
+    };
+    let effect = auto.apply_work_result(Ok(Outcome::Checked(Some(offer))), now, now_secs);
+    assert!(matches!(
+        effect,
+        Effect::SpawnDownload { restart: false, .. }
+    ));
+    assert!(matches!(auto.status(), UpdateStatus::Downloading { .. }));
+
+    let mut wake_state = Updates {
+        next_check: Some(now + Duration::from_secs(120)),
+        snooze_feedback: Some(now + Duration::from_secs(3)),
+        hidden_until: now_secs + 10,
+        ..Updates::default()
+    };
+    assert_eq!(
+        wake_state.next_wake_at(now, now_secs),
+        Some(Duration::from_secs(3))
+    );
+    wake_state.snooze_feedback = None;
+    assert_eq!(
+        wake_state.next_wake_at(now, now_secs),
+        Some(Duration::from_secs(10))
+    );
+}
