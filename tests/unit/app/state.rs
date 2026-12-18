@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::chart::SealAppearance;
 use crate::preferences::PreferencesHost;
 use crate::preferences::color_editor::{ColorField, EditPhase};
 use crate::preferences::settings::{
@@ -10,13 +11,19 @@ use std::sync::mpsc;
 use std::time::Instant;
 use zhiji_core::Gender;
 
+/// 构造绑定指定偏好文件路径的测试根状态。
+fn state_with_preferences_path(path: std::path::PathBuf) -> AppState {
+    let mut state = AppState::default();
+    state.preferences.set_path_for_test(Some(path));
+    state
+}
+
 /// 设置保存改为后台执行；通过真实队列结果等待，不假定即时落盘。
 fn settle_preferences(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while state.preference_writer.is_busy() {
-        if state.preference_writer.poll() {
-            state.report_preferences_result();
-        }
+    while state.preferences.is_busy() {
+        let (_, notice_outcome) = state.preferences.poll();
+        state.apply_notice_save_outcome(notice_outcome);
         assert!(Instant::now() < deadline, "设置保存未完成");
         std::thread::yield_now();
     }
@@ -49,7 +56,7 @@ fn dismissed_update_can_be_restored_from_settings_after_relaunch_and_expiry() {
         s.workspace
             .set_settings_category(crate::preferences::Category::About);
         s.updates.settings_open = true;
-        s.preferences_path = Some(path.clone());
+        s.preferences.set_path_for_test(Some(path.clone()));
         if path.exists() {
             s.apply_preferences(crate::preferences::settings::read(&path).unwrap());
         }
@@ -96,10 +103,7 @@ fn update_notice_reports_the_saved_choice_and_recovers_at_the_same_button() {
     use crate::updates::{ReleaseDetails, UpdateStatus, Updates};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let mut s = AppState {
-        preferences_path: Some(path.clone()),
-        ..AppState::default()
-    };
+    let mut s = state_with_preferences_path(path.clone());
     s.workspace.set_settings_open(true);
     s.workspace
         .set_settings_category(crate::preferences::Category::About);
@@ -139,7 +143,11 @@ fn update_notice_reports_the_saved_choice_and_recovers_at_the_same_button() {
         rt.frame(0.3);
     };
     std::fs::create_dir(&path).unwrap();
-    let hold = rt.state.preference_writer.hold_next_write_for_test();
+    let hold = rt
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_next_write_for_test();
     hide(&mut rt);
     assert!(rt.find("titlebar-update").is_none() && rt.find("update-snoozed").is_none());
     hold.send(()).unwrap();
@@ -148,13 +156,21 @@ fn update_notice_reports_the_saved_choice_and_recovers_at_the_same_button() {
     assert!(rt.find("preferences-error").is_some());
     std::fs::remove_dir(&path).unwrap();
 
-    let hold_first = rt.state.preference_writer.hold_next_write_for_test();
+    let hold_first = rt
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_next_write_for_test();
     hide(&mut rt);
-    let hold_second = rt.state.preference_writer.hold_next_write_for_test();
+    let hold_second = rt
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_next_write_for_test();
     restore(&mut rt);
     hold_first.send(()).unwrap();
     let end = Instant::now() + Duration::from_secs(5);
-    while !rt.state.preference_writer.poll() {
+    while !rt.state.preferences.writer_mut_for_test().poll() {
         assert!(Instant::now() < end);
         std::thread::yield_now();
     }
@@ -236,7 +252,10 @@ fn preferences_failure_blocks_regular_quit_until_retry_succeeds() {
     let path = directory.path().join("settings.json");
     std::fs::create_dir(&path).unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.update(AppState::request_quit);
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
@@ -258,7 +277,10 @@ fn preferences_failure_blocks_regular_quit_until_retry_succeeds() {
 fn discarding_failed_preferences_cannot_discard_new_document_edits() {
     let directory = tempfile::tempdir().unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(directory.path().to_path_buf());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(directory.path().to_path_buf()));
     runtime.update(AppState::request_quit);
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
@@ -277,7 +299,10 @@ fn discarding_failed_preferences_cannot_discard_new_document_edits() {
 fn explicit_preferences_discard_allows_regular_quit() {
     let directory = tempfile::tempdir().unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(directory.path().to_path_buf());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(directory.path().to_path_buf()));
     runtime.update(AppState::request_quit);
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
@@ -293,14 +318,17 @@ fn damaged_preferences_are_protected_until_recovery_is_confirmed() {
     let original = b"{damaged settings";
     std::fs::write(&path, original).unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.state.load_preferences();
     assert!(!runtime.state.preferences().automatic_updates);
     runtime.update(|state, _| state.change_preference(PreferenceChange::UiScale(UiScale::Large)));
     runtime.update(AppState::request_quit);
     assert!(runtime.state.preferences_close_waiting());
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    assert!(!runtime.state.preference_writer.is_busy());
+    assert!(!runtime.state.preferences.is_busy());
     runtime.update(AppState::retry_preferences);
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
@@ -337,9 +365,16 @@ fn preferences_changed_during_recovery_save_the_latest_snapshot_once() {
     let original = b"{damaged settings";
     std::fs::write(&path, original).unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.state.load_preferences();
-    let release = runtime.state.preference_writer.hold_next_write_for_test();
+    let release = runtime
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_next_write_for_test();
 
     runtime.update(AppState::retry_preferences);
     runtime.update(|state, _| state.change_preference(PreferenceChange::UiScale(UiScale::Large)));
@@ -354,11 +389,8 @@ fn preferences_changed_during_recovery_save_the_latest_snapshot_once() {
             .ui_scale,
         UiScale::Large
     );
-    assert!(!runtime.state.preferences_error);
-    assert!(matches!(
-        runtime.state.preferences_recovery,
-        crate::app::preferences::Recovery::Healthy
-    ));
+    assert!(!runtime.state.preferences.has_error());
+    assert!(runtime.state.preferences.is_healthy());
     let backups: Vec<_> = std::fs::read_dir(directory.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -409,10 +441,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
         late_zi_next: true,
         pillar_day_start_zi: true,
     };
-    let mut state = AppState {
-        preferences_path: Some(path.clone()),
-        ..AppState::default()
-    };
+    let mut state = state_with_preferences_path(path.clone());
     for change in values.changes() {
         state.change_preference(change);
     }
@@ -447,7 +476,10 @@ fn custom_seal_color_persists_when_the_picker_closes() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.update(|state, _| {
         let mut edit = state.workspace.edit_colors();
         edit.open_seal(false);
@@ -462,7 +494,7 @@ fn custom_seal_color_persists_when_the_picker_closes() {
             .input_changed(ColorField::Hex, EditPhase::Change);
     });
     runtime.update_if(|state, tx| state.poll(0.0, tx));
-    assert!(!runtime.state.preference_writer.is_busy());
+    assert!(!runtime.state.preferences.is_busy());
     assert!(!path.exists());
     runtime.update(|state, _| state.workspace.edit_colors().close_color());
     runtime.update_if(|state, tx| state.poll(0.0, tx));
@@ -487,7 +519,10 @@ fn preferences_recovery_dialog_fits_small_windows_and_escape_cancels_exit() {
     std::fs::write(&path, b"{invalid").unwrap();
     let mut runtime = document_runtime();
     runtime.set_viewport((900.0, 600.0), 1.0);
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.state.load_preferences();
     runtime.state.workspace.set_ui_scale(UiScale::Large);
     runtime.update(AppState::request_quit);
@@ -552,8 +587,15 @@ fn quit_waits_for_latest_preferences_without_blocking_ui_updates() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
-    let release = runtime.state.preference_writer.hold_write_for_test();
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
+    let release = runtime
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_write_for_test();
     runtime.update(AppState::request_quit);
     runtime.update(|state, _| state.change_preference(PreferenceChange::UiScale(UiScale::Large)));
     assert!(runtime.state.is_closing());
@@ -584,20 +626,23 @@ fn failed_palette_write_does_not_retry_on_every_frame() {
     let path = directory.path().join("settings.json");
     std::fs::create_dir(&path).unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(path.clone());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(path.clone()));
     runtime.frame(0.0);
     settle_preferences(&mut runtime.state);
-    assert!(runtime.state.preferences_error);
+    assert!(runtime.state.preferences.has_error());
     std::fs::remove_dir(&path).unwrap();
     for _ in 0..20 {
         runtime.frame(0.0);
     }
-    assert!(!runtime.state.preference_writer.is_busy());
+    assert!(!runtime.state.preferences.is_busy());
     assert!(!path.exists());
     runtime.update(|state, _| state.change_preference(PreferenceChange::UiScale(UiScale::Large)));
     settle_preferences(&mut runtime.state);
     assert!(path.is_file());
-    assert!(!runtime.state.preferences_error);
+    assert!(!runtime.state.preferences.has_error());
 }
 
 #[test]
@@ -605,17 +650,11 @@ fn failed_palette_write_does_not_retry_on_every_frame() {
 fn automatic_update_preference_survives_reload() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
-    let mut state = AppState {
-        preferences_path: Some(path.clone()),
-        ..AppState::default()
-    };
+    let mut state = state_with_preferences_path(path.clone());
     state.change_preference(PreferenceChange::AutomaticUpdates(false));
     settle_preferences(&mut state);
-    assert!(!state.preferences_error);
-    let mut restored = AppState {
-        preferences_path: Some(path),
-        ..AppState::default()
-    };
+    assert!(!state.preferences.has_error());
+    let mut restored = state_with_preferences_path(path);
     restored.load_preferences();
     assert!(!restored.preferences().automatic_updates);
 }
@@ -849,11 +888,14 @@ fn failed_document_save_cancels_update_restart() {
 fn failed_preferences_save_blocks_update_restart() {
     let directory = tempfile::tempdir().unwrap();
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(directory.path().to_path_buf());
+    runtime
+        .state
+        .preferences
+        .set_path_for_test(Some(directory.path().to_path_buf()));
     runtime.update(|s, tx| s.request_update_restart(crate::updates::RestartTiming::WhenSafe, tx));
     settle_preferences(&mut runtime.state);
     runtime.frame(0.0);
-    assert!(runtime.state.preferences_error);
+    assert!(runtime.state.preferences.has_error());
     assert_eq!(
         runtime.state.updates.status(),
         &crate::updates::UpdateStatus::Failed(crate::updates::UpdateError::Save)
@@ -888,19 +930,16 @@ fn edits_during_update_save_require_another_decision() {
 /// 验证外观保存失败有反馈且可以重试。
 fn appearance_save_failure_is_reported_and_can_be_retried() {
     let dir = tempfile::tempdir().unwrap();
-    let mut state = AppState {
-        preferences_path: Some(dir.path().to_path_buf()),
-        ..AppState::default()
-    };
+    let mut state = state_with_preferences_path(dir.path().to_path_buf());
     state.toggle_appearance();
     settle_preferences(&mut state);
     assert!(state.workspace.night_mode());
-    assert!(state.preferences_error);
+    assert!(state.preferences.has_error());
     let path = dir.path().join("settings.json");
-    state.preferences_path = Some(path.clone());
+    state.preferences.set_path_for_test(Some(path.clone()));
     state.toggle_appearance();
     settle_preferences(&mut state);
-    assert!(!state.preferences_error);
+    assert!(!state.preferences.has_error());
     assert_eq!(
         crate::preferences::settings::read(&path)
             .unwrap()
@@ -918,10 +957,7 @@ fn preferences_persist_and_restore_workspace_layout() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let mut state = AppState {
-        preferences_path: Some(path.clone()),
-        ..AppState::default()
-    };
+    let mut state = state_with_preferences_path(path.clone());
     state.workspace.set_appearance(AppearanceMode::Dark);
     state.workspace.set_motion(MotionMode::Off);
     state
@@ -938,16 +974,13 @@ fn preferences_persist_and_restore_workspace_layout() {
             two_columns: true,
             sidebar_collapsed: true,
         });
-    state.window_size = Some((1480.0, 920.0));
-    state.window_position = Some((120.0, 72.0));
+    state.set_window_size((1480.0, 920.0));
+    state.window.set_position((120.0, 72.0));
     state.persist_preferences();
     settle_preferences(&mut state);
-    assert!(!state.preferences_error);
+    assert!(!state.preferences.has_error());
 
-    let mut restored = AppState {
-        preferences_path: Some(path),
-        ..AppState::default()
-    };
+    let mut restored = state_with_preferences_path(path);
     restored.load_preferences();
     assert_eq!(restored.workspace.appearance(), AppearanceMode::Dark);
     assert_eq!(restored.workspace.motion(), MotionMode::Off);
@@ -963,7 +996,7 @@ fn preferences_persist_and_restore_workspace_layout() {
     assert!(restored.workspace.layout().sidebar_collapsed);
     assert_eq!(restored.take_pending_window_size(), Some((1480.0, 920.0)));
     assert_eq!(restored.take_pending_window_size(), None);
-    assert_eq!(restored.window_position, Some((120.0, 72.0)));
+    assert_eq!(restored.window.position(), Some((120.0, 72.0)));
 }
 
 #[test]
@@ -983,7 +1016,7 @@ fn disabling_layout_restore_keeps_stored_layout_but_starts_fresh() {
     assert!(!state.workspace.layout().two_columns);
     assert!(!state.workspace.layout().sidebar_collapsed);
     assert_eq!(state.take_pending_window_size(), None);
-    assert_eq!(state.window_position, None);
+    assert_eq!(state.window.position(), None);
 }
 
 #[test]
@@ -1037,12 +1070,9 @@ fn reset_preferences_restores_defaults_without_touching_chart_or_annotations() {
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
-    let mut state = AppState {
-        preferences_path: Some(path.clone()),
-        window_size: Some((1600.0, 1000.0)),
-        window_position: Some((140.0, 90.0)),
-        ..AppState::default()
-    };
+    let mut state = state_with_preferences_path(path.clone());
+    state.set_window_size((1600.0, 1000.0));
+    state.window.set_position((140.0, 90.0));
     state
         .workspace
         .apply(crate::session::Action::Gender(Gender::Female));
@@ -1122,7 +1152,7 @@ fn reset_preferences_restores_defaults_without_touching_chart_or_annotations() {
     assert_eq!(state.session().palette(), &crate::color::Palette::default());
     assert!(!state.workspace.layout().two_columns);
     assert!(!state.workspace.layout().sidebar_collapsed);
-    assert_eq!(state.window_position, None);
+    assert_eq!(state.window.position(), None);
     assert_eq!(
         state.take_pending_window_size(),
         Some(crate::preferences::settings::DEFAULT_WINDOW_SIZE)
@@ -1143,10 +1173,7 @@ fn reset_preferences_restores_defaults_without_touching_chart_or_annotations() {
 fn closing_the_color_editor_persists_the_global_palette() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
-    let state = AppState {
-        preferences_path: Some(path.clone()),
-        ..AppState::default()
-    };
+    let state = state_with_preferences_path(path.clone());
     let mut runtime = rune::Runtime::new(
         state,
         crate::app::view::render,
@@ -2044,8 +2071,12 @@ fn external_open_interrupts_an_approved_quit_waiting_for_preferences() {
     save_document_at(&mut document_runtime(), path.clone());
 
     let mut runtime = document_runtime();
-    runtime.state.preferences_path = Some(settings);
-    let release = runtime.state.preference_writer.hold_write_for_test();
+    runtime.state.preferences.set_path_for_test(Some(settings));
+    let release = runtime
+        .state
+        .preferences
+        .writer_mut_for_test()
+        .hold_write_for_test();
     runtime.update(AppState::request_quit);
     assert!(runtime.state.is_closing());
     assert!(runtime.shell_request.is_none());
@@ -2107,7 +2138,10 @@ fn quit_saves_preferences_without_waiting_for_the_draft_result() {
             save_document_at(&mut runtime, draft.clone());
         }
         runtime.state.apply_preferences(Preferences::default());
-        runtime.state.preferences_path = Some(settings.clone());
+        runtime
+            .state
+            .preferences
+            .set_path_for_test(Some(settings.clone()));
         runtime.state.workspace.set_ui_scale(UiScale::Large);
         runtime
             .state
@@ -2118,7 +2152,7 @@ fn quit_saves_preferences_without_waiting_for_the_draft_result() {
         assert!(runtime.state.unsaved_prompt());
         runtime.update(|s, tx| s.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
         if !existing_draft {
-            assert!(!runtime.state.preference_writer.is_busy());
+            assert!(!runtime.state.preferences.is_busy());
             runtime.resolve_file_dialog(None).unwrap();
             runtime.frame(0.0);
             assert!(!settings.exists());
@@ -2378,4 +2412,98 @@ fn replacing_shared_draft_preserves_permissions() {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
         0o660
     );
+}
+
+#[test]
+/// 窗口几何子状态过滤非法恢复值、一次性消费待恢复尺寸，并对标题下发去重。
+fn window_geometry_enforces_restore_validation_and_title_deduplication() {
+    let mut geometry = WindowGeometry::default();
+    geometry.restore(
+        WindowLayout {
+            size: Some([599.0, 400.0]),
+            position: Some([f32::NAN, 12.0]),
+            ..WindowLayout::default()
+        },
+        true,
+    );
+    assert_eq!(geometry.take_pending_size(), None);
+    assert_eq!(geometry.position(), None);
+
+    geometry.restore(
+        WindowLayout {
+            size: Some([1200.0, 800.0]),
+            position: Some([40.0, 60.0]),
+            ..WindowLayout::default()
+        },
+        true,
+    );
+    assert_eq!(geometry.take_pending_size(), Some((1200.0, 800.0)));
+    assert_eq!(geometry.take_pending_size(), None);
+    assert_eq!(geometry.position(), Some((40.0, 60.0)));
+
+    geometry.restore(
+        WindowLayout {
+            size: Some([1400.0, 900.0]),
+            position: Some([80.0, 90.0]),
+            ..WindowLayout::default()
+        },
+        false,
+    );
+    assert_eq!(geometry.take_pending_size(), None);
+    assert_eq!(geometry.position(), None);
+
+    assert!(!geometry.is_resizing([1200.0, 800.0]));
+    assert!(!geometry.observe_size([1200.0, 800.0]));
+    assert_eq!(geometry.size(), Some((1200.0, 800.0)));
+    assert!(!geometry.is_resizing([1200.4, 800.2]));
+    assert!(geometry.is_resizing([1201.0, 800.0]));
+    assert!(geometry.observe_size([1201.0, 800.0]));
+    assert_eq!(geometry.size(), Some((1201.0, 800.0)));
+
+    let mut tx = rune::Tx::default();
+    assert!(geometry.sync_title("知几".into(), &mut tx));
+    assert!(!geometry.sync_title("知几".into(), &mut tx));
+    assert!(geometry.sync_title("草稿 — 知几".into(), &mut tx));
+}
+
+#[test]
+/// 偏好子状态在读取故障期锁住自动覆盖、回滚提醒状态并对已提交配色去重。
+fn preference_state_enforces_recovery_lock_and_color_deduplication() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let damaged = b"{corrupted";
+    std::fs::write(&path, damaged).unwrap();
+
+    let mut prefs = PreferenceState::default();
+    prefs.set_path_for_test(Some(path.clone()));
+    let (loaded, recovery) = prefs.load();
+    assert!(!loaded.values.automatic_updates);
+    prefs.mark_applied(
+        loaded.palette.clone(),
+        loaded.values.workspace.seal_appearance,
+    );
+    prefs.finish_load(recovery);
+
+    assert!(prefs.read_failed());
+    assert!(prefs.has_error());
+    assert!(prefs.blocked_error().is_some());
+    assert!(!prefs.colors_need_persist(&loaded.palette, loaded.values.workspace.seal_appearance));
+
+    let previous_notice = ([1, 0, 0], 42);
+    prefs.begin_notice_change(previous_notice);
+    let outcome = prefs.persist(loaded.clone(), false, None);
+    assert!(matches!(
+        outcome,
+        Some(NoticeSaveOutcome::Rollback(saved)) if saved == previous_notice
+    ));
+    assert!(prefs.has_error());
+    assert_eq!(std::fs::read(&path).unwrap(), damaged);
+
+    assert!(prefs.approve_retry());
+    assert!(prefs.read_failed());
+    assert!(!prefs.dialog_open());
+    prefs.open_dialog();
+    assert!(prefs.dialog_open());
+    prefs.close_dialog();
+    assert!(!prefs.dialog_open());
 }

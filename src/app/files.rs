@@ -34,7 +34,7 @@ impl AppState {
         self.dismiss_help();
         self.open_window();
         #[cfg(target_os = "macos")]
-        if self.app_handle.is_some() {
+        if self.host.has_handle() {
             crate::platform::documents::reveal();
         }
         self.file_flow.queue_external(paths, self.document.path());
@@ -66,7 +66,7 @@ impl AppState {
             .file_flow
             .next_external(self.document.path(), self.document.is_busy(), blocked)
         {
-            Some(ExternalOpen::Path(path)) => self.document.open_path(path, self.waker.clone()),
+            Some(ExternalOpen::Path(path)) => self.document.open_path(path, self.host.waker()),
             Some(ExternalOpen::Error(error)) => {
                 self.document.report_open_error(&error);
                 self.wake_draft_feedback(tx);
@@ -168,7 +168,7 @@ impl AppState {
             self.document.clear_feedback();
         }
         self.workspace.finish_transient_edits();
-        self.tasks.export.request_close(self.waker.clone());
+        self.tasks.export.request_close(self.host.waker());
         self.poll_files(tx);
     }
 
@@ -350,9 +350,7 @@ impl AppState {
         } else {
             format!("{label} — {app_name}")
         };
-        if self.document_title.as_ref() != Some(&title) {
-            tx.set_title(title.clone());
-            self.document_title = Some(title);
+        if self.window.sync_title(title, tx) {
             changed = true;
         }
         (self.poll_external_files(tx) || changed, outcome)
@@ -370,7 +368,7 @@ impl AppState {
         if self.document.confirmation().is_none() {
             return;
         }
-        self.document.confirm(false, self.waker.clone());
+        self.document.confirm(false, self.host.waker());
         self.document.take_save_outcome();
         self.save_draft_with_path(true, tx);
     }
@@ -506,7 +504,8 @@ fn restart_save_error_dialog(state: &AppState) -> Option<El> {
         (el(), back)
     };
     let width = state
-        .window_size
+        .window
+        .size()
         .unwrap_or(crate::preferences::settings::DEFAULT_WINDOW_SIZE)
         .0;
     Some(

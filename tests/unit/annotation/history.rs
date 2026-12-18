@@ -1,7 +1,127 @@
-use super::record::{read_exact_at, write_all_at};
+use super::record::{read_exact_at, read_record, write_all_at};
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Weight};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Barrier, Mutex};
 use std::time::{Duration, Instant};
+
+/// 测试专用转存后端：在真实临时文件读写前按需注入单次失败、写屏障或读门控。
+struct TestSpill {
+    fail_next_write: AtomicBool,
+    write_gate: Mutex<Option<Arc<Barrier>>>,
+    read_gate: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+impl TestSpill {
+    /// 构造下一次转存返回模拟磁盘错误的后端；消费一次后自动回退到正常磁盘读写。
+    fn fail_next() -> Self {
+        Self {
+            fail_next_write: AtomicBool::new(true),
+            write_gate: Mutex::new(None),
+            read_gate: Mutex::new(None),
+        }
+    }
+
+    /// 构造下一次转存在写入前等待屏障的后端。
+    fn with_write_gate(gate: Arc<Barrier>) -> Self {
+        Self {
+            fail_next_write: AtomicBool::new(false),
+            write_gate: Mutex::new(Some(gate)),
+            read_gate: Mutex::new(None),
+        }
+    }
+
+    /// 构造下一次磁盘读取在读盘前等待通道放行的后端。
+    fn with_read_gate(gate: mpsc::Receiver<()>) -> Self {
+        Self {
+            fail_next_write: AtomicBool::new(false),
+            write_gate: Mutex::new(None),
+            read_gate: Mutex::new(Some(gate)),
+        }
+    }
+}
+
+impl SpillBackend for TestSpill {
+    fn spill(
+        &self,
+        file: Option<Arc<File>>,
+        start: u64,
+        entries: &[(u64, Arc<Undo>)],
+    ) -> Result<Spilled, String> {
+        if self.fail_next_write.swap(false, Ordering::AcqRel) {
+            return Err("模拟磁盘错误".into());
+        }
+        let gate = self
+            .write_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(gate) = gate {
+            gate.wait();
+        }
+        DiskSpill.spill(file, start, entries)
+    }
+
+    fn read_record(
+        &self,
+        file: &File,
+        end: u64,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(Undo, u64), String> {
+        let gate = self
+            .read_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(gate) = gate {
+            gate.recv_timeout(Duration::from_secs(10))
+                .map_err(|error| error.to_string())?;
+        }
+        DiskSpill.read_record(file, end, cancel)
+    }
+}
+
+impl History {
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn last(&self) -> Option<&Undo> {
+        self.recent.back().map(|resident| resident.entry.as_ref())
+    }
+    pub fn settled(&self) -> bool {
+        self.pending.is_none()
+    }
+    pub fn spilled_count(&self) -> usize {
+        self.disk_count
+    }
+    pub fn spilled_bytes(&self) -> u64 {
+        self.disk_bytes
+    }
+    pub fn disk_end(&self) -> u64 {
+        self.segments.back().map_or(0, |segment| segment.end)
+    }
+    pub fn segment_count(&self) -> usize {
+        self.segments.len()
+    }
+    pub fn degraded(&self) -> bool {
+        self.degraded
+    }
+    pub fn fail_next_spill(&mut self) {
+        self.backend = Arc::new(TestSpill::fail_next());
+    }
+    pub fn with_budgets(limit: usize, hard_limit: usize, disk_limit: u64) -> Self {
+        let segment_limit = (disk_limit / 2).clamp(1, SEGMENT_LIMIT);
+        Self::with_limits(limit, hard_limit, disk_limit, segment_limit)
+    }
+    pub(in crate::annotation) fn hold_read_for_test(&mut self) -> mpsc::Sender<()> {
+        let (release, wait) = mpsc::channel();
+        self.backend = Arc::new(TestSpill::with_read_gate(wait));
+        release
+    }
+    fn hold_write_for_test(&mut self, gate: Arc<Barrier>) {
+        self.backend = Arc::new(TestSpill::with_write_gate(gate));
+    }
+}
 
 /// 构造可按编号核对的历史记录。
 fn entry(index: usize) -> Undo {
@@ -234,8 +354,8 @@ fn rapid_push_and_pop_matches_an_in_memory_stack() {
 /// 验证转存期间撤销不会使晚到结果重新引入旧记录。
 fn undo_during_spill_cannot_reintroduce_an_old_entry() {
     let mut history = History::with_limit(0);
-    let gate = Arc::new(std::sync::Barrier::new(2));
-    history.write_gate = Some(Arc::clone(&gate));
+    let gate = Arc::new(Barrier::new(2));
+    history.hold_write_for_test(Arc::clone(&gate));
     let first = entry(1);
     let second = entry(2);
     history.push(first.clone(), None);
@@ -256,8 +376,8 @@ fn undoing_spilled_entries_while_a_new_spill_runs_keeps_the_stack_consistent() {
     let third = entry(3);
     history.push(first.clone(), None);
     settle(&mut history);
-    let gate = Arc::new(std::sync::Barrier::new(2));
-    history.write_gate = Some(Arc::clone(&gate));
+    let gate = Arc::new(Barrier::new(2));
+    history.hold_write_for_test(Arc::clone(&gate));
     history.push(second.clone(), None);
     assert_eq!(pop(&mut history).unwrap(), Some(second));
     assert_eq!(pop(&mut history).unwrap(), Some(first));
@@ -272,7 +392,7 @@ fn undoing_spilled_entries_while_a_new_spill_runs_keeps_the_stack_consistent() {
 /// 验证磁盘写入失败后内存副本仍可撤销。
 fn failed_write_keeps_the_memory_copy_undoable() {
     let mut history = History::with_limit(0);
-    history.fail_next_write = true;
+    history.fail_next_spill();
     let expected = entry(3);
     history.push(expected.clone(), None);
     settle(&mut history);
@@ -397,8 +517,8 @@ fn disk_budget_evicts_oldest_segments_and_releases_their_files() {
 /// 后台转存迟到时只能提交仍在栈最前面的前缀，不能恢复已按预算清理的记录。
 fn late_spill_cannot_restore_records_pruned_at_the_memory_limit() {
     let mut history = History::with_limits(0, 2 * 1024 * 1024, 64 * 1024 * 1024, 1024 * 1024);
-    let gate = Arc::new(std::sync::Barrier::new(2));
-    history.write_gate = Some(Arc::clone(&gate));
+    let gate = Arc::new(Barrier::new(2));
+    history.hold_write_for_test(Arc::clone(&gate));
     for index in 0..4 {
         history.push(megabyte_entry(index), None);
     }

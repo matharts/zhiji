@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, LazyLock, mpsc};
 
 use rune::Waker;
 
@@ -25,9 +25,52 @@ mod record;
 mod tests;
 
 use crate::task::{Cancellation, poll_detached, spawn_detached};
-#[cfg(test)]
-use record::read_record;
 use record::{Spilled, read_record_cancellable, spill};
+
+/// 历史记录的磁盘转存与逆向读取后端；默认生产实现直接委托给匿名临时文件。
+trait SpillBackend: Send + Sync + 'static {
+    /// 将一批历史记录写入给定或新建的匿名临时文件，返回各条记录的结束偏移。
+    fn spill(
+        &self,
+        file: Option<Arc<File>>,
+        start: u64,
+        entries: &[(u64, Arc<Undo>)],
+    ) -> Result<Spilled, String>;
+
+    /// 从结束偏移逆向读取并校验一条记录，在取消信号触发时尽快中止。
+    fn read_record(
+        &self,
+        file: &File,
+        end: u64,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(Undo, u64), String>;
+}
+
+/// 生产默认后端：零大小类型，直接读写匿名临时文件。
+struct DiskSpill;
+
+impl SpillBackend for DiskSpill {
+    fn spill(
+        &self,
+        file: Option<Arc<File>>,
+        start: u64,
+        entries: &[(u64, Arc<Undo>)],
+    ) -> Result<Spilled, String> {
+        spill(file, start, entries)
+    }
+
+    fn read_record(
+        &self,
+        file: &File,
+        end: u64,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(Undo, u64), String> {
+        read_record_cancellable(file, end, cancel)
+    }
+}
+
+/// 共享默认磁盘后端，避免每次构造或清空历史时重复堆分配。
+static DISK_SPILL: LazyLock<Arc<dyn SpillBackend>> = LazyLock::new(|| Arc::new(DiskSpill));
 
 /// 驻留记录的稳定编号、共享载荷及内存估算。
 struct Resident {
@@ -91,12 +134,7 @@ pub(super) struct History {
     read_result: Option<Result<(Undo, u64), String>>,
     error: Option<String>,
     degraded: bool,
-    #[cfg(test)]
-    fail_next_write: bool,
-    #[cfg(test)]
-    write_gate: Option<Arc<std::sync::Barrier>>,
-    #[cfg(test)]
-    read_gate: Option<mpsc::Receiver<()>>,
+    backend: Arc<dyn SpillBackend>,
 }
 
 impl Default for History {
@@ -112,12 +150,29 @@ impl History {
         Self::with_limits(limit, RESIDENT_HARD_LIMIT, DISK_LIMIT, SEGMENT_LIMIT)
     }
 
-    /// 创建指定各项预算的空历史，供默认构造和测试复用。
+    /// 创建指定各项预算的空历史，使用默认磁盘后端。
     fn with_limits(
         resident_limit: usize,
         resident_hard_limit: usize,
         disk_limit: u64,
         segment_limit: u64,
+    ) -> Self {
+        Self::with_backend(
+            resident_limit,
+            resident_hard_limit,
+            disk_limit,
+            segment_limit,
+            Arc::clone(&DISK_SPILL),
+        )
+    }
+
+    /// 创建指定各项预算与转存后端的空历史，供默认构造、清空重建及测试复用。
+    fn with_backend(
+        resident_limit: usize,
+        resident_hard_limit: usize,
+        disk_limit: u64,
+        segment_limit: u64,
+        backend: Arc<dyn SpillBackend>,
     ) -> Self {
         Self {
             recent: VecDeque::new(),
@@ -136,12 +191,7 @@ impl History {
             read_result: None,
             error: None,
             degraded: false,
-            #[cfg(test)]
-            fail_next_write: false,
-            #[cfg(test)]
-            write_gate: None,
-            #[cfg(test)]
-            read_gate: None,
+            backend,
         }
     }
 
@@ -157,13 +207,14 @@ impl History {
             .or_else(|| self.degraded.then_some(DEGRADED_NOTICE))
     }
 
-    /// 清空历史并保留预算；旧后台任务不再能提交到此历史。
+    /// 清空历史并保留预算与转存后端；旧后台任务不再能提交到此历史。
     pub fn clear(&mut self) {
-        *self = Self::with_limits(
+        *self = Self::with_backend(
             self.resident_limit,
             self.resident_hard_limit,
             self.disk_limit,
             self.segment_limit,
+            Arc::clone(&self.backend),
         );
     }
 
@@ -221,19 +272,11 @@ impl History {
             let end = segment.end;
             let cancel = Cancellation::default();
             let worker_cancel = cancel.clone();
-            #[cfg(test)]
-            let gate = self.read_gate.take();
+            let backend = Arc::clone(&self.backend);
             let receiver = spawn_detached(
                 "marking-history-read",
                 wake,
-                move || {
-                    #[cfg(test)]
-                    if let Some(gate) = gate {
-                        gate.recv_timeout(std::time::Duration::from_secs(10))
-                            .map_err(|error| error.to_string())?;
-                    }
-                    read_record_cancellable(&file, end, Some(&worker_cancel))
-                },
+                move || backend.read_record(&file, end, Some(&worker_cancel)),
                 |_| "撤销记录读取任务异常".into(),
             )
             .map_err(|error| format!("无法启动标注历史读取：{error}"))?;
@@ -455,24 +498,11 @@ impl History {
                 break;
             }
         }
-        #[cfg(test)]
-        let fail = std::mem::take(&mut self.fail_next_write);
-        #[cfg(test)]
-        let gate = self.write_gate.take();
+        let backend = Arc::clone(&self.backend);
         let spawned = spawn_detached(
             "marking-history",
             wake,
-            move || {
-                #[cfg(test)]
-                if fail {
-                    return Err("模拟磁盘错误".into());
-                }
-                #[cfg(test)]
-                if let Some(gate) = gate {
-                    gate.wait();
-                }
-                spill(file, start, &entries)
-            },
+            move || backend.spill(file, start, &entries),
             |_| "撤销记录转存任务异常".into(),
         );
         match spawned {
@@ -486,45 +516,5 @@ impl History {
             }
             Err(error) => self.error = Some(format!("无法启动标注历史暂存：{error}")),
         }
-    }
-}
-
-#[cfg(test)]
-impl History {
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-    pub fn last(&self) -> Option<&Undo> {
-        self.recent.back().map(|resident| resident.entry.as_ref())
-    }
-    pub fn settled(&self) -> bool {
-        self.pending.is_none()
-    }
-    pub fn spilled_count(&self) -> usize {
-        self.disk_count
-    }
-    pub fn spilled_bytes(&self) -> u64 {
-        self.disk_bytes
-    }
-    pub fn disk_end(&self) -> u64 {
-        self.segments.back().map_or(0, |segment| segment.end)
-    }
-    pub fn segment_count(&self) -> usize {
-        self.segments.len()
-    }
-    pub fn degraded(&self) -> bool {
-        self.degraded
-    }
-    pub fn fail_next_spill(&mut self) {
-        self.fail_next_write = true;
-    }
-    pub fn with_budgets(limit: usize, hard_limit: usize, disk_limit: u64) -> Self {
-        let segment_limit = (disk_limit / 2).clamp(1, SEGMENT_LIMIT);
-        Self::with_limits(limit, hard_limit, disk_limit, segment_limit)
-    }
-    pub(super) fn hold_read_for_test(&mut self) -> mpsc::Sender<()> {
-        let (release, wait) = mpsc::channel();
-        self.read_gate = Some(wait);
-        release
     }
 }

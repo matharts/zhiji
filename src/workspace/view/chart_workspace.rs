@@ -129,7 +129,8 @@ pub(crate) fn render_interactive<S: WorkspaceHost>(
     let workspace = host.workspace();
     let view = workspace.session().view();
     let marking = workspace.marking();
-    let appearance = workspace.chart_appearance();
+    let appearance =
+        workspace.chart_appearance_for(workspace.appearance().resolve(cx.system_dark()));
     let mut board = render_with_motion(
         view,
         seal_images,

@@ -35,7 +35,7 @@ impl AppState {
         if !self.preferences_close_can_discard() {
             return;
         }
-        self.preferences_dialog = false;
+        self.close_preferences_dialog();
         self.resume_preferences_close(true);
         self.poll(0.0, tx);
     }
@@ -72,22 +72,22 @@ impl AppState {
         };
 
         if self.tasks.export.conflict().is_some() {
-            self.tasks.export.request_close(self.waker.clone());
+            self.tasks.export.request_close(self.host.waker());
         }
         match draft {
             DraftDuringClose::Continue => {}
             DraftDuringClose::CancelOpen => {
-                self.document.confirm(false, self.waker.clone());
+                self.document.confirm(false, self.host.waker());
             }
             DraftDuringClose::Reopen => {
                 return self.apply_close_decision(CloseDecision::Reopen, tx);
             }
         }
         let work = CloseWork {
-            saving: self.document.is_saving() || self.preference_writer.is_busy(),
+            saving: self.document.is_saving() || self.preferences.is_busy(),
             export_or_read_busy: self.tasks.export.is_busy() || self.document.is_working(),
             copy_busy: self.tasks.copy_image.is_busy(),
-            preferences_error: self.preferences_error,
+            preferences_error: self.preferences.has_error(),
         };
         let Some(progress) = self
             .file_flow
@@ -121,7 +121,7 @@ impl AppState {
             CloseDecision::RejectUpdate => {
                 self.updates.save_failed();
                 self.show_close_feedback(tx);
-                self.preferences_dialog = true;
+                self.open_preferences_dialog();
             }
             CloseDecision::RetryExit(intent) => {
                 self.show_close_feedback(tx);
@@ -153,9 +153,7 @@ impl AppState {
                 return false;
             }
             CloseDecision::Hide => {
-                if let Some(handle) = &self.app_handle {
-                    handle.hide();
-                }
+                self.host.hide_window();
                 return false;
             }
         }
@@ -172,7 +170,7 @@ impl AppState {
         if cfg!(target_os = "macos") {
             self.persist_preferences();
             self.file_flow.start_hide(Instant::now());
-            self.tasks.export.request_close(self.waker.clone());
+            self.tasks.export.request_close(self.host.waker());
             self.poll(0.0, tx);
         } else {
             self.request_quit(tx);
@@ -186,7 +184,7 @@ impl AppState {
         self.persist_preferences();
         self.file_flow
             .start_close(attempt, approved, Instant::now());
-        self.tasks.export.request_close(self.waker.clone());
+        self.tasks.export.request_close(self.host.waker());
         self.poll(0.0, tx);
     }
 

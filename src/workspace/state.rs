@@ -9,7 +9,8 @@ pub(super) struct WorkspaceLayout {
 
 /// 仅当前交互使用，不写入草稿或偏好文件。
 pub(super) struct WorkspaceUi {
-    pub(super) night: std::cell::Cell<bool>,
+    pub(super) night: bool,
+    pub(super) system_dark: bool,
     pub(super) apply_default_date_mode_on_next_open: bool,
     pub(super) reset_confirmation: bool,
     pub(super) settings_open: bool,
@@ -22,7 +23,8 @@ impl Default for WorkspaceUi {
     /// 以关闭的面板和菜单开始，首次打开取数时再应用用户默认方式。
     fn default() -> Self {
         Self {
-            night: std::cell::Cell::new(false),
+            night: false,
+            system_dark: false,
             apply_default_date_mode_on_next_open: true,
             reset_confirmation: false,
             settings_open: false,

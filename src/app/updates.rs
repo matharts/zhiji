@@ -12,28 +12,31 @@ pub(super) enum RestartClick {
     Now,
 }
 
-pub(super) struct RestartFeedback {
+struct ActiveRestartFeedback {
     click: RestartClick,
+    /// Rune 的 `on_frame_drawn` 回调仅暴露只读 `&Runtime<AppState>`，
+    /// 须用 `Cell` 在首帧真正绘制完成时记录回显并唤醒后续轮询，不能提前在事件阶段置位。
     drawn: std::cell::Cell<bool>,
 }
 
-impl AppState {
-    fn begin_restart_feedback(&mut self, click: RestartClick, tx: &mut Tx) {
-        self.restart_feedback = Some(RestartFeedback {
+/// 保证点击重启/更新后首帧立即可见回显，待绘制并移交后续流程后再自动收起。
+#[derive(Default)]
+pub(super) struct RestartFeedback {
+    active: Option<ActiveRestartFeedback>,
+}
+
+impl RestartFeedback {
+    fn begin(&mut self, click: RestartClick) {
+        self.active = Some(ActiveRestartFeedback {
             click,
             drawn: Default::default(),
         });
-        tx.instant();
-        tx.request_urgent_frame();
     }
 
     /// 第一次提交的窗口帧一定回显点击，随后由下载、等待、草稿和安装流程接管。
-    pub(super) fn restart_feedback_label(&self) -> Option<&'static str> {
-        let feedback = self.restart_feedback.as_ref()?;
-        if feedback.drawn.get()
-            && !self.updates.checking_restart()
-            && !self.file_flow.preparing_update_exit()
-        {
+    fn label(&self, checking_restart: bool, preparing_update_exit: bool) -> Option<&'static str> {
+        let feedback = self.active.as_ref()?;
+        if feedback.drawn.get() && !checking_restart && !preparing_update_exit {
             return None;
         }
         Some(match feedback.click {
@@ -42,21 +45,53 @@ impl AppState {
         })
     }
 
-    pub(crate) fn restart_feedback_drawn(&self) {
-        if let Some(feedback) = &self.restart_feedback
-            && !feedback.drawn.replace(true)
-            && let Some(wake) = &self.waker
+    /// 标记首帧已绘制；仅首次从 false 变为 true 时返回真，提示调用方唤醒轮询。
+    fn mark_drawn(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|feedback| !feedback.drawn.replace(true))
+    }
+
+    /// 当回显已不再需要时清空状态，返回是否产生状态变化。
+    fn finish(&mut self, checking_restart: bool, preparing_update_exit: bool) -> bool {
+        if self.active.is_some()
+            && self
+                .label(checking_restart, preparing_update_exit)
+                .is_none()
         {
-            wake();
+            self.active = None;
+            return true;
+        }
+        false
+    }
+}
+
+impl AppState {
+    fn begin_restart_feedback(&mut self, click: RestartClick, tx: &mut Tx) {
+        self.restart_feedback.begin(click);
+        tx.instant();
+        tx.request_urgent_frame();
+    }
+
+    /// 第一次提交的窗口帧一定回显点击，随后由下载、等待、草稿和安装流程接管。
+    pub(super) fn restart_feedback_label(&self) -> Option<&'static str> {
+        self.restart_feedback.label(
+            self.updates.checking_restart(),
+            self.file_flow.preparing_update_exit(),
+        )
+    }
+
+    pub(crate) fn restart_feedback_drawn(&self) {
+        if self.restart_feedback.mark_drawn() {
+            self.host.wake();
         }
     }
 
     pub(super) fn finish_restart_feedback(&mut self) -> bool {
-        if self.restart_feedback.is_some() && self.restart_feedback_label().is_none() {
-            self.restart_feedback = None;
-            return true;
-        }
-        false
+        self.restart_feedback.finish(
+            self.updates.checking_restart(),
+            self.file_flow.preparing_update_exit(),
+        )
     }
 
     /// 顶栏主动下载会在完成后请求重启；已下载的版本先展示说明。
