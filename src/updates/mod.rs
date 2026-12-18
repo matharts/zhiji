@@ -179,7 +179,7 @@ pub(crate) struct Updates {
     notes_profile: Option<std::path::PathBuf>,
     quiet_notes_day: String,
     // 第一次可见且无其他弹窗时读取，实际绘制说明后才清除磁盘记录；
-    // Rune 的 `on_frame_drawn` 仅提供只读 `&Runtime<AppState>`，故保留 `Cell` 以维持“绘制完成再归档”的语义。
+    // Rune 的 `on_frame_drawn` 仅提供只读 `Runtime` 引用，故保留 `Cell` 以维持“绘制完成再归档”的语义。
     pending_notes_dir: Option<std::path::PathBuf>,
     drawn_notes_dir: std::cell::Cell<Option<std::path::PathBuf>>,
     pub(crate) hidden_version: [u64; 3],
