@@ -26,5 +26,6 @@
 
 # Local AOCI data and host integration
 /.aoci/
+/.codegraph/
 .codex/config.toml
 .codex/config.toml.backup.*
