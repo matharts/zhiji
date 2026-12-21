@@ -323,6 +323,7 @@ impl AppState {
             PreferenceChange::RestoreLayout(value) => self.workspace.set_restore_layout(value),
             PreferenceChange::RememberDisplay(value) => self.workspace.set_remember_display(value),
             PreferenceChange::ExportScale(value) => self.workspace.set_export_scale(value),
+            PreferenceChange::TwoColumns(value) => self.workspace.set_columns(value),
             PreferenceChange::LateZiNext(value) => self.workspace.set_late_zi_next(value),
             PreferenceChange::PillarDayStartZi(value) => {
                 self.workspace.set_pillar_day_start_zi(value)

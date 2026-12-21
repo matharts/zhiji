@@ -32,6 +32,7 @@ fn preferences_round_trip_and_fill_new_fields() {
                 restore_layout: false,
                 remember_display: true,
                 export_scale: ExportScale::Ultra,
+                two_columns: true,
             },
             late_zi_next: true,
             pillar_day_start_zi: true,
@@ -41,7 +42,6 @@ fn preferences_round_trip_and_fill_new_fields() {
         window: WindowLayout {
             size: Some([1440.0, 920.0]),
             position: Some([120.0, 80.0]),
-            two_columns: true,
             sidebar_collapsed: true,
         },
     };
@@ -59,6 +59,7 @@ fn preferences_round_trip_and_fill_new_fields() {
     assert!(partial.values.workspace.restore_layout);
     assert!(!partial.values.workspace.remember_display);
     assert_eq!(partial.values.workspace.export_scale, ExportScale::High);
+    assert!(!partial.values.workspace.two_columns);
     assert_eq!(
         partial.values.workspace.chinese_variant,
         ChineseVariant::Simplified
@@ -95,6 +96,27 @@ fn chart_variant_migrates_old_settings_without_linking_new_values() {
     )
     .unwrap();
     assert_eq!(read(&path), Err(ReadError::Invalid));
+}
+
+#[test]
+/// 旧版存在窗口布局里的列数迁移为独立偏好，新版显式选择优先。
+fn two_columns_migrates_from_window_layout() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    std::fs::write(&path, r#"{"window":{"two_columns":true}}"#).unwrap();
+    let migrated = read(&path).unwrap();
+    assert!(migrated.values.workspace.two_columns);
+    write(&path, &migrated).unwrap();
+    assert_eq!(read(&path).unwrap(), migrated);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(saved.pointer("/window/two_columns").is_none());
+    std::fs::write(
+        &path,
+        r#"{"two_columns":false,"window":{"two_columns":true}}"#,
+    )
+    .unwrap();
+    assert!(!read(&path).unwrap().values.workspace.two_columns);
 }
 
 #[test]

@@ -18,7 +18,7 @@ impl MenuState {
         Self {
             available: state.workspace_commands_available(),
             files_available: state.file_commands_available(),
-            two_columns: state.workspace.layout().two_columns,
+            two_columns: state.workspace.presentation().two_columns(),
             has_path: state.document.path().is_some(),
             chinese_variant: state.workspace.chinese_variant(),
         }
@@ -163,12 +163,15 @@ impl AppState {
         tx.animated();
     }
 
-    /// 应用菜单请求的列数并安排布局动画。
+    /// 应用菜单请求的列数并保存偏好，安排布局动画。
     fn set_menu_columns(&mut self, two_columns: bool, tx: &mut Tx) {
         if !self.workspace_commands_available() {
             return;
         }
-        self.workspace.set_columns(two_columns);
+        crate::preferences::PreferencesHost::change_preference(
+            self,
+            crate::preferences::settings::PreferenceChange::TwoColumns(two_columns),
+        );
         tx.animated();
     }
 

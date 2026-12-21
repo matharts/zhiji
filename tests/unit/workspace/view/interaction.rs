@@ -447,7 +447,7 @@ fn direction_symbols_fade_and_reverse_without_delaying_selection() {
     for compact in [false, true] {
         for reduced in [false, true] {
             let mut state = AppState::default();
-            state.workspace.layout.two_columns = compact;
+            state.workspace.set_columns(compact);
             let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
             runtime.set_system_reduced_motion(reduced);
             runtime.frame(0.0);
@@ -747,7 +747,7 @@ fn date_input_confirmation_applies_lunar_parameters_to_the_session() {
 fn parameter_choices_update_immediately_and_keep_cell_geometry() {
     for two_columns in [false, true] {
         let mut state = AppState::default();
-        state.workspace.layout.two_columns = two_columns;
+        state.workspace.set_columns(two_columns);
         let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
         runtime.frame(0.0);
         let before = runtime.presented("stem-8").unwrap().0;
@@ -799,7 +799,7 @@ fn gender_indicator_moves_in_the_application() {
 /// 验证紧凑选中反馈过渡不改变布局。
 fn compact_selection_fades_without_changing_layout() {
     let mut state = AppState::default();
-    state.workspace.layout.two_columns = true;
+    state.workspace.set_columns(true);
     let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
     runtime.frame(0.0);
     tap(&mut runtime, "stem-0");
@@ -1165,6 +1165,7 @@ fn settings_categories_preserve_values_and_close_color_editor() {
         tap(&mut runtime, "open-settings");
         for key in [
             "setting-export-scale-high",
+            "setting-columns-single",
             "setting-restore-layout-on",
             "settings-reset",
         ] {
@@ -1283,6 +1284,11 @@ fn boolean_settings_highlight_the_actual_value() {
     tap(&mut runtime, "setting-restore-layout-off");
     runtime.frame(0.4);
     assert_selected_indicator(&runtime, "setting-restore-layout", "off");
+    assert_selected_indicator(&runtime, "setting-columns", "single");
+    tap(&mut runtime, "setting-columns-double");
+    runtime.frame(0.4);
+    assert_selected_indicator(&runtime, "setting-columns", "double");
+    assert!(runtime.state.workspace.presentation().two_columns());
 
     tap(&mut runtime, "settings-category-chart");
     assert_selected_indicator(&runtime, "setting-late", "false");
@@ -1737,12 +1743,7 @@ fn titlebar_actions_align_and_sidebar_toggle_keeps_its_position() {
     );
     runtime.frame(0.0);
     let mut last_right = 0.0;
-    for key in [
-        "date-source-toggle",
-        "divination-toggle",
-        "layout-toggle",
-        "toggle-sidebar",
-    ] {
+    for key in ["date-source-toggle", "divination-toggle", "toggle-sidebar"] {
         let ([x, y, w, h], _) = runtime.presented(key).unwrap();
         assert!(x >= last_right);
         assert_eq!((y, w, h), (8.0, 27.0, 27.0));
@@ -2187,7 +2188,7 @@ fn layout_switch_animates_and_respects_reduced_motion() {
         );
         runtime.set_system_reduced_motion(reduced);
         runtime.frame(0.0);
-        tap(&mut runtime, "layout-toggle");
+        toggle_columns(&mut runtime);
         runtime.frame(0.04);
         let element = runtime
             .elements()
@@ -2214,7 +2215,7 @@ fn layout_switch_animates_and_respects_reduced_motion() {
 /// 验证双列面板末尾选项无需横向滚动即可访问。
 fn double_column_panel_exposes_last_options_without_horizontal_scrolling() {
     let mut state = AppState::default();
-    state.workspace.layout.two_columns = true;
+    state.workspace.set_columns(true);
     let mut runtime = Runtime::new(state, view, (1300.0, 800.0), Env::new(false, 1.0));
     runtime.frame(0.0);
     let ([left, top, width, height], _) = runtime.presented("settings").unwrap();
@@ -2229,11 +2230,11 @@ fn double_column_panel_exposes_last_options_without_horizontal_scrolling() {
     tap(&mut runtime, "self-3");
     assert_eq!(runtime.state.session().input().month.unwrap().value(), 12);
     assert!(!runtime.state.session().display().self_transform[3]);
-    tap(&mut runtime, "layout-toggle");
-    assert!(!runtime.state.workspace.layout.two_columns);
+    toggle_columns(&mut runtime);
+    assert!(!runtime.state.workspace.presentation().two_columns());
     assert_eq!(runtime.state.session().input().month.unwrap().value(), 12);
-    tap(&mut runtime, "layout-toggle");
-    assert!(runtime.state.workspace.layout.two_columns);
+    toggle_columns(&mut runtime);
+    assert!(runtime.state.workspace.presentation().two_columns());
 }
 
 #[test]
@@ -2741,7 +2742,7 @@ fn chart_changes_animate_only_changed_content_in_both_control_layouts() {
         runtime.frame(0.0);
         runtime.frame(1.0);
         if switch_layout {
-            tap(&mut runtime, "layout-toggle");
+            toggle_columns(&mut runtime);
             runtime.frame(1.0);
         }
         let chart_labels = |runtime: &Runtime<AppState>| {
@@ -2794,7 +2795,7 @@ fn control_layout_switch_does_not_reanimate_unchanged_chart() {
     );
     runtime.frame(0.0);
     runtime.frame(1.0);
-    tap(&mut runtime, "layout-toggle");
+    toggle_columns(&mut runtime);
     runtime.frame(0.04);
     let animating = runtime
         .elements()
@@ -2903,4 +2904,16 @@ fn flying_selection_does_not_snap_an_in_flight_chart_layout() {
             "selection snapped chart: {before:?} -> {after:?}"
         );
     }
+}
+
+/// 按设置页的同一偏好入口切换面板列数，保留布局动画。
+fn toggle_columns(runtime: &mut Runtime<AppState>) {
+    runtime.update(|state, tx| {
+        let next = !state.workspace.presentation().two_columns();
+        crate::preferences::PreferencesHost::change_preference(
+            state,
+            crate::preferences::settings::PreferenceChange::TwoColumns(next),
+        );
+        tx.animated();
+    });
 }

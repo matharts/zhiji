@@ -3,7 +3,6 @@
 /// 可随关闭保存的工作区布局；窗口坐标和尺寸仍归应用窗口所有。
 #[derive(Default)]
 pub(super) struct WorkspaceLayout {
-    pub(super) two_columns: bool,
     pub(super) sidebar_collapsed: bool,
 }
 

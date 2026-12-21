@@ -150,7 +150,7 @@ pub(super) fn card() -> El {
         .fill(color(ColorToken::SurfaceTint))
 }
 
-/// 组合导出倍率、布局恢复和恢复默认等常规偏好。
+/// 组合导出倍率、面板列数、布局恢复和恢复默认等常规偏好。
 fn general_options<S: PreferencesHost>(state: &S) -> El {
     let preferences = state.preferences();
     card()
@@ -165,6 +165,13 @@ fn general_options<S: PreferencesHost>(state: &S) -> El {
             ],
             preferences.workspace.export_scale,
             PreferenceChange::ExportScale,
+        ))
+        .child(option_row::<S, _>(
+            "面板列数",
+            "setting-columns",
+            &[("single", "单列", false), ("double", "双列", true)],
+            preferences.workspace.two_columns,
+            PreferenceChange::TwoColumns,
         ))
         .child(bool_option_row::<S>(
             "恢复上次布局",
@@ -314,11 +321,10 @@ where
     T: Copy + PartialEq + 'static,
 {
     let selected_index = options.iter().position(|(_, _, value)| *value == selected);
-    let three = options.len() == 3;
-    let (width, item_width, indicator_width, pitch) = if three {
-        (198.0, 63.0, 63.0, 65.0)
-    } else {
-        (112.0, 53.0, 53.0, 55.0)
+    let (width, item_width, indicator_width, pitch) = match options.len() {
+        3 => (198.0, 63.0, 63.0, 65.0),
+        4 => (242.0, 58.0, 58.0, 60.0),
+        _ => (112.0, 53.0, 53.0, 55.0),
     };
     let label = t(label);
     let mut segmented = Segmented::new(label.clone())

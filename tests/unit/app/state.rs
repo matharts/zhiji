@@ -225,6 +225,22 @@ fn automatic_check_preferences_stay_in_place_and_can_be_preselected() {
     };
     let interval = rt.presented("settings-update-interval-1h").unwrap().0;
     let restart = rt.presented("settings-update-auto-restart-on").unwrap().0;
+    let mut prev_right = 0.0;
+    for key in [
+        "settings-update-interval-30m",
+        "settings-update-interval-1h",
+        "settings-update-interval-6h",
+        "settings-update-interval-24h",
+    ] {
+        let ([x, _, w, _], _) = rt.presented(key).unwrap();
+        assert!((w - 58.0).abs() < 0.1, "{key} width={w}");
+        assert!(x >= prev_right, "{key} overlaps previous option");
+        prev_right = x + w;
+    }
+    let (selected, _) = rt.presented("settings-update-interval-6h").unwrap();
+    let (indicator, _) = rt.presented("settings-update-interval-indicator").unwrap();
+    assert!((indicator[0] - selected[0]).abs() < 0.1);
+    assert!((indicator[2] - selected[2]).abs() < 0.1);
     click(&mut rt, "settings-automatic-updates-off");
     assert!(!rt.state.updates.automatic());
     assert_eq!(
@@ -437,6 +453,7 @@ fn preference_changes_share_loading_saving_and_defaults() {
             restore_layout: false,
             remember_display: true,
             export_scale: crate::preferences::settings::ExportScale::Ultra,
+            two_columns: true,
         },
         late_zi_next: true,
         pillar_day_start_zi: true,
@@ -966,12 +983,12 @@ fn preferences_persist_and_restore_workspace_layout() {
     state.workspace.set_ui_scale(UiScale::Large);
     state.workspace.set_late_zi_next(true);
     state.workspace.set_pillar_day_start_zi(true);
+    state.workspace.set_columns(true);
     state
         .workspace
         .apply_layout(crate::preferences::settings::WindowLayout {
             size: None,
             position: None,
-            two_columns: true,
             sidebar_collapsed: true,
         });
     state.set_window_size((1480.0, 920.0));
@@ -992,7 +1009,7 @@ fn preferences_persist_and_restore_workspace_layout() {
     assert!(restored.workspace.restore_layout());
     assert!(restored.workspace.late_zi_next());
     assert!(restored.workspace.pillar_day_start_zi());
-    assert!(restored.workspace.layout().two_columns);
+    assert!(restored.workspace.presentation().two_columns());
     assert!(restored.workspace.layout().sidebar_collapsed);
     assert_eq!(restored.take_pending_window_size(), Some((1480.0, 920.0)));
     assert_eq!(restored.take_pending_window_size(), None);
@@ -1000,20 +1017,20 @@ fn preferences_persist_and_restore_workspace_layout() {
 }
 
 #[test]
-/// 验证关闭布局恢复不删除存储值，但新启动使用默认布局。
+/// 验证关闭布局恢复不删除存储值，但新启动使用默认布局；面板列数作为独立偏好保留。
 fn disabling_layout_restore_keeps_stored_layout_but_starts_fresh() {
     let mut state = AppState::default();
     let mut preferences = crate::preferences::settings::Preferences::default();
     preferences.values.workspace.restore_layout = false;
+    preferences.values.workspace.two_columns = true;
     preferences.window = crate::preferences::settings::WindowLayout {
         size: Some([1480.0, 920.0]),
         position: Some([80.0, 60.0]),
-        two_columns: true,
         sidebar_collapsed: true,
     };
     state.apply_preferences(preferences);
     assert!(!state.workspace.restore_layout());
-    assert!(!state.workspace.layout().two_columns);
+    assert!(state.workspace.presentation().two_columns());
     assert!(!state.workspace.layout().sidebar_collapsed);
     assert_eq!(state.take_pending_window_size(), None);
     assert_eq!(state.window.position(), None);
@@ -1119,12 +1136,12 @@ fn reset_preferences_restores_defaults_without_touching_chart_or_annotations() {
         .edit_colors()
         .input_changed(ColorField::Hex, EditPhase::Change);
     state.workspace.edit_colors().close_color();
+    state.workspace.set_columns(true);
     state
         .workspace
         .apply_layout(crate::preferences::settings::WindowLayout {
             size: None,
             position: None,
-            two_columns: true,
             sidebar_collapsed: true,
         });
 
@@ -1150,7 +1167,7 @@ fn reset_preferences_restores_defaults_without_touching_chart_or_annotations() {
         &crate::session::Display::default()
     );
     assert_eq!(state.session().palette(), &crate::color::Palette::default());
-    assert!(!state.workspace.layout().two_columns);
+    assert!(!state.workspace.presentation().two_columns());
     assert!(!state.workspace.layout().sidebar_collapsed);
     assert_eq!(state.window.position(), None);
     assert_eq!(
@@ -2269,13 +2286,10 @@ fn opening_a_file_can_cancel_or_save_before_replacing_the_current_document() {
 }
 
 #[test]
-/// 验证暂存文字计入文档修改，而窗口布局变化不计入。
+/// 验证暂存文字计入文档修改，而面板列数变化不计入。
 fn pending_annotation_text_is_modified_but_window_layout_is_not() {
     let mut runtime = document_runtime();
-    runtime.state.workspace.apply_layout(WindowLayout {
-        two_columns: true,
-        ..WindowLayout::default()
-    });
+    runtime.state.workspace.set_columns(true);
     assert!(!runtime.state.document_modified());
     let marking = runtime.state.workspace.marking_mut_for_test();
     marking.select(crate::annotation::Tool::Text);

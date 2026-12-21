@@ -113,7 +113,6 @@ impl ExportScale {
 pub(crate) struct WindowLayout {
     pub(crate) size: Option<[f32; 2]>,
     pub(crate) position: Option<[f32; 2]>,
-    pub(crate) two_columns: bool,
     pub(crate) sidebar_collapsed: bool,
 }
 
@@ -132,6 +131,7 @@ pub(crate) struct WorkspacePreferences {
     pub(crate) restore_layout: bool,
     pub(crate) remember_display: bool,
     pub(crate) export_scale: ExportScale,
+    pub(crate) two_columns: bool,
 }
 
 impl Default for WorkspacePreferences {
@@ -149,6 +149,7 @@ impl Default for WorkspacePreferences {
             restore_layout: true,
             remember_display: false,
             export_scale: ExportScale::High,
+            two_columns: false,
         }
     }
 }
@@ -239,13 +240,14 @@ pub(crate) enum PreferenceChange {
     RestoreLayout(bool),
     RememberDisplay(bool),
     ExportScale(ExportScale),
+    TwoColumns(bool),
     LateZiNext(bool),
     PillarDayStartZi(bool),
 }
 
 impl PreferenceValues {
     /// 加载和恢复共用同一份字段到操作映射，新增设置只补这一处。
-    pub(crate) fn changes(self) -> [PreferenceChange; 23] {
+    pub(crate) fn changes(self) -> [PreferenceChange; 24] {
         [
             PreferenceChange::AutomaticUpdates(self.automatic_updates),
             PreferenceChange::AutoDownload(self.auto_download),
@@ -268,6 +270,7 @@ impl PreferenceValues {
             PreferenceChange::RestoreLayout(self.workspace.restore_layout),
             PreferenceChange::RememberDisplay(self.workspace.remember_display),
             PreferenceChange::ExportScale(self.workspace.export_scale),
+            PreferenceChange::TwoColumns(self.workspace.two_columns),
             PreferenceChange::LateZiNext(self.late_zi_next),
             PreferenceChange::PillarDayStartZi(self.pillar_day_start_zi),
         ]
@@ -335,12 +338,21 @@ pub(crate) fn read(path: &Path) -> Result<Preferences, ReadError> {
     let fields: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| ReadError::Invalid)?;
     let has_chart_variant = fields.get("chart_chinese_variant").is_some();
+    // 旧版本把列数存在窗口布局里，并随“恢复上次布局”一起恢复；迁移为独立偏好。
+    let legacy_two_columns = fields
+        .get("two_columns")
+        .is_none()
+        .then(|| fields.pointer("/window/two_columns")?.as_bool())
+        .flatten();
     let mut preferences: Preferences =
         serde_json::from_value(fields).map_err(|_| ReadError::Invalid)?;
     // 旧设置同时控制界面和命盘；首次读取新增字段时沿用原选择，之后分别保存。
     if !has_chart_variant {
         preferences.values.workspace.chart_chinese_variant =
             preferences.values.workspace.chinese_variant;
+    }
+    if let Some(two_columns) = legacy_two_columns {
+        preferences.values.workspace.two_columns = two_columns;
     }
     Ok(preferences)
 }

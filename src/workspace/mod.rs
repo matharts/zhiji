@@ -72,7 +72,7 @@ impl Workspace {
     pub(crate) fn presentation(&self) -> WorkspacePresentation {
         WorkspacePresentation {
             sidebar_collapsed: self.layout.sidebar_collapsed,
-            two_columns: self.layout.two_columns,
+            two_columns: self.preferences.two_columns,
             settings_open: self.ui.settings_open,
             animate_chart_scale: self.ui.animate_chart_scale,
         }
@@ -305,19 +305,17 @@ impl Workspace {
         self.preferences.export_scale = scale;
     }
 
-    /// 捕获工作区列数和侧栏状态，窗口尺寸与位置由应用层另行补齐。
+    /// 捕获工作区侧栏状态，窗口尺寸与位置由应用层另行补齐。
     pub(crate) fn layout(&self) -> WindowLayout {
         WindowLayout {
             size: None,
             position: None,
-            two_columns: self.layout.two_columns,
             sidebar_collapsed: self.layout.sidebar_collapsed,
         }
     }
 
     /// 恢复工作区布局选项，不直接操作原生窗口。
     pub(crate) fn apply_layout(&mut self, layout: WindowLayout) {
-        self.layout.two_columns = layout.two_columns;
         self.layout.sidebar_collapsed = layout.sidebar_collapsed;
     }
     /// 读取晚子时排盘生日是否按次日处理。

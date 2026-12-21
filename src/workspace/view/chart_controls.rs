@@ -166,7 +166,7 @@ impl Picker {
 
 /// 按单双列布局构建完整字段选择器，保持选中位置和禁用规则一致。
 fn picker<S: WorkspaceHost>(workspace: &Workspace, picker: Picker) -> El {
-    let compact = workspace.layout.two_columns;
+    let compact = workspace.preferences.two_columns;
     let count = if matches!(picker, Picker::Stem) {
         10
     } else {
@@ -539,13 +539,13 @@ pub(crate) fn render<S: WorkspaceHost>(state: &S, _scale: f32) -> El {
     let workspace = state.workspace();
     let mut inputs = col()
         .w_full()
-        .gap(if workspace.layout.two_columns {
+        .gap(if workspace.preferences.two_columns {
             12.0
         } else {
             8.0
         })
         .child(gender::<S>(workspace));
-    if workspace.layout.two_columns {
+    if workspace.preferences.two_columns {
         for pair in PICKERS.chunks(2) {
             inputs = inputs.child(
                 row()

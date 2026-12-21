@@ -39,8 +39,8 @@ fn document_restore_preserves_preferences_and_layout() {
     workspace.set_ui_scale(UiScale::Large);
     workspace.set_default_date_mode(DateModePreference::Pillars);
     workspace.set_export_scale(ExportScale::Ultra);
+    workspace.set_columns(true);
     workspace.apply_layout(WindowLayout {
-        two_columns: true,
         sidebar_collapsed: true,
         ..WindowLayout::default()
     });
