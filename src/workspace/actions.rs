@@ -240,8 +240,8 @@ impl Workspace {
         self.set_settings_open(true);
     }
 
-    /// 从应用入口指定单双列布局，保持其他工作区状态。
+    /// 更新右侧面板的单双列偏好，保持其他工作区状态。
     pub(crate) fn set_columns(&mut self, two_columns: bool) {
-        self.layout.two_columns = two_columns;
+        self.preferences.two_columns = two_columns;
     }
 }

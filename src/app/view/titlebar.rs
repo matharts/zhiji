@@ -16,7 +16,7 @@ const UPDATE_DIVIDER_TRAILING: f32 = 11.0;
 const HEADLESS_LEADING: f32 =
     16.0 + 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT;
 
-/// 按原生标题栏安全区组合应用名称、取数、布局及设置入口。
+/// 按原生标题栏安全区组合应用名称、取数、侧栏及设置入口。
 pub(super) fn render(
     state: &AppState,
     chrome: ChromeInsets,
@@ -55,7 +55,6 @@ pub(super) fn render(
         );
     }
     if !workspace.presentation().sidebar_collapsed() {
-        let two_columns = workspace.presentation().two_columns();
         actions = actions
             .child(
                 tool(
@@ -75,31 +74,6 @@ pub(super) fn render(
                 .build()
                 .tab_index(3)
                 .expanded(workspace.divination_menu().is_some()),
-            )
-            .child(
-                tool(
-                    "layout-toggle",
-                    "双列布局",
-                    if two_columns {
-                        Icon::Columns
-                    } else {
-                        Icon::List
-                    },
-                    |state, tx| {
-                        let next = !state.workspace.presentation().two_columns();
-                        state.workspace.set_columns(next);
-                        tx.animated();
-                    },
-                )
-                .help(t(if two_columns {
-                    "切换为单列布局"
-                } else {
-                    "切换为双列布局"
-                }))
-                .build()
-                .role("checkbox")
-                .tab_index(4)
-                .checked(two_columns),
             );
     }
     let collapsed = workspace.presentation().sidebar_collapsed();
@@ -117,7 +91,7 @@ pub(super) fn render(
         },
     )
     .build()
-    .tab_index(5)
+    .tab_index(4)
     .expanded(!collapsed);
     let night = workspace.night_mode();
     actions = actions
@@ -137,7 +111,7 @@ pub(super) fn render(
                 },
             )
             .build()
-            .tab_index(6),
+            .tab_index(5),
         )
         .child(
             tool("open-settings", "设置", Icon::Settings, |state, tx| {
@@ -155,12 +129,12 @@ pub(super) fn render(
                 }
             })
             .build()
-            .tab_index(7),
+            .tab_index(6),
         );
     let window_width = columns.chart_width / columns.chart_fraction;
     let document_label = state.document_label();
     let settings_open = workspace.presentation().settings_open() && !collapsed;
-    let tool_count = 3 + if collapsed { 0 } else { 3 } + usize::from(workspace.has_comments());
+    let tool_count = 3 + if collapsed { 0 } else { 2 } + usize::from(workspace.has_comments());
     let tools_width = (27 * tool_count + 3 * (tool_count - 1)) as f32;
     let update_right = window_width
         - chrome.trailing
