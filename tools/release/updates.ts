@@ -11,7 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const localKey = join(homedir(), '.config/zhiji-updater/updater.key');
 const publicKeyFile = join(root, 'packaging/updates/public-key.txt');
 const mirrorTargets = ['macos-aarch64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64'];
-const maxNotesBytes = 4096;
+export const maxNotesBytes = 4096;
 
 interface ReleaseBase {
   version: string;
