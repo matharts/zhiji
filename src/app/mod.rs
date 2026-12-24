@@ -3,6 +3,7 @@
 mod file_flow;
 pub(crate) mod help;
 mod host;
+mod hosts;
 pub(crate) mod keyboard;
 pub(crate) mod launch;
 mod lifecycle;
