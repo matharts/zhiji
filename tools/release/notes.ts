@@ -1,4 +1,4 @@
-// 校验面向用户的更新说明并拼装完整的 GitHub Release 正文；不自动发布。
+// 校验面向用户的更新说明并拼装克制的 GitHub Release 正文；不自动发布。
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -8,8 +8,9 @@ import { maxNotesBytes } from './updates.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const repoUrl = 'https://github.com/matharts/zhiji';
+const downloadUrl = 'https://zhiji.0x219.com/download/#installation';
 
-export const ALLOWED_SECTIONS = ['新增', '改进', '修复', '兼容与说明'] as const;
+export const ALLOWED_SECTIONS = ['升级注意', '新增', '改进', '修复'] as const;
 
 const reservedInstallHeadings = new Set(['install', '安装', '安裝', 'インストール']);
 const sectionOrder = new Map<string, number>(ALLOWED_SECTIONS.map((name, index) => [name, index]));
@@ -61,10 +62,24 @@ export function validateReleaseNotes(version: string, rawText: string): string[]
   }
 
   let currentSection: { title: string; line: number; items: number } | undefined;
+  let currentSubheading: { title: string; line: number; items: number } | undefined;
   let lastOrder = -1;
   let hasItem = false;
   const seenSections = new Set<string>();
   const lines = text.split('\n');
+
+  const closeSubheading = () => {
+    if (currentSubheading && currentSubheading.items === 0) {
+      issues.push(`第 ${currentSubheading.line} 行：子分组「${currentSubheading.title}」缺少条目`);
+    }
+    currentSubheading = undefined;
+  };
+  const closeSection = () => {
+    closeSubheading();
+    if (currentSection && currentSection.items === 0) {
+      issues.push(`第 ${currentSection.line} 行：分组「${currentSection.title}」缺少条目`);
+    }
+  };
 
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
@@ -74,36 +89,60 @@ export function validateReleaseNotes(version: string, rawText: string): string[]
 
     const heading = /^(#+)\s+(.*)$/.exec(trimmed);
     if (heading) {
-      if (currentSection && currentSection.items === 0) {
-        issues.push(`第 ${currentSection.line} 行：分组「${currentSection.title}」缺少条目`);
-      }
       const level = heading[1].length;
       const title = heading[2].replace(/\s+#+$/, '').trim();
-      if (level !== 2) {
-        issues.push(`第 ${lineNumber} 行：分组标题必须使用二级标题（## ），当前为 ${heading[1]}`);
-      }
       if (reservedInstallHeadings.has(title.toLowerCase())) {
+        if (level === 2) closeSection();
+        else closeSubheading();
         issues.push(`第 ${lineNumber} 行：「${title}」属于 GitHub Release 固定附段，不应写入 notes/${version}.txt`);
-      } else if (!sectionOrder.has(title)) {
-        issues.push(`第 ${lineNumber} 行：未知分组「${title}」，允许的分组为：${ALLOWED_SECTIONS.join('、')}`);
-      } else {
-        if (seenSections.has(title)) {
-          issues.push(`第 ${lineNumber} 行：分组「${title}」重复出现`);
-        }
-        const order = sectionOrder.get(title) ?? 0;
-        if (order < lastOrder) {
-          issues.push(`第 ${lineNumber} 行：分组「${title}」顺序不正确，应按「${ALLOWED_SECTIONS.join(' → ')}」排列`);
-        }
-        seenSections.add(title);
-        lastOrder = Math.max(lastOrder, order);
+        if (level === 2) currentSection = { title, line: lineNumber, items: 0 };
+        hasItem = false;
+        continue;
       }
-      currentSection = { title, line: lineNumber, items: 0 };
-      hasItem = false;
+
+      if (level === 2) {
+        closeSection();
+        if (!sectionOrder.has(title)) {
+          issues.push(`第 ${lineNumber} 行：未知分组「${title}」，允许的分组为：${ALLOWED_SECTIONS.join('、')}`);
+        } else {
+          if (seenSections.has(title)) {
+            issues.push(`第 ${lineNumber} 行：分组「${title}」重复出现`);
+          }
+          const order = sectionOrder.get(title) ?? 0;
+          if (order < lastOrder) {
+            issues.push(`第 ${lineNumber} 行：分组「${title}」顺序不正确，应按「${ALLOWED_SECTIONS.join(' → ')}」排列`);
+          }
+          seenSections.add(title);
+          lastOrder = Math.max(lastOrder, order);
+        }
+        currentSection = { title, line: lineNumber, items: 0 };
+        hasItem = false;
+        continue;
+      }
+
+      if (level === 3) {
+        if (!currentSection) {
+          issues.push(`第 ${lineNumber} 行：子分组（### ）必须放在分组标题（## ）下`);
+          continue;
+        }
+        closeSubheading();
+        if (!title) {
+          issues.push(`第 ${lineNumber} 行：子分组标题不能为空`);
+        }
+        currentSubheading = { title, line: lineNumber, items: 0 };
+        hasItem = false;
+        continue;
+      }
+
+      issues.push(`第 ${lineNumber} 行：仅允许二级分组（## ）和三级功能域子分组（### ），当前为 ${heading[1]}`);
       continue;
     }
 
     if (!currentSection) {
-      issues.push(`第 ${lineNumber} 行：正文条目必须放在分组标题（## ）下`);
+      if (raw.startsWith('- ') || raw.startsWith('* ') || raw.startsWith('+ ')) {
+        issues.push(`第 ${lineNumber} 行：正文条目必须放在分组标题（## ）下`);
+      }
+      // 首个 ## 标题前的普通文本作为可选版本导语。
       continue;
     }
 
@@ -125,6 +164,7 @@ export function validateReleaseNotes(version: string, rawText: string): string[]
         continue;
       }
       currentSection.items += 1;
+      if (currentSubheading) currentSubheading.items += 1;
       hasItem = true;
       continue;
     }
@@ -132,9 +172,7 @@ export function validateReleaseNotes(version: string, rawText: string): string[]
     issues.push(`第 ${lineNumber} 行：条目必须以「- 」开头，补充说明请缩进两个空格`);
   }
 
-  if (currentSection && currentSection.items === 0) {
-    issues.push(`第 ${currentSection.line} 行：分组「${currentSection.title}」缺少条目`);
-  }
+  closeSection();
   if (seenSections.size === 0 && !issues.some(item => item.includes('分组'))) {
     issues.push('更新说明至少需要一个分组标题（## ）');
   }
@@ -148,7 +186,7 @@ export interface RenderOptions {
   unsignedMacos?: boolean;
 }
 
-/** 校验正文后拼装完整的 GitHub Release Markdown。 */
+/** 校验正文后附加极简的 ## 安装 段落，不重复 GitHub 页面自带的标题和附件区。 */
 export function renderReleaseBody(options: RenderOptions): string {
   const { version, previousTag, unsignedMacos = false } = options;
   const notes = options.notes.replace(/\r\n/g, '\n').trim();
@@ -160,26 +198,20 @@ export function renderReleaseBody(options: RenderOptions): string {
     throw Error(`无效的对比标签：${previousTag}`);
   }
 
-  const installLines = [
-    '- **macOS**：Apple 芯片选择 `macos-aarch64`，Intel 芯片选择 `macos-x86_64`（解压 `zhiji-macos.zip` 后将 `知几.app` 拖入「应用程序」）。',
-    '- **Windows**：选择 `x64-setup.exe` 安装包。',
-    '- **Linux**：推荐 `AppImage`（支持应用内更新）；需要系统包管理器安装时选择 `.deb`。',
-    '- 所有安装包均附带 `SHA-256` 校验值与签名更新清单，下载后可核对来源与完整性。',
+  const parts = [
+    notes,
+    '',
+    '## 安装',
+    '',
+    `已有用户可在应用内「设置 → 关于」直接更新；首次安装见 [官网下载页](${downloadUrl})。`,
   ];
   if (unsignedMacos) {
-    installLines.push(
-      '- **macOS 临时签名提示**：本版使用临时签名，未经 Apple 公证。首次安装或更新后启动时，macOS 可能提示无法验证开发者。请通过知几的官方发布页核对下载来源和 SHA-256；如确认继续，可在「系统设置 → 隐私与安全性」中选择「仍要打开」。',
-    );
+    parts.push('', '本版 macOS 安装包未经 Apple 公证。首次打开若被系统拦截，请在「系统设置 → 隐私与安全性」中选择「仍要打开」。');
   }
-
-  const linkLines = previousTag
-    ? [
-      `- 完整变更：[${previousTag}...v${version}](${repoUrl}/compare/${previousTag}...v${version})`,
-      `- 问题反馈：[GitHub Issues](${repoUrl}/issues)`,
-    ]
-    : [`- 问题反馈：[GitHub Issues](${repoUrl}/issues)`];
-
-  return `${notes}\n\n## 安装\n${installLines.join('\n')}\n\n## 相关链接\n${linkLines.join('\n')}\n`;
+  if (previousTag) {
+    parts.push('', `完整变更：[${previousTag}...v${version}](${repoUrl}/compare/${previousTag}...v${version})`);
+  }
+  return `${parts.join('\n')}\n`;
 }
 
 function readNotesFile(version: string): { path: string; text: string } {
