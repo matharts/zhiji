@@ -156,7 +156,8 @@ resolver = "3"
 [workspace.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63", default-features = false }
 
-# Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交。
+# Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交；
+# 各补丁原因、省略项与升级核对清单见 packaging/licenses/rune-patches/README.md。
 [patch.crates-io]
 wgpu = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
