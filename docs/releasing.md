@@ -25,18 +25,53 @@ Linux 使用 [Desktop 工作流](../.github/workflows/desktop.yml) 中已校验�
 
 在 `main` 手动运行 [Desktop 工作流](https://github.com/matharts/zhiji/actions/workflows/desktop.yml) 的 `verify_update_signing` 演练完整签名和客户端验签。正式版本使用与 Cargo 版本一致的正式标签，聚合四个构建目标的更新清单、包和签名，再发布同一次 Release。
 
-打标签前，将面向用户的更新说明写入 `packaging/updates/notes/<版本号>.txt`。用户可在「设置 → 关于」阅读，GitHub 发布页可沿用同一份说明。[示例](../packaging/updates/notes/0.2.0.txt)
+打标签前，将面向用户的更新说明写入 `packaging/updates/notes/<版本号>.txt`。用户可在「设置 → 关于」阅读，GitHub 发布页也以此为唯一正文来源。[历史示例](../packaging/updates/notes/0.2.0.txt)
 
-少量改动可以逐行写。较长的说明用 `##` 分组、`-` 引出改动标题，需要补充时另起一行并缩进两个空格。应用按文件顺序显示说明，内容较长时可以在更新提醒内滚动阅读。
+## GitHub 发布日志
+
+正式版本标签统一使用 `vX.Y.Z`（与 `Cargo.toml` 一致），GitHub Release 标题使用 `知几 vX.Y.Z`。
+
+### 写法与分组
+
+`packaging/updates/notes/<版本号>.txt` 只写用户可感知的变化，并按以下固定顺序分组（仅保留本次确有内容的分组）：
+
+1. `## 新增`：新功能、新选项或新支持的数据/场景
+2. `## 改进`：体验优化、排版/交互调整、准确度与性能提升
+3. `## 修复`：缺陷、崩溃、数据安全或异常提示修复
+4. `## 兼容与说明`：草稿格式变更、设置迁移、升级前提或回退提示
+
+规则：
+
+- 每个分组下用 `- ` 引出改动标题；需要补充操作路径、影响范围或原因时，另起一行并缩进两个空格。
+- 不列内部重构、静态检查、CI 迁移、格式化或常规开发依赖升级。
+- 不在 `notes/<版本号>.txt` 中写 `## 安装` / `## Install`、下载链接或固定签名提示，这些属于 GitHub Release 固定附段，避免挤占应用内 4 KiB 清单预算（`0.2.0.txt` 及更早版本保持历史原样）。
+- 涉及草稿格式、设置迁移或破坏性兼容变更时，必须在 `## 兼容与说明` 中写清兼容范围与回退方式。
 
 ```text
 ## 新增
 - 调整向心标记的位置
   在「设置 → 外观」选择箭尖旁或线身内。
 
+## 改进
+- 减少笔画较多时拖动标注的重复计算
+
 ## 修复
 - 缩放命盘后仍可保存草稿
+
+## 兼容与说明
+- 新版草稿格式说明及旧版打开限制
 ```
+
+### 校验与生成
+
+发布前用 [notes.ts](../tools/release/notes.ts) 校验说明并拼装完整的 GitHub Release 正文（自动附加 `## 安装` 与 `## 相关链接`，`--unsigned-macos` 仅在尚未启用 Apple 公证时使用）：
+
+```sh
+mise exec -- node tools/release/notes.ts check <版本号>
+mise exec -- node tools/release/notes.ts render <版本号> --unsigned-macos --out target/release-notes.md
+```
+
+省略 `<版本号>` 时默认读取 `Cargo.toml` 的 `version`。生成的 Markdown 可直接传给 `gh release create v<版本号> --title "知几 v<版本号>" --notes-file target/release-notes.md`。如需指定对比起点，附加 `--prev <上一标签>`。
 
 [更新协议与密钥](../packaging/updates/README.md) · [签名工具](../tools/release/updates.ts)
 
