@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { verifyRuneRevisions } from '../tools/checks/rune-revisions.ts';
+import {
+  runeRevision,
+  verifyRunePatches,
+  verifyRuneRevisions,
+  verifyRuneUpstreamPatches,
+} from '../tools/checks/rune-revisions.ts';
 import { serializeGuide } from '../tools/guide-structure.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,6 +114,86 @@ renderer = { git = "ssh://git@github.com/anomalyco/rune", branch = "main" }
 `;
   const manifests = new Map([['Cargo.toml', rootManifest], ['crates/sample/Cargo.toml', linkedManifest]]);
   assert.throws(() => verifyRuneRevisions(manifests), /Cargo\.toml \[patch\.crates-io\.naga\].*\ncrates\/sample\/Cargo\.toml \[target\.cfg\(unix\)\.dev-dependencies\.renderer\].*\(missing rev\)/u);
+});
+
+/** 定位本地 Cargo git 缓存中与固定提交对应的 Rune 根清单。 */
+function cachedRuneManifest(rev: string): string | undefined {
+  const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo');
+  const checkouts = join(cargoHome, 'git/checkouts');
+  if (!existsSync(checkouts)) return undefined;
+  const shortRev = rev.slice(0, 7);
+  for (const entry of readdirSync(checkouts, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('rune-')) continue;
+    const candidate = join(checkouts, entry.name, shortRev, 'Cargo.toml');
+    if (existsSync(candidate)) return readFileSync(candidate, 'utf8');
+  }
+  return undefined;
+}
+
+test('Rune 补丁与锁文件来源、许可证目录及上游缓存一致', () => {
+  const rootManifest = readFileSync(join(root, 'Cargo.toml'), 'utf8');
+  const lockfile = readFileSync(join(root, 'Cargo.lock'), 'utf8');
+  const licenseDirectories = readdirSync(join(root, 'packaging/licenses/rune-patches'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name);
+  verifyRunePatches(rootManifest, lockfile, licenseDirectories);
+
+  const upstream = cachedRuneManifest(runeRevision(rootManifest));
+  if (upstream) {
+    verifyRuneUpstreamPatches(rootManifest, upstream, lockfile);
+  }
+});
+
+test('Rune 补丁清单检查捕获缺许可证、多余目录和上游补丁差异', () => {
+  const rev = 'a'.repeat(40);
+  const git = 'https://github.com/anomalyco/rune';
+  const rootManifest = `[workspace.dependencies]
+rune = { git = "${git}", rev = "${rev}" }
+[patch.crates-io]
+naga = { git = "${git}", rev = "${rev}" }
+winit = { git = "${git}", rev = "${rev}" }
+`;
+  const lockfile = `[[package]]
+name = "naga"
+version = "30.0.1"
+source = "git+${git}?rev=${rev}#${rev}"
+
+[[package]]
+name = "winit"
+version = "0.30.13"
+source = "git+${git}?rev=${rev}#${rev}"
+
+[[package]]
+name = "extra"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+`;
+  assert.throws(
+    () => verifyRunePatches(rootManifest, lockfile, ['naga', 'stale']),
+    /packaging\/licenses\/rune-patches\/winit is missing.*\npackaging\/licenses\/rune-patches\/stale has no matching/u,
+  );
+  const registryLock = lockfile.replace(
+    `git+${git}?rev=${rev}#${rev}`,
+    'registry+https://github.com/rust-lang/crates.io-index',
+  );
+  assert.throws(
+    () => verifyRunePatches(rootManifest, registryLock, ['naga', 'winit']),
+    /Cargo\.lock naga uses unexpected source/u,
+  );
+  const upstreamManifest = `[patch.crates-io]
+naga = { path = "vendor/naga" }
+extra = { path = "vendor/extra" }
+unused = { path = "vendor/unused" }
+`;
+  assert.throws(
+    () => verifyRuneUpstreamPatches(rootManifest, upstreamManifest, lockfile),
+    /upstream Rune patches extra.*\nCargo\.toml \[patch\.crates-io\.winit\] is no longer patched/u,
+  );
+  assert.doesNotThrow(() => verifyRuneUpstreamPatches(
+    rootManifest,
+    `[patch.crates-io]\nnaga = { path = "vendor/naga" }\nwinit = { path = "vendor/winit" }\nunused = { path = "vendor/unused" }\n`,
+    lockfile,
+  ));
 });
 
 test('内嵌使用帮助结构与源 Markdown 同步', () => {
