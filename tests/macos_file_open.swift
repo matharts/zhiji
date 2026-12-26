@@ -90,7 +90,7 @@ struct FileOpenCheck {
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: second)) as? [String: Any]
         guard (saved?["input"] as? [String: Any])?["female"] as? Bool == false else { throw Failure("没有保存被替换文档") }
         try open([broken], bundleURL, process.processIdentifier)
-        let showsInvalidDraft = { texts(app).contains { $0.contains("无效的草稿") } }
+        let showsInvalidDraft = { texts(app).contains { $0.contains("无效的命例") } }
         try wait("损坏反馈", showsInvalidDraft)
         guard titleContains(app, first.lastPathComponent) else { throw Failure("损坏文件替换了当前文档") }
         // 等待错误反馈结束，后续打开不能覆盖尚未展示的错误。

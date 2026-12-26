@@ -55,6 +55,8 @@ fn save_result_is_readable_before_the_worker_exits() {
             Ok(SaveResult::Saved {
                 path: PathBuf::from("test.ziwei"),
                 fingerprint: blake3::hash(b"test"),
+                version: VERSION,
+                meta: None,
             })
         });
 
@@ -62,7 +64,7 @@ fn save_result_is_readable_before_the_worker_exits() {
         assert!(store.poll());
         assert!(!store.is_working());
         let expected = if panics {
-            assert!(store.feedback().unwrap().1.contains("草稿处理任务异常"));
+            assert!(store.feedback().unwrap().1.contains("命例处理任务异常"));
             SaveOutcome::Failed
         } else {
             SaveOutcome::Saved
@@ -105,9 +107,9 @@ fn install(content: ValidatedWorkspaceContent) -> Workspace {
 
 /// 模拟应用层先恢复工作区，再提交对应的文件身份。
 fn apply_opened(store: &mut DraftState, workspace: &mut Workspace, draft: OpenedDraft) {
-    let (content, path, fingerprint) = draft.into_parts();
+    let (content, path, fingerprint, version) = draft.into_parts();
     workspace.restore(content);
-    store.accept_opened(path, fingerprint, workspace.draft_snapshot());
+    store.accept_opened(path, fingerprint, version, workspace.draft_snapshot());
 }
 
 #[test]
@@ -253,11 +255,9 @@ fn draft_round_trips_marks_resized_to_the_chart_edge() {
 /// 验证独立保存的 v4 样例仍可读取和往返。
 fn previously_saved_v4_draft_remains_readable_and_round_trips() {
     let bytes = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
-    let expected: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-    let restored = serde_json::from_slice::<Draft>(bytes)
-        .unwrap()
-        .decode_content()
-        .unwrap();
+    let mut expected: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let (restored, version) = Draft::decode_bytes(bytes).unwrap();
+    assert_eq!(version, 4);
     let mut workspace = install(restored);
     assert_eq!(
         workspace.session().input().gender,
@@ -273,6 +273,7 @@ fn previously_saved_v4_draft_remains_readable_and_round_trips() {
     let saved = Draft::from_snapshot(workspace.capture_draft());
     let saved: serde_json::Value =
         serde_json::from_slice(&serde_json::to_vec_pretty(&saved).unwrap()).unwrap();
+    expected["version"] = serde_json::json!(VERSION);
     assert_eq!(saved, expected);
 }
 
@@ -299,11 +300,12 @@ fn v4_opens_omitted_nullable_fields_and_writes_explicit_nulls() {
         SaveResult::Saved { .. }
     ));
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    expected["version"] = serde_json::json!(VERSION);
     assert_eq!(saved, expected);
 }
 
 #[test]
-/// 历史命宫数值原样优先，重选月时后改用 v4 已支持的空值推算。
+/// 历史命宫数值原样优先，重选月时后改用已支持的空值推算，写回为当前 v5 版本。
 fn v4_main_round_trips_until_month_or_hour_is_reselected() {
     let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
     for stored_main in [None, Some(2), Some(6)] {
@@ -312,12 +314,10 @@ fn v4_main_round_trips_until_month_or_hour_is_reselected() {
         archived["input"]["hour"] = 0.into();
         archived["input"]["main"] = serde_json::json!(stored_main);
         archived["input"]["decade"] = 8.into();
-        let mut workspace = install(
-            serde_json::from_value::<Draft>(archived.clone())
-                .unwrap()
-                .decode_content()
-                .unwrap(),
-        );
+        let (decoded, version) =
+            Draft::decode_bytes(&serde_json::to_vec(&archived).unwrap()).unwrap();
+        assert_eq!(version, 4);
+        let mut workspace = install(decoded);
         assert_eq!(
             workspace.session().input().main,
             stored_main.and_then(Branch::from_index)
@@ -330,6 +330,7 @@ fn v4_main_round_trips_until_month_or_hour_is_reselected() {
         let snapshot = Draft::from_snapshot(workspace.capture_draft());
         let saved: serde_json::Value =
             serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        archived["version"] = serde_json::json!(VERSION);
         assert_eq!(saved, archived);
 
         workspace.apply(Action::Month(Month::new(2).unwrap()));
@@ -589,9 +590,9 @@ fn invalid_or_future_drafts_are_rejected_before_session_replacement() {
     assert!(store.confirmation().is_none());
     let (ok, message) = store.feedback().unwrap();
     assert!(!ok);
-    assert!(message.contains("无效的草稿"));
+    assert!(message.contains("无效的命例"));
     let _locale = crate::i18n::scope(crate::i18n::ChineseVariant::Traditional);
-    assert!(crate::i18n::message(message).contains("無效的草稿"));
+    assert!(crate::i18n::message(message).contains("無效的命例"));
 }
 
 #[test]
@@ -956,7 +957,7 @@ fn overwrite_commits_the_original_snapshot_and_keeps_new_edits_dirty() {
     wait(&mut store);
     assert_eq!(store.take_save_outcome(), Some(SaveOutcome::Saved));
     assert!(store.is_modified(&workspace));
-    let (saved, _, _) = open_file(path).unwrap().into_parts();
+    let (saved, _, _, _) = open_file(path).unwrap().into_parts();
     assert!(!store.is_modified(&install(saved)));
 }
 
@@ -1018,7 +1019,13 @@ fn changed_overwrite_target_requires_fresh_confirmation() {
         store.confirm(true, None);
         wait(&mut store);
         assert_eq!(store.take_save_outcome(), Some(SaveOutcome::Saved));
-        assert_eq!(std::fs::read(&path).unwrap(), frozen_bytes);
+        let mut written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let mut expected: serde_json::Value = serde_json::from_slice(&frozen_bytes).unwrap();
+        assert!(written["meta"]["id"].is_string());
+        written.as_object_mut().unwrap().remove("meta");
+        expected.as_object_mut().unwrap().remove("meta");
+        assert_eq!(written, expected);
         assert!(store.is_modified(&workspace));
     }
 }
@@ -1153,4 +1160,131 @@ fn losing_a_symlink_target_during_confirmation_never_replaces_the_link() {
     wait(&mut store);
     assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
     assert!(store.feedback().is_some_and(|(success, _)| !success));
+}
+
+#[test]
+/// v4 历史文件读入时保留原版本与字节，并严格拒绝未知字段。
+fn v4_fixture_reads_without_mutating_disk_and_rejects_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.ziwei");
+    let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
+    std::fs::write(&path, fixture).unwrap();
+
+    let (content, _, _, version) = open_file(path.clone()).unwrap().into_parts();
+    assert_eq!(version, 4);
+    assert!(install(content).session().meta().is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), fixture);
+
+    let mut invalid_v4: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+    invalid_v4["meta"] = serde_json::json!({ "title": "不应允许" });
+    let err = Draft::decode_bytes(&serde_json::to_vec(&invalid_v4).unwrap());
+    assert!(matches!(err, Err(DraftError::Decode(_))));
+}
+
+#[test]
+/// 保存已打开的 v4 命例时先请求升级确认；备份并升级会在同目录留存 `.v4.bak`。
+fn saving_v4_requests_upgrade_confirmation_and_optional_backup() {
+    let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei");
+
+    for backup in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.ziwei");
+        std::fs::write(&path, fixture).unwrap();
+
+        let mut workspace = Workspace::with_input(Default::default());
+        let mut store = DraftState::default();
+        assert!(store.open_path(path.clone(), None));
+        wait(&mut store);
+        let opened = store.confirm(true, None).unwrap();
+        apply_opened(&mut store, &mut workspace, opened);
+        assert_eq!(store.file_version(), Some(4));
+
+        assert!(store.save_current(workspace.capture_draft(), None));
+        assert!(matches!(
+            store.confirmation(),
+            Some(Confirmation::UpgradeFormat(target)) if target == path.as_path()
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), fixture);
+
+        store.confirm_upgrade(backup, None);
+        wait(&mut store);
+        assert_eq!(store.file_version(), Some(5));
+        let upgraded: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(upgraded["version"], 5);
+        assert!(upgraded["meta"]["id"].is_string());
+
+        let backup_path = dir.path().join("legacy.ziwei.v4.bak");
+        if backup {
+            assert_eq!(std::fs::read(&backup_path).unwrap(), fixture);
+        } else {
+            assert!(!backup_path.exists());
+        }
+        if let Some(meta) = store.take_saved_meta() {
+            workspace.set_case_meta(meta);
+        }
+        assert!(!store.is_modified(&workspace));
+    }
+}
+
+#[test]
+/// v5 完整往返保留元信息与各类起盘来源记录，并拒绝越界元信息。
+fn v5_meta_and_case_sources_round_trip_and_validate() {
+    use crate::session::{CaseMeta, CaseSource, DivinationKind};
+    let sources = [
+        CaseSource::Manual,
+        CaseSource::Solar {
+            date_time: "1990-05-12 08:30:00".into(),
+            place: Some("北京市".into()),
+            timezone: Some("Asia/Shanghai".into()),
+            longitude: Some(116.4),
+            late_zi_next: true,
+        },
+        CaseSource::Lunar {
+            year: 1990,
+            month: 4,
+            leap: false,
+            day: 18,
+            hour_branch: 4,
+        },
+        CaseSource::Pillars {
+            pillars: "庚午 辛巳 乙丑 庚辰".into(),
+            selected_time: "1990-05-12 08:30:00".into(),
+            late_zi_next: false,
+            pillar_day_start_zi: true,
+        },
+        CaseSource::Divination {
+            kind: DivinationKind::Clock,
+            local_date_time: "2026-12-24 19:00:00".into(),
+            late_zi_next: false,
+        },
+    ];
+    for source in sources {
+        let mut session = Session::with_input(crate::scenes::sample_input(false));
+        let meta = CaseMeta {
+            id: Some("0123456789abcdef0123456789abcdef".into()),
+            title: "示例命例".into(),
+            note: "背景备注".into(),
+            tags: vec!["复盘".into()],
+            created_at: Some(1_700_000_000),
+            updated_at: Some(1_700_000_123),
+            source: Some(source),
+        };
+        session.set_meta(meta.clone());
+        let bytes = serde_json::to_vec(&Draft::capture(&session, &Marking::default())).unwrap();
+        let (decoded, version) = Draft::decode_bytes(&bytes).unwrap();
+        assert_eq!(version, VERSION);
+        let restored = install(decoded);
+        assert_eq!(restored.session().meta(), &meta);
+    }
+
+    let mut invalid = Draft::capture(
+        &Session::with_input(crate::scenes::sample_input(false)),
+        &Marking::default(),
+    );
+    invalid.meta.id = Some("not-hex!".into());
+    assert!(matches!(
+        invalid.validate_for_save(),
+        Err(DraftError::Meta(_))
+    ));
 }

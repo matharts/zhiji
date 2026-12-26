@@ -6,13 +6,14 @@ use crate::draft::Confirmation;
 use crate::i18n::{regular_label, t};
 use zhiji_ui::{ConfirmationDialog, dialog_button};
 
-/// 按冲突类型展示覆盖或替换后果，外部修改冲突另提供另存为。
+/// 按冲突类型展示覆盖、替换或格式升级后果；外部修改冲突另提供另存为，格式升级支持可选备份。
 pub(crate) fn render<S: 'static>(
     confirmation: Option<Confirmation<'_>>,
     updating: bool,
     confirm: fn(&mut S, bool, &mut Tx),
     cancel: fn(&mut S),
     save_as: fn(&mut S, &mut Tx),
+    upgrade: fn(&mut S, bool, &mut Tx),
 ) -> Option<El> {
     let confirmation = confirmation?;
     if updating
@@ -26,9 +27,9 @@ pub(crate) fn render<S: 'static>(
             .unwrap_or(&path_text);
         let external = matches!(confirmation, Confirmation::ExternalChange(_));
         let (heading, action_title) = if external {
-            ("草稿在磁盘上有变动", "覆盖")
+            ("命例在磁盘上有变动", "覆盖")
         } else {
-            ("已有同名草稿", "替换")
+            ("已有同名命例", "替换")
         };
         let body = rune::col()
             .w_full()
@@ -59,9 +60,9 @@ pub(crate) fn render<S: 'static>(
             .child(
                 regular_label(
                     if external {
-                        "另存为可保留当前修改。覆盖会用当前草稿替换磁盘上的内容。"
+                        "另存为可保留当前修改。覆盖会用当前命例替换磁盘上的内容。"
                     } else {
-                        "替换会用当前草稿覆盖该文件。"
+                        "替换会用当前命例覆盖该文件。"
                     },
                     14.0,
                     ColorToken::InkBody,
@@ -95,9 +96,36 @@ pub(crate) fn render<S: 'static>(
             .modal("mark-more", cancel),
         );
     }
+    if let Confirmation::UpgradeFormat(path) = confirmation {
+        let cancel_button = dialog_button("draft-cancel", t("取消"), false)
+            .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, false, tx));
+        let direct_upgrade = dialog_button("draft-upgrade-direct", t("直接升级"), false)
+            .on_press(move |s: &mut S, tx: &mut Tx| upgrade(s, false, tx));
+        let backup_and_upgrade = dialog_button("draft-confirm", t("备份并升级"), true)
+            .on_press(move |s: &mut S, tx: &mut Tx| upgrade(s, true, tx));
+        let secondary = row().gap(12.0).child(direct_upgrade).child(cancel_button);
+        return Some(
+            ConfirmationDialog::new(
+                "draft-confirmation",
+                t("升级命例格式？"),
+                t("升级命例格式？"),
+                regular_label(
+                    "此命例为旧版（v4）格式。保存后将升级为新版（v5）格式，旧版知几无法再打开。",
+                    14.0,
+                    zhiji_ui::ColorToken::InkBody,
+                )
+                .w(392.0)
+                .wrap(),
+                secondary,
+                backup_and_upgrade,
+            )
+            .path(Some(path.to_string_lossy().into_owned()))
+            .modal("mark-more", cancel),
+        );
+    }
     let (title, detail, path, action_title) = match confirmation {
         Confirmation::ReplaceFile(path) => (
-            "替换已有草稿？",
+            "替换已有命例？",
             "目标文件已存在，是否替换？",
             Some(path.to_string_lossy().into_owned()),
             "替换",
@@ -109,11 +137,12 @@ pub(crate) fn render<S: 'static>(
             "覆盖",
         ),
         Confirmation::ReplaceSession => (
-            "打开草稿？",
+            "打开命例？",
             "当前盘面和标注将被替换，请先保存需要保留的内容。",
             None,
             "打开",
         ),
+        Confirmation::UpgradeFormat(_) => unreachable!("handled above"),
     };
     let cancel_button = dialog_button("draft-cancel", t("取消"), false)
         .on_press(move |s: &mut S, tx: &mut Tx| confirm(s, false, tx));
@@ -165,6 +194,7 @@ mod tests {
                         },
                         |s| s.1 = "cancel",
                         |s, _| s.1 = "save-as",
+                        |s, _, _| s.1 = "upgrade",
                     )
                     .unwrap()
                 },
@@ -183,6 +213,58 @@ mod tests {
             });
             rt.frame(0.0);
             assert_eq!(rt.state.1, if external { "save-as" } else { "cancel" });
+        }
+    }
+
+    #[test]
+    fn upgrade_format_dialog_offers_backup_direct_and_cancel() {
+        for (button_key, expected) in [
+            ("draft-confirm", "backup"),
+            ("draft-upgrade-direct", "direct"),
+            ("draft-cancel", "cancel"),
+        ] {
+            let mut rt = Runtime::new(
+                "",
+                |_s, _| {
+                    let path = std::path::Path::new("legacy.ziwei");
+                    render(
+                        Some(Confirmation::UpgradeFormat(path)),
+                        false,
+                        |s: &mut &str, yes, _| *s = if yes { "confirm" } else { "cancel" },
+                        |s| *s = "dismiss",
+                        |s, _| *s = "save-as",
+                        |s, backup, _| *s = if backup { "backup" } else { "direct" },
+                    )
+                    .unwrap()
+                },
+                (650.0, 600.0),
+                Env::new(false, 1.0),
+            );
+            rt.frame(0.0);
+            let elements = rt.elements();
+            assert!(
+                elements
+                    .iter()
+                    .any(|e| { e.text.as_deref() == Some("升级命例格式？") })
+            );
+            for (key, label) in [
+                ("draft-confirm", "备份并升级"),
+                ("draft-upgrade-direct", "直接升级"),
+                ("draft-cancel", "取消"),
+            ] {
+                assert!(
+                    elements.iter().any(|e| e.key.as_deref() == Some(key)
+                        && e.label.as_deref() == Some(label)),
+                    "missing button {key} ({label})"
+                );
+            }
+            let (x, y) = rt
+                .find(button_key)
+                .unwrap_or_else(|| panic!("missing button {button_key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            assert_eq!(rt.state, expected);
         }
     }
 }

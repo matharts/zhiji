@@ -42,7 +42,7 @@ pub(super) fn render(
         actions = actions.child(
             tool(
                 super::comments::TOGGLE,
-                "草稿批注",
+                "命例批注",
                 Icon::List,
                 |state, tx| {
                     state.workspace.toggle_comments();
@@ -273,8 +273,8 @@ fn text_width(value: &str, size: f32, weight: f32) -> f32 {
 fn restart_save_status(status: crate::app::files::RestartDraftStatus, space: f32) -> (El, f32) {
     use crate::app::files::RestartDraftStatus;
     let (symbol, caption, description) = match status {
-        RestartDraftStatus::Saving => (Icon::More, "保存中", "正在保存草稿"),
-        RestartDraftStatus::Saved => (Icon::Check, "已保存", "草稿已保存"),
+        RestartDraftStatus::Saving => (Icon::More, "保存中", "正在保存命例"),
+        RestartDraftStatus::Saved => (Icon::Check, "已保存", "命例已保存"),
     };
     let mark_size = 16.0;
     let mut status = row()

@@ -525,12 +525,35 @@ impl Workspace {
     }
 
     /// 校验生年干支后结束临时编辑，并一次性安装日期取数结果。
+    #[cfg(test)]
     pub(crate) fn apply_date_input(&mut self, value: DateChartInput) {
+        self.apply_date_input_with_source(value, None);
+    }
+
+    /// 取走最近一次日期取数的来源记录。
+    pub(crate) fn take_last_input_source(&mut self) -> Option<crate::session::CaseSource> {
+        self.input_editor.take_last_source()
+    }
+
+    /// 校验生年干支后结束临时编辑，并连同可选来源记录一并应用。
+    pub(crate) fn apply_date_input_with_source(
+        &mut self,
+        value: DateChartInput,
+        source: Option<crate::session::CaseSource>,
+    ) {
         if !value.has_valid_birth_pair() {
             return;
         }
         self.finish_transient_edits();
         self.session.apply_date_input(value);
+        if source.is_some() {
+            self.session.set_source(source);
+        }
+    }
+
+    /// 更新当前命例元信息（如保存落盘时补齐的编号和时间戳）。
+    pub(crate) fn set_case_meta(&mut self, meta: crate::session::CaseMeta) {
+        self.session.set_meta(meta);
     }
 
     /// 清空当前排盘、飞宫、标注和批注，保留配色、显示与工作区偏好。
@@ -619,9 +642,10 @@ impl Workspace {
         self.color_editor = ColorEditor::default();
     }
 
-    /// 从已校验草稿重建会话并一次性替换内容，保留当前偏好和布局。
+    /// 从已校验命例重建会话并一次性替换内容，保留当前偏好和布局。
     pub(crate) fn restore(&mut self, validated: ValidatedWorkspaceContent) {
         let WorkspaceContent {
+            meta,
             input,
             display,
             palette,
@@ -630,7 +654,7 @@ impl Workspace {
             visible,
             comments,
         } = validated.into_content();
-        let session = Session::restore(input, display, palette, flying);
+        let session = Session::restore(input, display, palette, flying, meta);
         self.dismiss_menus();
         self.session = session;
         self.marking.restore(marks.into_inner(), visible);

@@ -238,9 +238,9 @@ fn about_links_remain_reachable_and_open_the_expected_pages() {
                 element
                     .text
                     .as_deref()
-                    .is_some_and(|text| text.contains("日期取数时输入的原始日期"))
+                    .is_some_and(|text| text.contains("可选的起盘来源记录"))
             })
-            .expect("离线帮助应包含草稿资料保留范围");
+            .expect("离线帮助应包含命例资料保存说明");
         assert!(warning.rect[3] > 26.0, "长正文应换行显示而不是横向裁切");
         tap(&mut runtime, "help-shortcuts");
         assert!(runtime.find("help-shortcuts-content").is_some());
@@ -740,6 +740,51 @@ fn date_input_confirmation_applies_lunar_parameters_to_the_session() {
         runtime.state.session().chart(),
         &zhiji_core::calculate(input)
     );
+    assert!(matches!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Lunar { .. })
+    ));
+}
+
+#[test]
+/// 验证公历取数确认后记录来源，重置排盘数据会清除来源记录。
+fn solar_date_confirmation_records_source_and_reset_clears_it() {
+    let mut runtime = Runtime::new(
+        AppState::default(),
+        view,
+        (1300.0, 800.0),
+        Env::new(false, 1.0),
+    );
+    runtime.on_key = Some(on_key);
+    runtime.frame(0.0);
+    tap(&mut runtime, "date-source-toggle");
+    runtime.frame(0.1);
+    tap(&mut runtime, "date-mode-solar");
+    tap(&mut runtime, "solar-day-3");
+    tap(&mut runtime, "solar-hour");
+    for key in [Key::End, Key::Enter] {
+        runtime.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        runtime.frame(0.0);
+    }
+    tap(&mut runtime, "solar-minute");
+    for key in [Key::End, Key::Enter] {
+        runtime.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        runtime.frame(0.0);
+    }
+    tap(&mut runtime, "date-source-submit");
+    assert!(runtime.find("date-source").is_none());
+    assert!(matches!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Solar { .. })
+    ));
+    runtime.state.workspace.reset_chart_input();
+    assert!(runtime.state.session().meta().source.is_none());
 }
 
 #[test]
@@ -1807,6 +1852,13 @@ fn divination_menu_can_cancel_or_cast_by_pointer_and_keyboard() {
     assert!(random.stem.is_some() && random.branch.is_some());
     assert!(random.month.is_some() && random.hour.is_some() && random.ziwei.is_some());
     assert!(runtime.state.session().chart().main.is_some());
+    assert!(matches!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Divination {
+            kind: crate::session::DivinationKind::Random,
+            ..
+        })
+    ));
 
     tap(&mut runtime, "divination-toggle");
     let before = Divination::Now.input(Gender::Female, false).unwrap();
@@ -1837,6 +1889,13 @@ fn divination_menu_can_cancel_or_cast_by_pointer_and_keyboard() {
                     && actual.gender == expected.gender
             })
     );
+    assert!(matches!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Divination {
+            kind: crate::session::DivinationKind::Clock,
+            ..
+        })
+    ));
 }
 
 #[test]

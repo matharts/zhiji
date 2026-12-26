@@ -85,7 +85,7 @@ impl AppState {
     pub(crate) fn document_label(&self) -> String {
         match (self.document_file_name(), self.document_modified()) {
             (Some(name), dirty) => format!("{name}{}", if dirty { " •" } else { "" }),
-            (None, true) => format!("{} •", t("未命名")),
+            (None, true) => format!("{} •", t("临时命例")),
             (None, false) => t("知几"),
         }
     }
@@ -286,12 +286,12 @@ impl AppState {
         }
     }
 
-    /// 确认打开后先安装文档，再提交与实际工作区一致的文件身份和保存基线。
+    /// 确认打开后先安装文档，再提交与实际工作区一致的文件身份、格式版本和保存基线。
     pub(super) fn install_opened_draft(&mut self, draft: OpenedDraft, tx: &mut Tx) {
-        let (content, path, fingerprint) = draft.into_parts();
+        let (content, path, fingerprint, version) = draft.into_parts();
         self.workspace.restore(content);
         self.document
-            .accept_opened(path, fingerprint, self.workspace.draft_snapshot());
+            .accept_opened(path, fingerprint, version, self.workspace.draft_snapshot());
         self.tasks.export.clear_finished();
         tx.animated();
     }
@@ -328,6 +328,9 @@ impl AppState {
             changed = true;
         }
         let outcome = self.document.take_save_outcome();
+        if let Some(meta) = self.document.take_saved_meta() {
+            self.workspace.set_case_meta(meta);
+        }
         // 错误会撤销退出意图，在推进流程前记录这次保存的来源。
         if matches!(outcome, Some(SaveOutcome::Saved | SaveOutcome::Failed))
             && self.file_flow.preparing_update_exit()
@@ -377,7 +380,7 @@ impl AppState {
 fn restart_draft_name(state: &AppState) -> std::borrow::Cow<'_, str> {
     state
         .document_file_name()
-        .unwrap_or_else(|| t("未命名草稿").into())
+        .unwrap_or_else(|| t("临时命例").into())
 }
 
 fn restart_draft_heading(title: &str) -> El {
@@ -449,7 +452,7 @@ pub(crate) fn unsaved_dialog(state: &AppState) -> Option<El> {
         .update_header(restart_draft_heading(&title).key("document-unsaved-heading"))
         .leading_action(discard)
     } else {
-        let title = t("保存对当前草稿的修改？");
+        let title = t("保存对当前命例的修改？");
         ConfirmationDialog::new(
             "document-unsaved",
             &title,

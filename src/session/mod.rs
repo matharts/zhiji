@@ -6,9 +6,11 @@ use crate::color::Palette;
 use crate::transformation;
 
 mod display;
+mod meta;
 mod snapshot;
 
 pub(crate) use display::{Display, Flying, SelfDirection, Transformations, Visibility};
+pub(crate) use meta::{CaseMeta, CaseSource, DivinationKind, unix_now as meta_unix_now};
 pub(crate) use snapshot::{ChartSnapshot, ChartView};
 
 #[derive(Clone, Copy)]
@@ -53,6 +55,7 @@ pub(crate) struct Session {
     display: Display,
     flying: Option<Flying>,
     palette: Palette,
+    meta: CaseMeta,
 }
 
 /// 重算输入；命宫变化时将大限同步到新命宫，再生成最终命盘。
@@ -113,21 +116,39 @@ impl Session {
             display: Display::default(),
             flying: None,
             palette: Palette::default(),
+            meta: CaseMeta::default(),
         }
     }
 
-    /// 从草稿各部分重建会话，保留草稿已有的显示、颜色和飞宫数据。
+    /// 从命例各部分重建会话，保留命例元信息、显示、颜色和飞宫数据。
     pub(crate) fn restore(
         input: Input,
         display: Display,
         palette: Palette,
         flying: Option<Flying>,
+        meta: CaseMeta,
     ) -> Self {
         let mut session = Self::with_input(input);
         session.display = display;
         session.palette = palette;
         session.flying = flying;
+        session.meta = meta;
         session
+    }
+
+    /// 借用当前命例元信息与起盘来源记录。
+    pub(crate) fn meta(&self) -> &CaseMeta {
+        &self.meta
+    }
+
+    /// 更新当前命例的元信息（如保存落盘时补齐的编号与时间戳）。
+    pub(crate) fn set_meta(&mut self, meta: CaseMeta) {
+        self.meta = meta;
+    }
+
+    /// 更新起盘来源记录，不改变已生效排盘参数。
+    pub(crate) fn set_source(&mut self, source: Option<CaseSource>) {
+        self.meta.source = source;
     }
 
     /// 借用当前生效的排盘输入。
@@ -185,7 +206,7 @@ impl Session {
         &mut self.palette
     }
 
-    /// 重置排盘输入及飞宫，保留显示偏好、定位星开关和配色。
+    /// 重置排盘输入、飞宫及起盘来源，保留显示偏好、定位星开关、配色及标题备注。
     pub(crate) fn reset_input(&mut self) {
         self.input = Input {
             show_location_stars: self.input.show_location_stars,
@@ -193,6 +214,7 @@ impl Session {
         };
         self.chart = calculate(&self.input);
         self.flying = None;
+        self.meta.source = None;
     }
 
     /// 按宫支计算飞宫四化；无宫干时返回空。

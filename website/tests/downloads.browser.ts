@@ -86,7 +86,7 @@ test('官网指南在无脚本时保留公开锚点并显示桌面帮助内容',
       await page.locator(`.document-nav a[href="#${id}"]`).click();
       assert.equal(new URL(page.url()).hash, `#${id}`);
     }
-    assert.equal(await page.getByRole('heading', { name: '草稿批注', exact: true }).isVisible(), true);
+    assert.equal(await page.getByRole('heading', { name: '命例批注', exact: true }).isVisible(), true);
     assert.equal(await page.locator('#shortcuts table').count(), 1);
     const shortcutNote = page.locator('#shortcuts table + p')
       .filter({ hasText: '撤销和重做在文字或颜色编辑时遵循当前编辑状态' });
@@ -94,7 +94,7 @@ test('官网指南在无脚本时保留公开锚点并显示桌面帮助内容',
     const shortcuts = page.locator('#shortcuts tbody tr');
     assert.equal(await shortcuts.filter({ hasText: '取消当前操作或关闭弹层' }).count(), 1);
     assert.equal(await shortcuts.filter({ hasText: '重做标注' }).getByText('或').count(), 1);
-    const expected = await shortcuts.filter({ hasText: /保存草稿|导出图片|撤销标注/u }).allTextContents();
+    const expected = await shortcuts.filter({ hasText: /保存命例|导出图片|撤销标注/u }).allTextContents();
     assert.equal(expected.length, 3);
 
     await page.goto(origin + '/experience/');

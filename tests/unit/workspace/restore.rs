@@ -21,6 +21,7 @@ fn text(value: String) -> Mark {
 /// 组合已校验标注和可选飞宫，供恢复入口测试。
 fn content(marks: Vec<Mark>, flying: Option<Flying>) -> WorkspaceContent<ValidatedMarks> {
     WorkspaceContent {
+        meta: crate::session::CaseMeta::default(),
         input: Input::default(),
         display: Display::default(),
         palette: Palette::default(),

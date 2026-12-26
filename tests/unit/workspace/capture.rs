@@ -174,7 +174,7 @@ fn draft_capture_commits_text_and_retains_hidden_marks() {
 
     let visible = save_snapshot(visible_snapshot);
     let hidden = save_snapshot(hidden_snapshot);
-    assert_eq!(visible["version"], 4);
+    assert_eq!(visible["version"], 5);
     assert_eq!(visible["visible"], true);
     assert_eq!(hidden["visible"], false);
     assert_eq!(visible["marks"][0]["kind"]["Text"]["value"], "待保存");

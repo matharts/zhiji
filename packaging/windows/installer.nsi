@@ -501,7 +501,7 @@ Section Install
 
   ; 只注册“打开方式”，不修改扩展名的默认处理程序。
   WriteRegStr SHCTX "Software\Classes\.ziwei\OpenWithProgids" "com.matharts.zhiji.draft" ""
-  WriteRegStr SHCTX "Software\Classes\com.matharts.zhiji.draft" "" "知几命盘草稿"
+  WriteRegStr SHCTX "Software\Classes\com.matharts.zhiji.draft" "" "知几命例"
   WriteRegStr SHCTX "Software\Classes\com.matharts.zhiji.draft\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
   ; 单工作区只接受单选，避免 Explorer 将多选拆成多个独立启动。
   WriteRegStr SHCTX "Software\Classes\com.matharts.zhiji.draft\shell\open" "MultiSelectModel" "Single"
