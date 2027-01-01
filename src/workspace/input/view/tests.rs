@@ -202,7 +202,7 @@ fn overseas_picker_selects_continent_country_and_city() {
 /// 验证重绘和简繁切换保留海外级联顺序、焦点、滚动和无障碍标签。
 fn overseas_cascade_rebuild_preserves_order_focus_scroll_and_accessibility() {
     use crate::i18n::{ChineseVariant, scope};
-    use rune::accesskit::{Action, Role};
+    use rune::rune_a11y::{Action, Role};
 
     let _simplified = scope(ChineseVariant::Simplified);
     let mut runtime = runtime();
@@ -1490,7 +1490,7 @@ fn clearing_birthplace_restores_default_time_and_keyboard_focus() {
         tx.instant();
     });
     runtime.frame(0.0);
-    assert!(runtime.accessibility_action("birthplace-clear", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("birthplace-clear", rune::rune_a11y::Action::Focus, None));
     key(&mut runtime, Key::Text(" ".into()));
     assert!(runtime.state.source.draft.places.committed().is_none());
     assert!(runtime.find("birthplace-clear").is_none());

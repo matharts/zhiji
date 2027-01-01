@@ -11,4 +11,4 @@ workspace = true
 rune = { workspace = true }
 
 [dev-dependencies]
-serde_json = "1"
+rune = { workspace = true, features = ["a11y-tree", "json", "text-edit"] }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::workspace::input::places::{self, PlaceMode};
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

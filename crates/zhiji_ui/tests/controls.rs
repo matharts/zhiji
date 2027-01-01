@@ -1,5 +1,5 @@
+use rune::rune_json::Value;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
-use serde_json::Value;
 
 #[test]
 /// 验证界面字号倍率在作用域结束后恢复。
@@ -87,7 +87,7 @@ fn compact_switch_is_accessible_and_respects_disabled_state() {
     assert_eq!(item.label.as_deref(), Some("来因"));
     tap(&mut runtime, "compact-switch");
     assert!(runtime.state.checked);
-    assert!(runtime.accessibility_action("compact-switch", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("compact-switch", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),
         mods: Mods::default(),
@@ -182,7 +182,7 @@ fn controls_bind_actions_and_reflect_selected_state() {
     );
     tap(&mut runtime, "switch");
     assert!(runtime.state.checked);
-    assert!(runtime.accessibility_action("switch", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("switch", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),
         mods: Mods::default(),
@@ -447,7 +447,7 @@ fn accessibility_exposes_disabled_controls_without_disabled_actions() {
         assert!(has(node, "states", "disabled"), "{key}: {node}");
         assert!(!has(node, "actions", "click"), "{key}: {node}");
         assert!(!has(node, "actions", "focus"), "{key}: {node}");
-        assert!(!runtime.accessibility_action(key, rune::accesskit::Action::Click, None));
+        assert!(!runtime.accessibility_action(key, rune::rune_a11y::Action::Click, None));
         tap(&mut runtime, key);
         assert!(!runtime.state.choice, "{key} invoked its disabled handler");
     }

@@ -960,7 +960,7 @@ fn segmented_selection_respects_reduced_motion_and_keyboard_activation() {
         if reduced {
             tap(&mut runtime, "stem-1");
         } else {
-            assert!(runtime.accessibility_action("stem-1", rune::accesskit::Action::Focus, None));
+            assert!(runtime.accessibility_action("stem-1", rune::rune_a11y::Action::Focus, None));
             runtime.key(KeyEvent {
                 key: Key::Text(" ".into()),
                 mods: Mods::default(),
@@ -1394,15 +1394,8 @@ fn chinese_variant_maps_to_font_language() {
 
     let mut text =
         rune::text::TextSystem::new(crate::fonts::FONTS.files, crate::fonts::FONTS.families);
-    assert!(
-        text.set_language(
-            parley::fontique::Language::parse(ChineseVariant::Traditional.tag()).ok()
-        )
-    );
-    assert_eq!(
-        text.language(),
-        parley::fontique::Language::parse("zh-Hant").ok()
-    );
+    assert!(text.set_language(rune::text::Language::parse(ChineseVariant::Traditional.tag()).ok()));
+    assert_eq!(text.language(), rune::text::Language::parse("zh-Hant").ok());
 }
 
 #[test]
@@ -1694,7 +1687,7 @@ fn titlebar_identity_is_not_a_menu_and_settings_remains_accessible() {
     tap(&mut runtime, "app-identity");
     assert!(!runtime.state.workspace.ui.settings_open);
     assert!(runtime.find("application-menu-panel").is_none());
-    assert!(runtime.accessibility_action("open-settings", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("open-settings", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),
         mods: Mods::default(),
@@ -1921,7 +1914,7 @@ fn export_remains_available_in_settings_and_when_the_sidebar_is_collapsed() {
     runtime.resolve_file_dialog(None).unwrap();
     runtime.frame(0.0);
     assert!(runtime.state.workspace.layout.sidebar_collapsed);
-    assert!(runtime.accessibility_action("export-image", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("export-image", rune::rune_a11y::Action::Focus, None));
     runtime.frame(0.0);
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),
@@ -2079,7 +2072,7 @@ fn collapsing_settings_keeps_the_page_and_commits_color_edits() {
 #[test]
 /// 验证侧栏开关可通过键盘访问。
 fn sidebar_toggle_remains_accessible_with_the_keyboard() {
-    use rune::accesskit::Action;
+    use rune::rune_a11y::Action;
     let mut runtime = Runtime::new(
         AppState::with_input(sample_input(false)),
         view,

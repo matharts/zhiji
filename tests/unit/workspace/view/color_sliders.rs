@@ -1,5 +1,5 @@
 use super::*;
-use rune::accesskit::{Action, ActionData};
+use rune::rune_a11y::{Action, ActionData};
 
 #[test]
 /// 验证无障碍接口可设置滑条值。

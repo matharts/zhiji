@@ -135,7 +135,7 @@ fn export_uses_chart_variant_independently_of_interface() {
 /// 验证离屏导出不会把命盘字体语言留在窗口线程。
 fn export_restores_the_interface_font_language() {
     use crate::i18n::ChineseVariant;
-    use parley::fontique::Language;
+    use rune::text::Language;
 
     let mut state = AppState::with_input(crate::scenes::sample_input(false));
     crate::fonts::select_language(ChineseVariant::Traditional.tag());
