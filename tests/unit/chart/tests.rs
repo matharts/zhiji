@@ -137,11 +137,11 @@ fn yearly_selection_highlights_only_yearly_life_palace() {
 fn tianxiang_and_tianfu_share_default_gray_ink() {
     let chart = zhiji_core::calculate(&crate::scenes::sample_input(false));
     let drawing = chart_drawing(&chart, None, &Display::default(), &Palette::default());
-    for (name, character) in [("天相", "相"), ("天府", "府")] {
+    for (key, character) in [("tianxiang", "相"), ("tianfu", "府")] {
         let label = drawing
             .labels
             .iter()
-            .find(|label| label.key == format!("star-{name}-1"))
+            .find(|label| label.key == format!("star-{key}-1"))
             .unwrap();
         assert_eq!(
             label.ink,
@@ -151,7 +151,7 @@ fn tianxiang_and_tianfu_share_default_gray_ink() {
         let first = drawing
             .labels
             .iter()
-            .find(|other| other.key == format!("star-{name}-0"))
+            .find(|other| other.key == format!("star-{key}-0"))
             .unwrap();
         assert_eq!(first.ink, label.ink, "天{character}");
     }
@@ -210,7 +210,10 @@ fn chart_star_identity_survives_language_and_theme_changes() {
                 let glyphs = drawing.labels.iter().filter(|label| {
                     matches!(label.motion, motion::LabelMotion::Star(id) if id == star.id)
                 }).collect::<Vec<_>>();
-                let expected = crate::i18n::chart_t(star.name());
+                let expected = match variant {
+                    ChineseVariant::Simplified => star.id.simplified_name(),
+                    ChineseVariant::Traditional => star.id.traditional_name(),
+                };
                 assert_eq!(
                     glyphs
                         .iter()
@@ -223,7 +226,7 @@ fn chart_star_identity_survives_language_and_theme_changes() {
                     .find_map(|(ink, ids)| ids.contains(&star.id).then_some(*ink))
                     .unwrap_or(BLACK);
                 for (index, glyph) in glyphs.into_iter().enumerate() {
-                    assert_eq!(glyph.key, format!("star-{}-{index}", star.name()));
+                    assert_eq!(glyph.key, format!("star-{}-{index}", star.id.key()));
                     assert_eq!(glyph.ink, ink.resolve(night));
                 }
             }
@@ -548,7 +551,7 @@ fn ding_chou_inward_label_follows_the_star_placement() {
                 .find(|label| label.key == key)
                 .unwrap()
         };
-        assert!(label("birth-巨門-D").x < label("birth-天同-B").x);
+        assert!(label("birth-jumen-D").x < label("birth-tiantong-B").x);
         assert_eq!(label(&format!("inward-code-{index}-BD")).value, "BD");
     }
 }
@@ -584,13 +587,13 @@ fn outward_labels_follow_the_visible_star_order() {
                 .find(|label| label.key == key)
                 .unwrap()
         };
-        let left = label("outward-code-巨門-D");
-        let right = label("outward-code-天同-B");
+        let left = label("outward-code-jumen-D");
+        let right = label("outward-code-tiantong-B");
         if matches!(index, 1 | 2 | 7 | 8) {
             assert!(left.y < right.y, "palace {index}");
         } else {
-            assert_eq!(label_ink_center(left)[0], label("birth-巨門-D").x);
-            assert_eq!(label_ink_center(right)[0], label("birth-天同-B").x);
+            assert_eq!(label_ink_center(left)[0], label("birth-jumen-D").x);
+            assert_eq!(label_ink_center(right)[0], label("birth-tiantong-B").x);
             assert!(left.x < right.x, "palace {index}");
         }
 

@@ -78,7 +78,7 @@ pub(super) fn star(
     let x = labels[0].x;
     let y = labels[0].y;
     let mut group = el()
-        .key(format!("star-{}", star.reference_name()))
+        .key(format!("star-{}", star.key()))
         .absolute(x, y)
         .size(16.0, 32.0)
         .motion(TRAVEL)

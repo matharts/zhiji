@@ -1,4 +1,6 @@
 //! 命例元信息与起盘来源记录；还原盘面仍以排盘参数 `input` 为唯一真源。
+//!
+//! 命名约定：`Case*` 表达领域与产品层的“命例”概念；磁盘持久化与编辑基线见 `src/draft/`。
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

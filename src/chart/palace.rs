@@ -205,8 +205,8 @@ impl<'a> Painter<'a> {
         for (star_index, star) in palace.stars.iter().enumerate() {
             let local_x = 127.0 - 19.0 * star_index as f32;
             let star_origin = [x + local_x, y + 4.0];
-            // Rune 元素沿用参考星名作为稳定键，盘面文本单独按用字标准解析。
-            let key = star.id.reference_name();
+            // Rune 元素使用与语言无关的星曜稳定键，盘面文本单独按用字标准解析。
+            let key = star.id.key();
             let fly_transformation =
                 flying.and_then(|selection| selection.transformation_for(star.id));
             let highlight = [star_origin[0] - 1.6, star_origin[1] - 0.4, 19.2, 35.2];

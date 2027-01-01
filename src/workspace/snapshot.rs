@@ -1,4 +1,7 @@
 //! 拥有独立数据的工作区快照及经过校验的恢复结果。
+//!
+//! 命名约定：`DraftSnapshot` 表示用于 `.ziwei` 持久化与脏状态比较的不可变快照边界，
+//! 其携带的 `CaseMeta` 表达领域层“命例”元信息。
 
 use std::sync::Arc;
 use zhiji_core::Input;

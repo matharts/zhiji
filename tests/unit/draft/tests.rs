@@ -381,7 +381,7 @@ fn saved_flying_is_preserved_until_input_changes() {
 
     {
         let mut draft = Draft::capture(&session, &marking);
-        draft.flying.as_mut().unwrap().stars = saved_stem.transformed_stars().map(str::to_owned);
+        draft.flying.as_mut().unwrap().stars = saved_stem.transformed_star_ids().map(Into::into);
         let path = dir.path().join("flying.ziwei");
         std::fs::write(&path, serde_json::to_vec(&draft).unwrap()).unwrap();
 
@@ -398,7 +398,7 @@ fn saved_flying_is_preserved_until_input_changes() {
 }
 
 #[test]
-/// 四化星名按固定拼写往返，即使界面用字不同也保留顺序与重复项。
+/// 飞宫星曜按稳定英文枚举键往返，不受界面用字影响；拒绝旧中文拼写和非四化星曜。
 fn flying_names_round_trip_with_stable_star_ids() {
     use StarId::*;
 
@@ -407,23 +407,23 @@ fn flying_names_round_trip_with_stable_star_ids() {
     let cases = [
         (
             [Ziwei, Tianji, Taiyang, Wuqu],
-            ["紫微", "天機", "太陽", "武曲"],
+            ["ziwei", "tianji", "taiyang", "wuqu"],
         ),
         (
             [Tiantong, Lianzhen, Taiyin, Tanlang],
-            ["天同", "廉貞", "太陰", "貪狼"],
+            ["tiantong", "lianzhen", "taiyin", "tanlang"],
         ),
         (
             [Jumen, Tianliang, Pojun, Zuofu],
-            ["巨門", "天梁", "破軍", "左辅"],
+            ["jumen", "tianliang", "pojun", "zuofu"],
         ),
         (
             [Youbi, Wenchang, Wenqu, Youbi],
-            ["右弼", "文昌", "文曲", "右弼"],
+            ["youbi", "wenchang", "wenqu", "youbi"],
         ),
     ];
-    for (ids, names) in cases {
-        json["flying"]["stars"] = serde_json::json!(names);
+    for (ids, keys) in cases {
+        json["flying"]["stars"] = serde_json::json!(keys);
         let draft = serde_json::from_value::<Draft>(json.clone()).unwrap();
         let mut workspace = install(draft.decode_content().unwrap());
         assert_eq!(workspace.session().view().flying.unwrap().stars, ids);
@@ -436,8 +436,16 @@ fn flying_names_round_trip_with_stable_star_ids() {
         );
     }
 
-    for invalid in ["廉贞", "左輔", "天府", "未知星曜"] {
+    for invalid in ["廉贞", "天機", "左辅", "左輔", "未知星曜", "unknown"] {
         json["flying"]["stars"][0] = invalid.into();
+        assert!(
+            serde_json::from_value::<Draft>(json.clone()).is_err(),
+            "unexpectedly accepted flying star key: {invalid}"
+        );
+    }
+
+    for non_transforming in ["tianfu", "tianxiang", "qisha"] {
+        json["flying"]["stars"][0] = non_transforming.into();
         let draft = serde_json::from_value::<Draft>(json.clone()).unwrap();
         assert!(matches!(
             draft.validate_for_save(),

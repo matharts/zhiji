@@ -1,4 +1,6 @@
-//! 命例数据、格式校验及工作区内容转换。
+//! 命例磁盘文档、格式校验及工作区内容转换。
+//!
+//! 命名约定：`Case*` 表达领域层“命例”；本模块与 `Draft*` 类型专指 `.ziwei` 持久化与编辑基线。
 
 use serde::{Deserialize, Serialize};
 use zhiji_core::{Branch, Gender, Input, Month, StarId, Stem};
@@ -13,7 +15,7 @@ use crate::workspace::comments;
 use crate::workspace::{DraftSnapshot, RestoreError, ValidatedWorkspaceContent, WorkspaceContent};
 
 use super::error::DraftError;
-use super::format::{DraftComment, DraftDisplay, DraftMark, DraftMeta, DraftPalette};
+use super::format::{DraftComment, DraftDisplay, DraftFlying, DraftMark, DraftMeta, DraftPalette};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,32 +31,6 @@ pub(super) struct Draft {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) comments: Vec<DraftComment>,
 }
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct DraftFlying {
-    pub(super) branch: u8,
-    pub(super) stars: [String; 4],
-}
-
-/// 固定保存这 15 颗星的原拼写。界面用字在绘制时处理。
-const FLYING_NAMES: [(StarId, &str); 15] = [
-    (StarId::Ziwei, "紫微"),
-    (StarId::Tianji, "天機"),
-    (StarId::Taiyang, "太陽"),
-    (StarId::Wuqu, "武曲"),
-    (StarId::Tiantong, "天同"),
-    (StarId::Lianzhen, "廉貞"),
-    (StarId::Taiyin, "太陰"),
-    (StarId::Tanlang, "貪狼"),
-    (StarId::Jumen, "巨門"),
-    (StarId::Tianliang, "天梁"),
-    (StarId::Pojun, "破軍"),
-    (StarId::Zuofu, "左辅"),
-    (StarId::Youbi, "右弼"),
-    (StarId::Wenchang, "文昌"),
-    (StarId::Wenqu, "文曲"),
-];
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,20 +48,17 @@ pub(super) struct DraftInput {
 }
 
 impl DraftFlying {
-    /// 校验飞宫地支和四化星名，保留文件中的四化顺序。
+    /// 校验飞宫地支与四化星曜身份，保留文件中的四化顺序。
     fn decode(&self) -> Result<Flying, DraftError> {
         let branch = Branch::from_index(self.branch).ok_or(DraftError::InvalidFlyingBranch)?;
-        let [Some(lu), Some(quan), Some(ke), Some(ji)] = self.stars.each_ref().map(|name| {
-            FLYING_NAMES
-                .iter()
-                .find_map(|(star, stored)| (*stored == name).then_some(*star))
-        }) else {
-            return Err(DraftError::InvalidFlyingStars);
-        };
-        Ok(Flying {
+        let flying = Flying {
             branch,
-            stars: [lu, quan, ke, ji],
-        })
+            stars: self.stars.map(StarId::from),
+        };
+        if !flying.has_known_stars() {
+            return Err(DraftError::InvalidFlyingStars);
+        }
+        Ok(flying)
     }
 }
 
@@ -93,20 +66,13 @@ impl From<Flying> for DraftFlying {
     fn from(flying: Flying) -> Self {
         Self {
             branch: flying.branch.index(),
-            stars: flying.stars.map(|id| {
-                // 保存前校验会按星名表拒绝本格式未定义的星曜。
-                FLYING_NAMES
-                    .iter()
-                    .find_map(|(star, name)| (*star == id).then_some(*name))
-                    .unwrap_or_else(|| id.reference_name())
-                    .to_owned()
-            }),
+            stars: flying.stars.map(Into::into),
         }
     }
 }
 
 impl From<&Input> for DraftInput {
-    /// 将类型化排盘输入转换为草稿稳定数值字段。
+    /// 将类型化排盘输入转换为命例磁盘稳定数值字段。
     fn from(input: &Input) -> Self {
         Self {
             female: input.gender == Gender::Female,
@@ -135,7 +101,7 @@ fn optional<T>(
 
 impl TryFrom<DraftInput> for Input {
     type Error = DraftError;
-    /// 将草稿各数值还原为有范围保证的领域类型。
+    /// 将磁盘各数值还原为有范围保证的领域类型。
     fn try_from(value: DraftInput) -> Result<Self, Self::Error> {
         Ok(Self {
             gender: if value.female {

@@ -1,6 +1,16 @@
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use zhiji_core::{Branch, Direction, Gender, Input, Month, Stem, Transformation, calculate};
+use zhiji_core::{
+    Branch, Direction, Gender, Input, Month, RuleSet, StarId, Stem, Transformation, calculate,
+};
+
+/// 将领域星曜身份映射为参考模拟器历史输出中的星名（含其中“左辅”简繁混写）。
+fn simulator_star_name(id: StarId) -> &'static str {
+    match id {
+        StarId::Zuofu => "左辅",
+        _ => id.traditional_name(),
+    }
+}
 
 const ORACLE_OVERRIDE: &str = "ZHIJI_SIMULATOR_ORACLE";
 const FIXED_ORACLE: &str = include_str!("../../../tests/fixtures/simulator-oracle.json");
@@ -161,14 +171,21 @@ fn reference_cases_match_every_palace_and_star() {
             compare_fields(
                 flying,
                 &flying_at,
-                &[(branch, json!(palace_stem.map(Stem::transformed_stars)))],
+                &[(
+                    branch,
+                    json!(palace_stem.map(|stem| {
+                        RuleSet::DEFAULT
+                            .transformed_stars(stem)
+                            .map(simulator_star_name)
+                    })),
+                )],
             );
             let stars: Vec<_> = palace
                 .stars
                 .iter()
                 .map(|star| {
                     json!({
-                        "name": star.name(),
+                        "name": simulator_star_name(star.id),
                         "birthTransformation": code(star.birth),
                         "outwardTransformation": code(star.outward),
                         "inwardTransformation": code(star.inward),
@@ -308,8 +325,8 @@ fn partial_inputs_match_the_simulator_states() {
         ..Input::default()
     });
     assert_eq!(chart.main, None);
-    assert_eq!(chart.palaces[2].stars[0].name(), "左辅");
-    assert_eq!(chart.palaces[8].stars[0].name(), "右弼");
+    assert_eq!(chart.palaces[2].stars[0].id, StarId::Zuofu);
+    assert_eq!(chart.palaces[8].stars[0].id, StarId::Youbi);
     assert!(chart.palaces.iter().all(|p| p.decade_range.is_none()));
 }
 
