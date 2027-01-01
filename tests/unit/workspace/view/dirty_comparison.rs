@@ -26,6 +26,7 @@ fn dirty_runtime(points_per_layer: usize) -> Runtime<AppState> {
     };
     let session = state.workspace.session();
     let content = ValidatedWorkspaceContent::try_from_content(WorkspaceContent {
+        meta: session.meta().clone(),
         input: session.input().clone(),
         display: session.display().clone(),
         palette: session.palette().clone(),

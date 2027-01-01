@@ -42,9 +42,11 @@ impl Workspace {
         if self.divination_menu().is_none() {
             return;
         }
-        if let Some(input) = method.input(self.session.input().gender, self.late_zi_next()) {
+        if let Some((input, source)) =
+            method.input_with_source(self.session.input().gender, self.late_zi_next())
+        {
             self.dismiss_menus();
-            self.apply_date_input(input);
+            self.apply_date_input_with_source(input, Some(source));
         } else {
             self.ui.menu = WorkspaceMenu::Divination { failed: true };
         }

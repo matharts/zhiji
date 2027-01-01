@@ -1,12 +1,239 @@
-//! 草稿 v4 的磁盘结构；运行时类型只通过显式转换进入或离开这一层。
+//! 命例 `.ziwei` v4/v5 的磁盘结构；运行时类型只通过显式转换进入或离开这一层。
 
 use serde::{Deserialize, Serialize};
 use zhiji_core::Transformation;
 
 use crate::annotation::{Ink, Mark, MarkKind, Point, StoredMark, StoredMarkKind, Weight};
 use crate::color::{Palette, Rgb};
-use crate::session::{Display, SelfDirection};
+use crate::session::{CaseMeta, CaseSource, Display, DivinationKind, SelfDirection};
 use crate::workspace::comments::Comment;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DraftMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) id: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) note: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) created_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) updated_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source: Option<DraftCaseSource>,
+}
+
+impl DraftMeta {
+    /// 当全部元信息均为空时省略整个 `meta` 字段，保持磁盘文件简洁。
+    pub(super) fn is_empty(&self) -> bool {
+        self.id.is_none()
+            && self.title.is_empty()
+            && self.note.is_empty()
+            && self.tags.is_empty()
+            && self.created_at.is_none()
+            && self.updated_at.is_none()
+            && self.source.is_none()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DraftDivinationKind {
+    Random,
+    Clock,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum DraftCaseSource {
+    Manual,
+    Solar {
+        date_time: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timezone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        longitude: Option<f64>,
+        late_zi_next: bool,
+    },
+    Lunar {
+        year: i32,
+        month: u8,
+        leap: bool,
+        day: u8,
+        hour_branch: u8,
+    },
+    Pillars {
+        pillars: String,
+        selected_time: String,
+        late_zi_next: bool,
+        pillar_day_start_zi: bool,
+    },
+    Divination {
+        method: DraftDivinationKind,
+        local_date_time: String,
+        late_zi_next: bool,
+    },
+}
+
+impl From<DivinationKind> for DraftDivinationKind {
+    fn from(value: DivinationKind) -> Self {
+        match value {
+            DivinationKind::Random => Self::Random,
+            DivinationKind::Clock => Self::Clock,
+        }
+    }
+}
+
+impl From<DraftDivinationKind> for DivinationKind {
+    fn from(value: DraftDivinationKind) -> Self {
+        match value {
+            DraftDivinationKind::Random => Self::Random,
+            DraftDivinationKind::Clock => Self::Clock,
+        }
+    }
+}
+
+impl From<CaseSource> for DraftCaseSource {
+    fn from(value: CaseSource) -> Self {
+        match value {
+            CaseSource::Manual => Self::Manual,
+            CaseSource::Solar {
+                date_time,
+                place,
+                timezone,
+                longitude,
+                late_zi_next,
+            } => Self::Solar {
+                date_time,
+                place,
+                timezone,
+                longitude,
+                late_zi_next,
+            },
+            CaseSource::Lunar {
+                year,
+                month,
+                leap,
+                day,
+                hour_branch,
+            } => Self::Lunar {
+                year,
+                month,
+                leap,
+                day,
+                hour_branch,
+            },
+            CaseSource::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next,
+                pillar_day_start_zi,
+            } => Self::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next,
+                pillar_day_start_zi,
+            },
+            CaseSource::Divination {
+                kind,
+                local_date_time,
+                late_zi_next,
+            } => Self::Divination {
+                method: kind.into(),
+                local_date_time,
+                late_zi_next,
+            },
+        }
+    }
+}
+
+impl From<DraftCaseSource> for CaseSource {
+    fn from(value: DraftCaseSource) -> Self {
+        match value {
+            DraftCaseSource::Manual => Self::Manual,
+            DraftCaseSource::Solar {
+                date_time,
+                place,
+                timezone,
+                longitude,
+                late_zi_next,
+            } => Self::Solar {
+                date_time,
+                place,
+                timezone,
+                longitude,
+                late_zi_next,
+            },
+            DraftCaseSource::Lunar {
+                year,
+                month,
+                leap,
+                day,
+                hour_branch,
+            } => Self::Lunar {
+                year,
+                month,
+                leap,
+                day,
+                hour_branch,
+            },
+            DraftCaseSource::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next,
+                pillar_day_start_zi,
+            } => Self::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next,
+                pillar_day_start_zi,
+            },
+            DraftCaseSource::Divination {
+                method,
+                local_date_time,
+                late_zi_next,
+            } => Self::Divination {
+                kind: method.into(),
+                local_date_time,
+                late_zi_next,
+            },
+        }
+    }
+}
+
+impl From<CaseMeta> for DraftMeta {
+    fn from(value: CaseMeta) -> Self {
+        Self {
+            id: value.id,
+            title: value.title,
+            note: value.note,
+            tags: value.tags,
+            created_at: value.created_at,
+            updated_at: value.updated_at,
+            source: value.source.map(Into::into),
+        }
+    }
+}
+
+impl From<DraftMeta> for CaseMeta {
+    fn from(value: DraftMeta) -> Self {
+        Self {
+            id: value.id,
+            title: value.title,
+            note: value.note,
+            tags: value.tags,
+            created_at: value.created_at,
+            updated_at: value.updated_at,
+            source: value.source.map(Into::into),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

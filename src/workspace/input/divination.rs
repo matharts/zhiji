@@ -3,7 +3,7 @@
 use zhiji_calendar::{CivilCalendar, CivilDateTime, SolarDate, TimeOfDay};
 use zhiji_core::Gender;
 
-use crate::session::DateChartInput;
+use crate::session::{CaseSource, DateChartInput, DivinationKind};
 
 use super::{calculation, clock};
 
@@ -16,20 +16,46 @@ pub(crate) enum Divination {
 
 impl Divination {
     /// 获取本次起盘的时刻并复用公历安星规则，失败时不生成新输入。
+    #[cfg(test)]
     pub(crate) fn input(self, gender: Gender, late_zi_next: bool) -> Option<DateChartInput> {
-        let clock = match self {
-            Self::Random => random_clock()?,
+        self.input_with_source(gender, late_zi_next)
+            .map(|(input, _)| input)
+    }
+
+    /// 获取本次起盘的排盘参数及可追溯来源记录，失败时不生成新输入。
+    pub(crate) fn input_with_source(
+        self,
+        gender: Gender,
+        late_zi_next: bool,
+    ) -> Option<(DateChartInput, CaseSource)> {
+        let (kind, clock) = match self {
+            Self::Random => (DivinationKind::Random, random_clock()?),
             Self::Now => {
                 let (date, hour, minute) = clock::local_time()?;
-                calculation::solar_clock(date.year(), date.month(), date.day(), hour, minute)
-                    .ok()?
+                (
+                    DivinationKind::Clock,
+                    calculation::solar_clock(date.year(), date.month(), date.day(), hour, minute)
+                        .ok()?,
+                )
             }
         };
-        Some(
-            calculation::civil_input(clock, late_zi_next, gender)
-                .ok()?
-                .input,
-        )
+        let input = calculation::civil_input(clock, late_zi_next, gender)
+            .ok()?
+            .input;
+        let source = CaseSource::Divination {
+            kind,
+            local_date_time: format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                clock.date.year(),
+                clock.date.month(),
+                clock.date.day(),
+                clock.time.hour(),
+                clock.time.minute(),
+                clock.time.second(),
+            ),
+            late_zi_next,
+        };
+        Some((input, source))
     }
 }
 

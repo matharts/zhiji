@@ -8,7 +8,7 @@ use crate::annotation::{Mark, Marking, ValidatedMarks, ValidationError};
 use crate::chart::ChartAppearance;
 use crate::color::Palette;
 use crate::preferences::settings::ChineseVariant;
-use crate::session::{ChartSnapshot, ChartView, Display, Flying, Session};
+use crate::session::{CaseMeta, ChartSnapshot, ChartView, Display, Flying, Session};
 
 /// 草稿保存任务与修改基线共享的只读工作区快照。
 #[derive(Clone)]
@@ -21,6 +21,7 @@ pub(crate) struct DraftSnapshot {
 /// 快照可持有普通标注，恢复入口则要求已校验的 `ValidatedMarks`。
 #[derive(Clone)]
 pub(crate) struct WorkspaceContent<Marks> {
+    pub(crate) meta: CaseMeta,
     pub(crate) input: Input,
     pub(crate) display: Display,
     pub(crate) palette: Palette,
@@ -38,6 +39,7 @@ impl ValidatedWorkspaceContent {
     pub(crate) fn try_from_content(
         content: WorkspaceContent<ValidatedMarks>,
     ) -> Result<Self, RestoreError> {
+        content.meta.validate().map_err(RestoreError::Meta)?;
         if !crate::session::valid_birth_branch(&content.input) {
             return Err(RestoreError::InvalidBirthPair);
         }
@@ -63,6 +65,7 @@ impl ValidatedWorkspaceContent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RestoreError {
+    Meta(&'static str),
     InvalidBirthPair,
     InvalidFlying,
     Comments(&'static str),
@@ -70,10 +73,11 @@ pub(crate) enum RestoreError {
 }
 
 impl DraftSnapshot {
-    /// 冻结会话、全部标注及批注，不包含窗口偏好。
+    /// 冻结会话、元信息、全部标注及批注，不包含窗口偏好。
     pub(super) fn capture(session: &Session, marking: &Marking, comments: &[Entry]) -> Self {
         Self {
             content: Arc::new(WorkspaceContent {
+                meta: session.meta().clone(),
                 input: session.input().clone(),
                 display: session.display().clone(),
                 palette: session.palette().clone(),
@@ -86,9 +90,20 @@ impl DraftSnapshot {
         }
     }
 
+    /// 用磁盘保存时补齐的元信息派生新的干净基线快照，保持其余内容引用不变。
+    pub(crate) fn with_meta(&self, meta: CaseMeta) -> Self {
+        let mut content = (*self.content).clone();
+        content.meta = meta;
+        Self {
+            content: Arc::new(content),
+            identity: self.identity.clone(),
+        }
+    }
+
     /// 按文档内容比较保存基线，不因界面临时状态变化而变脏。
     pub(super) fn matches(&self, session: &Session, marking: &Marking, comments: &[Entry]) -> bool {
-        self.content.input == *session.input()
+        self.content.meta == *session.meta()
+            && self.content.input == *session.input()
             && self.content.display == *session.display()
             && self.content.palette == *session.palette()
             && self.content.flying == session.view().flying

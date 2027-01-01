@@ -163,7 +163,7 @@ fn register(target: &DocumentEvents) {
 
 /// 仅接受单个本地文件 URL，将文件系统字节复制为拥有所有权的路径。
 fn paths_from_event(event: &NSAppleEventDescriptor) -> Result<Vec<PathBuf>, String> {
-    let invalid = || "无法读取系统文件地址，请从“打开草稿”选择文件。".to_string();
+    let invalid = || "无法读取系统文件地址，请从“打开命例”选择文件。".to_string();
     // SAFETY: AppKit 提供有效描述符；返回的对象保持强引用。路径只在 NSURL
     // 存活期间读取并复制为拥有所有权的 PathBuf，不对 URL 文本手工解码。
     unsafe {
@@ -171,7 +171,7 @@ fn paths_from_event(event: &NSAppleEventDescriptor) -> Result<Vec<PathBuf>, Stri
             msg_send_id![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")];
         let list = list.ok_or_else(invalid)?;
         if list.numberOfItems() != 1 {
-            return Err("一次只能打开一份草稿，请选择一个文件。".into());
+            return Err("一次只能打开一份命例，请选择一个文件。".into());
         }
         let descriptor = list.descriptorAtIndex(1).ok_or_else(invalid)?;
         let url = descriptor.fileURLValue().ok_or_else(invalid)?;

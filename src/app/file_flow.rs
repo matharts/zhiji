@@ -254,7 +254,7 @@ impl FileFlow {
             }
             Ok(_) => {
                 self.external_error
-                    .get_or_insert_with(|| "一次只能打开一份草稿，请选择一个文件。".into());
+                    .get_or_insert_with(|| "一次只能打开一份命例，请选择一个文件。".into());
             }
             Err(error) => {
                 self.external_error.get_or_insert(error);
@@ -473,7 +473,14 @@ impl FileFlow {
         closing.copy_completed |= events.copy_completed;
         let draft = match (events.draft_failed, confirmation) {
             (true, _)
-            | (_, Some(Confirmation::ReplaceFile(_) | Confirmation::ExternalChange(_))) => {
+            | (
+                _,
+                Some(
+                    Confirmation::ReplaceFile(_)
+                    | Confirmation::ExternalChange(_)
+                    | Confirmation::UpgradeFormat(_),
+                ),
+            ) => {
                 self.closing = None;
                 DraftDuringClose::Reopen
             }

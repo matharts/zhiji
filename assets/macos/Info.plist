@@ -6,7 +6,7 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>知几命盘草稿</string>
+            <string>知几命例</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>LSHandlerRank</key>
@@ -23,7 +23,7 @@
             <key>UTTypeIdentifier</key>
             <string>com.matharts.zhiji.draft</string>
             <key>UTTypeDescription</key>
-            <string>知几命盘草稿</string>
+            <string>知几命例</string>
             <key>UTTypeConformsTo</key>
             <array><string>public.json</string></array>
             <key>UTTypeIconFile</key>

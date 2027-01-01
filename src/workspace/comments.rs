@@ -44,13 +44,13 @@ pub(crate) fn validate_fields<'a>(
     fields: impl ExactSizeIterator<Item = ([f32; 2], &'a str, &'a str)>,
 ) -> Result<(), &'static str> {
     if fields.len() > MAX_COMMENTS {
-        return Err("草稿批注过多");
+        return Err("命例批注过多");
     }
     if !fields
         .into_iter()
         .all(|(position, title, body)| valid_note(position, title, body))
     {
-        return Err("草稿中的批注数据无效");
+        return Err("命例中的批注数据无效");
     }
     Ok(())
 }

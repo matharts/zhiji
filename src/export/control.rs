@@ -61,7 +61,7 @@ pub(crate) fn button<S: 'static>(
     .help(t(if exporting {
         "导出中"
     } else if busy {
-        "草稿处理中"
+        "命例处理中"
     } else {
         "导出图片"
     }))

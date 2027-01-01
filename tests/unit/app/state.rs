@@ -2521,3 +2521,104 @@ fn preference_state_enforces_recovery_lock_and_color_deduplication() {
     prefs.close_dialog();
     assert!(!prefs.dialog_open());
 }
+
+/// 打开临时复制的历史 v4 样例，供应用层升级流程测试复用。
+fn open_v4_fixture_runtime(path: &std::path::Path) -> (rune::Runtime<AppState>, Vec<u8>) {
+    let fixture = include_bytes!("../../fixtures/draft/v4-before-validation.ziwei").to_vec();
+    std::fs::write(path, &fixture).unwrap();
+    let mut runtime = document_runtime();
+    assert!(runtime.state.document.open_path(path.to_path_buf(), None));
+    settle_document_work(&mut runtime);
+    runtime.update(|state, tx| state.confirm_draft(true, tx));
+    assert_eq!(runtime.state.document.file_version(), Some(4));
+    assert!(!runtime.state.document_modified());
+    (runtime, fixture)
+}
+
+#[test]
+/// 修改 v4 命例后请求新建并选择保存，确认备份并升级后才完成新建意图。
+fn saving_v4_during_new_case_prompts_upgrade_and_completes_after_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.ziwei");
+    let backup = dir.path().join("legacy.ziwei.v4.bak");
+    let (mut runtime, fixture) = open_v4_fixture_runtime(&path);
+
+    runtime
+        .state
+        .workspace
+        .apply(Action::Toggle(crate::session::Visibility::Palace));
+    assert!(runtime.state.document_modified());
+
+    runtime.update(AppState::request_new_draft);
+    assert!(runtime.state.unsaved_prompt());
+    runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
+    settle_document_work(&mut runtime);
+    assert!(matches!(
+        runtime.state.document.confirmation(),
+        Some(crate::draft::Confirmation::UpgradeFormat(target)) if target == path.as_path()
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), fixture);
+    assert!(!backup.exists());
+
+    // 取消升级确认应保留 v4 原文件、保持修改状态并撤回待执行的新建意图。
+    runtime.update(|state, tx| state.confirm_draft(false, tx));
+    settle_document_work(&mut runtime);
+    assert_eq!(std::fs::read(&path).unwrap(), fixture);
+    assert!(!backup.exists());
+    assert!(runtime.state.document_modified());
+    assert_eq!(runtime.state.document.path(), Some(path.as_path()));
+
+    // 再次请求新建并确认备份并升级。
+    runtime.update(AppState::request_new_draft);
+    assert!(runtime.state.unsaved_prompt());
+    runtime.update(|state, tx| state.resolve_unsaved(crate::app::files::UnsavedChoice::Save, tx));
+    settle_document_work(&mut runtime);
+    runtime.update(|state, tx| state.confirm_draft_upgrade(true, tx));
+    settle_document_work(&mut runtime);
+
+    assert_eq!(std::fs::read(&backup).unwrap(), fixture);
+    let upgraded: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(upgraded["version"], 5);
+    assert!(upgraded["meta"]["id"].is_string());
+    assert!(runtime.state.document.path().is_none());
+    assert!(!runtime.state.document_modified());
+}
+
+#[test]
+/// 升级 v4 命例前若磁盘文件被外部修改，应先提示外部冲突且不提前生成 `.v4.bak`。
+fn upgrading_externally_modified_v4_checks_conflict_before_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy-conflict.ziwei");
+    let backup = dir.path().join("legacy-conflict.ziwei.v4.bak");
+    let (mut runtime, _fixture) = open_v4_fixture_runtime(&path);
+
+    runtime
+        .state
+        .workspace
+        .apply(Action::Toggle(crate::session::Visibility::Palace));
+    std::fs::write(&path, b"external").unwrap();
+
+    runtime.update(AppState::request_save_draft);
+    assert!(matches!(
+        runtime.state.document.confirmation(),
+        Some(crate::draft::Confirmation::UpgradeFormat(_))
+    ));
+    runtime.update(|state, tx| state.confirm_draft_upgrade(true, tx));
+    settle_document_work(&mut runtime);
+    assert!(matches!(
+        runtime.state.document.confirmation(),
+        Some(crate::draft::Confirmation::ExternalChange(_))
+    ));
+    assert!(!backup.exists());
+    assert_eq!(std::fs::read(&path).unwrap(), b"external");
+
+    // 显式确认覆盖后才生成备份并写入 v5。
+    runtime.update(|state, tx| state.confirm_draft(true, tx));
+    settle_document_work(&mut runtime);
+    assert_eq!(std::fs::read(&backup).unwrap(), b"external");
+    let upgraded: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(upgraded["version"], 5);
+    assert_eq!(runtime.state.document.file_version(), Some(5));
+}

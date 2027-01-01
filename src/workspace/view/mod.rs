@@ -27,7 +27,9 @@ impl<S: WorkspaceHost> crate::workspace::input::InputEditorHost for S {
     }
     /// 将取数结果一次性应用到当前工作区。
     fn apply_date_input(&mut self, input: DateChartInput) {
-        self.workspace_mut().apply_date_input(input);
+        let source = self.workspace_mut().take_last_input_source();
+        self.workspace_mut()
+            .apply_date_input_with_source(input, source);
     }
 }
 

@@ -80,7 +80,7 @@ function mountChartExperience(root: HTMLElement): void {
         descriptions.forEach(description => { description.hidden = description.dataset.experienceFormatDescription !== format; });
         if (guide) {
             guide.href = format === 'png' ? '/guide/#export' : '/guide/#save';
-            if (guide.firstChild) guide.firstChild.textContent = format === 'png' ? '图片导出 ' : '草稿操作 ';
+            if (guide.firstChild) guide.firstChild.textContent = format === 'png' ? '图片导出 ' : '命例操作 ';
         }
     }));
 }

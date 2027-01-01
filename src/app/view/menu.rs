@@ -68,9 +68,9 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
     }
     let files_enabled = state.file_commands_available();
     let save_title = if state.document.path().is_some() {
-        t("保存草稿")
+        t("保存命例")
     } else {
-        t("保存草稿…")
+        t("保存命例…")
     };
     let visibility = if state.workspace.marking().visible() {
         t("隐藏标注")
@@ -91,13 +91,13 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
             })
             .child(entry(
                 "draft-new",
-                t("新建草稿"),
+                t("新建命例"),
                 files_enabled,
                 AppState::request_new_draft,
             ))
             .child(entry(
                 "draft-open",
-                t("打开草稿"),
+                t("打开命例"),
                 files_enabled,
                 AppState::request_open_draft,
             ))
@@ -244,9 +244,9 @@ pub(super) fn document_feedback(state: &AppState, inline_status: bool) -> Option
     }
     let pending = state.document.is_saving() || state.document.is_opening();
     let (success, message) = if state.document.is_saving() {
-        (true, "正在保存草稿")
+        (true, "正在保存命例")
     } else if state.document.is_opening() {
-        (true, "正在打开草稿")
+        (true, "正在打开命例")
     } else {
         state.document.feedback()?
     };

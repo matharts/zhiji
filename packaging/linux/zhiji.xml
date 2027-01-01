@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/vnd.matharts.zhiji+json">
-    <comment>Zhiji chart draft</comment>
-    <comment xml:lang="zh_CN">知几命盘草稿</comment>
+    <comment>Zhiji chart case</comment>
+    <comment xml:lang="zh_CN">知几命例</comment>
     <glob pattern="*.ziwei"/>
     <icon name="zhiji"/>
     <sub-class-of type="application/json"/>

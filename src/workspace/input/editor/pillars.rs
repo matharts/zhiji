@@ -161,12 +161,53 @@ impl InputEditor {
                 utc: candidate.utc.start,
                 offset: candidate.offset,
             };
-            return self.finish(calculation::solar_input(
-                resolved,
-                None,
-                self.rules.late_zi_next,
-                self.draft.gender,
-            ));
+            let pillars = self
+                .draft
+                .pillars
+                .four_pillars()
+                .map(|fp| {
+                    let pair = |p: zhiji_calendar::Ganzhi| {
+                        format!(
+                            "{}{}",
+                            zhiji_core::Stem::from_index(p.stem())
+                                .map_or("", zhiji_core::Stem::name),
+                            zhiji_core::Branch::from_index(p.branch())
+                                .map_or("", zhiji_core::Branch::name),
+                        )
+                    };
+                    format!(
+                        "{} {} {} {}",
+                        pair(fp.year),
+                        pair(fp.month),
+                        pair(fp.day),
+                        pair(fp.hour),
+                    )
+                })
+                .unwrap_or_default();
+            let selected_time = format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                candidate.local.start.date.year(),
+                candidate.local.start.date.month(),
+                candidate.local.start.date.day(),
+                candidate.local.start.time.hour(),
+                candidate.local.start.time.minute(),
+                candidate.local.start.time.second(),
+            );
+            let source = crate::session::CaseSource::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next: self.rules.late_zi_next,
+                pillar_day_start_zi: self.rules.pillar_day_start_zi,
+            };
+            return self.finish_with_source(
+                calculation::solar_input(
+                    resolved,
+                    None,
+                    self.rules.late_zi_next,
+                    self.draft.gender,
+                ),
+                Some(source),
+            );
         }
         match self.reverse_request() {
             Ok(request) => {

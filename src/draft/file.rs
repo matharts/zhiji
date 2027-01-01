@@ -38,15 +38,20 @@ pub(super) enum SaveResult {
     Saved {
         path: PathBuf,
         fingerprint: blake3::Hash,
+        version: u32,
+        meta: Option<crate::session::CaseMeta>,
     },
     Conflict(Overwrite),
 }
 
-/// 已完整写入并同步的草稿，尚未替换用户选择的目标。
+/// 已完整写入并同步的命例，尚未替换用户选择的目标。
 struct StagedDraft {
     file: tempfile::NamedTempFile,
     path: PathBuf,
     fingerprint: blake3::Hash,
+    version: u32,
+    meta: Option<crate::session::CaseMeta>,
+    backup_v4: bool,
 }
 
 /// 确认所对应的真实路径与内容；指纹为空表示目标尚不存在。
@@ -82,31 +87,50 @@ impl Overwrite {
     }
 }
 
-/// 已校验的草稿内容、文档路径及原始文件指纹。
+/// 已校验的命例内容、文档路径、原始文件指纹及文件格式版本。
 pub(crate) struct OpenedDraft {
     content: ValidatedWorkspaceContent,
     path: PathBuf,
     fingerprint: blake3::Hash,
+    version: u32,
 }
 
 impl OpenedDraft {
-    /// 移交已校验内容和磁盘身份，由应用层协调工作区及文件状态的提交。
-    pub(crate) fn into_parts(self) -> (ValidatedWorkspaceContent, PathBuf, blake3::Hash) {
-        (self.content, self.path, self.fingerprint)
+    /// 移交已校验内容、磁盘身份和版本号，由应用层协调工作区及文件状态的提交。
+    pub(crate) fn into_parts(self) -> (ValidatedWorkspaceContent, PathBuf, blake3::Hash, u32) {
+        (self.content, self.path, self.fingerprint, self.version)
     }
 }
 
-/// 校验并编码草稿；提供预期指纹时检查外部修改，否则禁止覆盖已有文件。
+/// 校验并编码命例；提供预期指纹时检查外部修改，否则禁止覆盖已有文件。
+#[cfg(test)]
 pub(super) fn save_checked(
     draft: Draft,
     document_path: PathBuf,
     expected: Option<blake3::Hash>,
 ) -> Result<SaveResult, DraftError> {
-    stage_draft(draft, document_path)?.submit(expected)
+    save_checked_with_options(draft, document_path, expected, None, false)
 }
 
-/// 在目标所在文件系统写出草稿；完成同步后才检查磁盘版本。
-fn stage_draft(draft: Draft, document_path: PathBuf) -> Result<StagedDraft, DraftError> {
+/// 保存时可附带待同步元信息，并在升级 v4 前按需写入同目录 `.v4.bak` 备份。
+pub(super) fn save_checked_with_options(
+    draft: Draft,
+    document_path: PathBuf,
+    expected: Option<blake3::Hash>,
+    meta: Option<crate::session::CaseMeta>,
+    backup_v4: bool,
+) -> Result<SaveResult, DraftError> {
+    stage_draft(draft, document_path, meta, backup_v4)?.submit(expected)
+}
+
+/// 在目标所在文件系统写出命例；完成同步后才检查磁盘版本。
+fn stage_draft(
+    draft: Draft,
+    document_path: PathBuf,
+    meta: Option<crate::session::CaseMeta>,
+    backup_v4: bool,
+) -> Result<StagedDraft, DraftError> {
+    let version = draft.version;
     let document_path =
         std::path::absolute(document_path).map_err(|error| DraftError::Path(error.kind()))?;
     let path = write_target(&document_path)?;
@@ -136,7 +160,43 @@ fn stage_draft(draft: Draft, document_path: PathBuf) -> Result<StagedDraft, Draf
         file,
         path: document_path,
         fingerprint: blake3::hash(&output.bytes),
+        version,
+        meta,
+        backup_v4,
     })
+}
+
+/// 在原文件所在目录创建不覆盖现有文件的 `.v4.bak` 备份（重名时追加序号）。
+fn backup_v4_file(target: &Path) -> Result<(), DraftError> {
+    let bytes = read_bytes(target)?;
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let file_name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "case.ziwei".into());
+    for index in 0..1000u32 {
+        let candidate_name = if index == 0 {
+            format!("{file_name}.v4.bak")
+        } else {
+            format!("{file_name}.v4.{index}.bak")
+        };
+        let candidate = parent.join(candidate_name);
+        let mut temp = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| DraftError::Write(error.kind()))?;
+        temp.write_all(&bytes)
+            .and_then(|_| temp.flush())
+            .and_then(|_| temp.as_file().sync_all())
+            .map_err(|error| DraftError::Write(error.kind()))?;
+        match temp.persist_noclobber(&candidate) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(DraftError::Write(error.error.kind())),
+        }
+    }
+    Err(DraftError::Write(io::ErrorKind::AlreadyExists))
 }
 
 impl StagedDraft {
@@ -159,15 +219,26 @@ impl StagedDraft {
             file,
             path,
             fingerprint,
+            version,
+            meta,
+            backup_v4,
         } = self;
         match file.persist_noclobber(target) {
-            Ok(_) => Ok(SaveResult::Saved { path, fingerprint }),
+            Ok(_) => Ok(SaveResult::Saved {
+                path,
+                fingerprint,
+                version,
+                meta,
+            }),
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                 let observed = observe_target(&path)?;
                 Ok(Self {
                     file: error.file,
                     path,
                     fingerprint,
+                    version,
+                    meta,
+                    backup_v4,
                 }
                 .conflict(observed, external))
             }
@@ -175,8 +246,11 @@ impl StagedDraft {
         }
     }
 
-    /// 原子替换解析后的目标以保留链接；最终读取和改名之间仍可能有外部写入。
+    /// 原子替换解析后的目标以保留链接；按需先留 `.v4.bak` 备份。
     fn replace(self, target: &Path) -> Result<SaveResult, DraftError> {
+        if self.backup_v4 {
+            backup_v4_file(target)?;
+        }
         #[cfg(unix)]
         {
             let existing =
@@ -190,6 +264,8 @@ impl StagedDraft {
         Ok(SaveResult::Saved {
             path: self.path,
             fingerprint: self.fingerprint,
+            version: self.version,
+            meta: self.meta,
         })
     }
 
@@ -242,15 +318,16 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, DraftError> {
     Ok(bytes)
 }
 
-/// 有界读取、解析并校验草稿；后台任务只返回文档内容和磁盘身份。
+/// 有界读取、解析并校验命例（兼容 v4 和 v5）；后台任务只返回文档内容、磁盘身份与版本号。
 pub(super) fn open_file(path: PathBuf) -> Result<Box<OpenedDraft>, DraftError> {
     let path = std::path::absolute(path).map_err(|error| DraftError::Path(error.kind()))?;
     let bytes = read_bytes(&path)?;
-    let draft: Draft = serde_json::from_slice(&bytes).map_err(DraftError::Decode)?;
+    let (content, version) = Draft::decode_bytes(&bytes)?;
     Ok(Box::new(OpenedDraft {
-        content: draft.decode_content()?,
+        content,
         path,
         fingerprint: blake3::hash(&bytes),
+        version,
     }))
 }
 

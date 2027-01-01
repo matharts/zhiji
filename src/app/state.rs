@@ -425,15 +425,15 @@ impl AppState {
             return;
         }
         let options = rune::FileDialogOptions {
-            title: crate::i18n::t("保存命盘草稿"),
+            title: crate::i18n::t("保存命例"),
             file_name: Some(
                 self.document_file_name()
                     .map(std::borrow::Cow::into_owned)
-                    .unwrap_or_else(|| format!("{}.ziwei", crate::i18n::t("命盘草稿"))),
+                    .unwrap_or_else(|| format!("{}.ziwei", crate::i18n::t("临时命例"))),
             ),
             ..Default::default()
         }
-        .filter(crate::i18n::t("命盘草稿"), &["ziwei"]);
+        .filter(crate::i18n::t("知几命例"), &["ziwei"]);
         tx.save_file(options, |state: &mut Self, answer, tx| {
             state.document.save_answer(answer, state.host.waker());
             state.save_preferences_during_exit_save();
@@ -456,10 +456,10 @@ impl AppState {
             return;
         }
         let options = rune::FileDialogOptions {
-            title: crate::i18n::t("打开命盘草稿"),
+            title: crate::i18n::t("打开命例"),
             ..Default::default()
         }
-        .filter(crate::i18n::t("命盘草稿"), &["ziwei"]);
+        .filter(crate::i18n::t("知几命例"), &["ziwei"]);
         tx.open_file(options, |state: &mut Self, answer, tx| {
             state.document.open_answer(answer, state.host.waker());
             state.wake_draft_feedback(tx);
@@ -476,6 +476,13 @@ impl AppState {
             tx.instant();
         }
         self.wake_draft_feedback(tx);
+    }
+
+    /// 确认升级 v4 命例格式，并显式决定是否先写同目录 `.v4.bak` 备份。
+    pub(crate) fn confirm_draft_upgrade(&mut self, backup: bool, tx: &mut Tx) {
+        self.document.confirm_upgrade(backup, self.host.waker());
+        self.wake_draft_feedback(tx);
+        tx.instant();
     }
 
     /// 取消当前草稿确认，不安装恢复结果。

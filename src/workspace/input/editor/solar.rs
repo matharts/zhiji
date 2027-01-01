@@ -195,11 +195,29 @@ impl InputEditor {
             }
             Err(_) => return self.fail(InputStatus::LocalTimeInvalid),
         };
-        self.finish(calculation::solar_input(
-            resolved,
-            longitude,
-            self.rules.late_zi_next,
-            self.draft.gender,
-        ))
+        let source = crate::session::CaseSource::Solar {
+            date_time: format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                clock.date.year(),
+                clock.date.month(),
+                clock.date.day(),
+                clock.time.hour(),
+                clock.time.minute(),
+                clock.time.second(),
+            ),
+            place: place.as_ref().map(|p| p.label.clone()),
+            timezone: Some(zone),
+            longitude: place.as_ref().map(|p| p.longitude),
+            late_zi_next: self.rules.late_zi_next,
+        };
+        self.finish_with_source(
+            calculation::solar_input(
+                resolved,
+                longitude,
+                self.rules.late_zi_next,
+                self.draft.gender,
+            ),
+            Some(source),
+        )
     }
 }

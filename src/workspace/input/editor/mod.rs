@@ -69,6 +69,7 @@ pub(crate) struct InputEditor {
         zhiji_calendar::ResolvedLocalTime,
     )>,
     last_result: Option<calculation::DerivedInput>,
+    last_source: Option<crate::session::CaseSource>,
     step: InputStep,
     reverse: ReverseSearch,
     waker: Option<Waker>,
@@ -113,6 +114,7 @@ impl InputEditor {
             zone_choice: None,
             fold_choice: None,
             last_result: None,
+            last_source: None,
             step: InputStep::Editing,
             reverse: ReverseSearch::default(),
             waker: None,
@@ -233,15 +235,22 @@ impl InputEditor {
         SubmitOutcome::Failed
     }
 
-    /// 成功时保存追溯结果并关闭面板，失败时保留草稿供修正。
-    fn finish(
+    /// 取走最近一次成功取数的来源记录，供工作区随排盘结果写入命例元信息。
+    pub(crate) fn take_last_source(&mut self) -> Option<crate::session::CaseSource> {
+        self.last_source.take()
+    }
+
+    /// 成功时保存追溯结果和来源记录并关闭面板，失败时保留草稿供修正。
+    fn finish_with_source(
         &mut self,
         result: Result<calculation::DerivedInput, calculation::DateInputError>,
+        source: Option<crate::session::CaseSource>,
     ) -> SubmitOutcome {
         match result {
             Ok(value) => {
                 let input = value.input;
                 self.last_result = Some(value);
+                self.last_source = source;
                 self.close();
                 SubmitOutcome::Applied(input)
             }

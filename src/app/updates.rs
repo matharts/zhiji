@@ -158,7 +158,7 @@ impl AppState {
         } else if (!self.updates.requested_wait() && self.document_modified())
             || self.workspace.has_pending_comment_edits()
         {
-            Some("草稿有未保存的修改")
+            Some("命例有未保存的修改")
         } else if self.updates.full_screen && !self.updates.requested_wait() {
             Some("窗口正在全屏显示")
         } else if self.updates.recently_used() {

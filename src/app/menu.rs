@@ -54,18 +54,18 @@ impl MenuState {
                 Some("cmd+q"),
                 AppState::request_quit,
             ),
-            file_item("new", "新建草稿", "cmd+n", |s, tx| {
+            file_item("new", "新建命例", "cmd+n", |s, tx| {
                 s.run_file_menu_command(AppState::request_new_draft, tx)
             }),
-            file_item("open", "打开草稿…", "cmd+o", |s, tx| {
+            file_item("open", "打开命例…", "cmd+o", |s, tx| {
                 s.run_file_menu_command(AppState::request_open_draft, tx)
             }),
             file_item(
                 "save",
                 if self.has_path {
-                    "保存草稿"
+                    "保存命例"
                 } else {
-                    "保存草稿…"
+                    "保存命例…"
                 },
                 "cmd+s",
                 |s, tx| s.run_file_menu_command(AppState::request_save_draft, tx),

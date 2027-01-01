@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>开源的紫微斗数桌面应用</strong><br>
-  排盘、看飞化，保存可编辑的草稿。
+  排盘、看飞化，保存可编辑的命例。
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@
 
 我做知几，是想让自己和同行在教学、学习和写文章时，有一款用得顺手的紫微斗数工具。设计从专业命理师平时怎么看盘、怎么讲盘、怎么记下判断出发。
 
-讲课时，点宫位讲四化，直接在盘上圈出正在讲的位置。自己学习时，把当时的判断和标注存进草稿，隔一段时间再从书签回看。写文章时，导出带标注的盘面，放在相应的讲解旁。
+讲课时，点宫位讲四化，直接在盘上圈出正在讲的位置。自己学习时，把当时的判断和标注存进命例，隔一段时间再从书签回看。写文章时，导出带标注的盘面，放在相应的讲解旁。
 
 ## 功能
 
@@ -111,7 +111,7 @@
     <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/notes-narrow-dark.webp">
     <source media="(max-width: 560px)" srcset="docs/images/readme/notes-narrow.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/notes-dark.webp">
-    <img src="docs/images/readme/notes.webp" width="100%" alt="知几的草稿批注界面，示例记录命宫化禄落在子女宫的天同。">
+    <img src="docs/images/readme/notes.webp" width="100%" alt="知几的命例批注界面，示例记录命宫化禄落在子女宫的天同。">
   </picture>
 </p>
 
@@ -126,16 +126,16 @@
     <source media="(max-width: 560px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/save-share-narrow-dark.webp">
     <source media="(max-width: 560px)" srcset="docs/images/readme/save-share-narrow.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/save-share-dark.webp">
-    <img src="docs/images/readme/save-share.webp" width="100%" alt="知几的更多操作菜单，可保存草稿或复制图片。演示中导出的 PNG 保留了天同旁的紫色圈画。">
+    <img src="docs/images/readme/save-share.webp" width="100%" alt="知几的更多操作菜单，可保存命例或复制图片。演示中导出的 PNG 保留了天同旁的紫色圈画。">
   </picture>
 </p>
 
-- **草稿** `.ziwei` 是可继续编辑的本地文件，保存排盘参数、盘面显示设置、配色、批注和标注。
+- **命例** `.ziwei` 是可继续编辑的本地文件，保存排盘参数、盘面显示设置、配色、批注、标注、元信息和可选的起盘来源记录。
 - **图片** 支持导出 1×、2×、3× 的 PNG，也能直接复制 2× 盘面图片。分享时可以先调整盘面内容和标注的显示。
 
 #### 本地数据与隐私
 
-首次保存时由你选择草稿位置。换电脑时，复制 `.ziwei` 文件，再在知几里选择「打开草稿」。想把原始出生时间、地点和换算方式一并留存，可以写进批注。
+首次保存时由你选择命例位置。换电脑时，复制 `.ziwei` 文件，再在知几里选择「打开命例」。通过日期取数或紫占生成的命例会记录可选的起盘来源信息（公历、农历、干支反推或紫占的原始信息）；重新打开时仍以排盘参数还原盘面。
 
 排盘、批注、保存和导出都在本机完成。检查或下载更新、打开 GitHub 反馈页需要联网。自动更新可在「设置 → 关于」中关闭。
 
@@ -152,7 +152,7 @@
 
 右侧面板可切换单列或双列，也可收起，为命盘留出更多空间。日间和夜晚外观、界面字号和盘面配色都可调整，界面与命盘可以分别选择简体或繁体。
 
-新建草稿、保存、导出图片和撤销标注都可以用快捷键。应用内置离线使用帮助与各平台的快捷键表。
+新建命例、保存、导出图片和撤销标注都可以用快捷键。应用内置离线使用帮助与各平台的快捷键表。
 
 ## 下载与反馈
 
