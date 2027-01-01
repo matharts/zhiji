@@ -8,30 +8,21 @@
 </p>
 
 <p align="center">
-  <a href="https://zhiji.0x219.com/download/#platform-macos">
-    <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="docs/images/readme/download-macos-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-dark.png">
-      <img src="docs/images/readme/download-macos.png" height="52" alt="下载 macOS 公开测试版（Apple 芯片或 Intel）">
-    </picture>
-  </a>
-  <a href="https://zhiji.0x219.com/download/#platform-windows">
-    <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="docs/images/readme/download-windows-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-dark.png">
-      <img src="docs/images/readme/download-windows.png" height="52" alt="下载 Windows 公开测试版（x64 安装程序）">
-    </picture>
-  </a>
-  <a href="https://zhiji.0x219.com/download/#platform-linux">
-    <picture>
-      <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-compact-dark.png">
-      <source media="(max-width: 690px)" srcset="docs/images/readme/download-linux-compact.png">
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-dark.png">
-      <img src="docs/images/readme/download-linux.png" height="52" alt="下载 Linux 公开测试版（AppImage 或 DEB）">
-    </picture>
-  </a>
+  <a href="https://zhiji.0x219.com/download/#platform-macos"><picture>
+    <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-compact-dark.png">
+    <source media="(max-width: 690px)" srcset="docs/images/readme/download-macos-compact.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-macos-dark.png">
+    <img src="docs/images/readme/download-macos.png" height="52" alt="下载 macOS 公开测试版（Apple 芯片或 Intel）"></picture></a>
+  <a href="https://zhiji.0x219.com/download/#platform-windows"><picture>
+    <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-compact-dark.png">
+    <source media="(max-width: 690px)" srcset="docs/images/readme/download-windows-compact.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-windows-dark.png">
+    <img src="docs/images/readme/download-windows.png" height="52" alt="下载 Windows 公开测试版（x64 安装程序）"></picture></a>
+  <a href="https://zhiji.0x219.com/download/#platform-linux"><picture>
+    <source media="(max-width: 690px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-compact-dark.png">
+    <source media="(max-width: 690px)" srcset="docs/images/readme/download-linux-compact.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/download-linux-dark.png">
+    <img src="docs/images/readme/download-linux.png" height="52" alt="下载 Linux 公开测试版（AppImage 或 DEB）"></picture></a>
 </p>
 
 <p align="center">
