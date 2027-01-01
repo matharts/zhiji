@@ -6,9 +6,9 @@ use crate::workspace::comments::Comment;
 use serde_json::json;
 use zhiji_core::Transformation;
 
-/// 验证显示与配色只通过 v4 字段名进入草稿。
+/// 验证显示与配色只通过固定字段名进入草稿。
 #[test]
-fn display_and_palette_have_fixed_v4_fields() {
+fn display_and_palette_have_fixed_fields() {
     let display = Display {
         laiyin: false,
         stem: true,
@@ -64,7 +64,7 @@ fn display_and_palette_have_fixed_v4_fields() {
 
 /// 验证全部墨色、线宽和标注种类使用约定的枚举拼写与数据形状。
 #[test]
-fn mark_enums_have_fixed_v4_encodings() {
+fn mark_enums_have_fixed_encodings() {
     for (ink, name) in [
         (Ink::Red, "Red"),
         (Ink::Orange, "Orange"),
@@ -139,9 +139,9 @@ fn mark_enums_have_fixed_v4_encodings() {
     }
 }
 
-/// 验证批注的保留字段只在约定条件下写出，并接受旧版缺省形状。
+/// 验证批注的保留字段只在约定条件下写出，并接受缺省形状。
 #[test]
-fn comment_optional_fields_keep_their_v4_defaults() {
+fn comment_optional_fields_keep_their_defaults() {
     let comment = Comment {
         position: [10.0, 20.0],
         title: "主题".into(),
@@ -183,26 +183,22 @@ fn comment_optional_fields_keep_their_v4_defaults() {
     assert!(decoded.visible);
 }
 
-/// 验证历史 v4 样例使用当前顶层字段，并保留文档化的缺省省略。
+/// 验证合成样例使用当前顶层字段，不含 version，并保留缺省省略。
 #[test]
-fn checked_in_v4_fixture_matches_the_documented_shape() {
-    let document: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../fixtures/draft/v4-before-validation.ziwei"
-    ))
-    .unwrap();
+fn checked_in_sample_fixture_matches_the_current_shape() {
+    let document: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../fixtures/draft/sample.ziwei")).unwrap();
     let fields = document
         .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
         .collect::<Vec<_>>();
-    for field in [
-        "version", "input", "display", "palette", "flying", "marks", "visible",
-    ] {
+    for field in ["input", "display", "palette", "flying", "marks", "visible"] {
         assert!(fields.contains(&field), "missing top-level field {field}");
     }
-    assert_eq!(fields.len(), 7);
-    assert_eq!(document["version"], 4);
+    assert_eq!(fields.len(), 6);
+    assert!(document.get("version").is_none());
     assert!(document["display"].get("self_direction").is_none());
     assert!(document.get("comments").is_none());
     assert_eq!(document["palette"]["colors"][0], json!([34, 139, 34]));
@@ -215,7 +211,7 @@ fn checked_in_v4_fixture_matches_the_documented_shape() {
 
 /// 验证未知字段与未知枚举值在格式层被拒绝。
 #[test]
-fn v4_rejects_unrecorded_fields_and_enum_names() {
+fn format_rejects_unrecorded_fields_and_enum_names() {
     assert!(
         serde_json::from_value::<DraftComment>(json!({
             "position": [1.0, 2.0], "title": "题", "body": "", "extra": true
@@ -246,7 +242,7 @@ fn v4_rejects_unrecorded_fields_and_enum_names() {
 
 /// 验证文档列出的必需字段缺失时在格式层失败。
 #[test]
-fn v4_rejects_missing_required_fields() {
+fn format_rejects_missing_required_fields() {
     assert!(
         serde_json::from_value::<DraftComment>(json!({
             "title": "题", "body": ""

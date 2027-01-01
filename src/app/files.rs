@@ -286,12 +286,12 @@ impl AppState {
         }
     }
 
-    /// 确认打开后先安装文档，再提交与实际工作区一致的文件身份、格式版本和保存基线。
+    /// 确认打开后先安装文档，再提交与实际工作区一致的文件身份和保存基线。
     pub(super) fn install_opened_draft(&mut self, draft: OpenedDraft, tx: &mut Tx) {
-        let (content, path, fingerprint, version) = draft.into_parts();
+        let (content, path, fingerprint) = draft.into_parts();
         self.workspace.restore(content);
         self.document
-            .accept_opened(path, fingerprint, version, self.workspace.draft_snapshot());
+            .accept_opened(path, fingerprint, self.workspace.draft_snapshot());
         self.tasks.export.clear_finished();
         tx.animated();
     }

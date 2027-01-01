@@ -99,7 +99,7 @@ GitHub 正式 Release 资产齐全后，在 `main` 手动运行 [Website 工作�
 
 [静态网站配置](https://cloud.tencent.com/document/product/436/32670) · [自定义源站域名](https://cloud.tencent.com/document/product/436/36638) · [CAM 用户策略](https://cloud.tencent.com/document/product/436/68280)
 
-## 草稿兼容与诊断
+## 命例与诊断
 
 现场反馈可在「设置 → 关于」打开诊断日志。默认日志只记录结构化事件、失败阶段和错误类别；显式指定 `ZHIJI_DIAGNOSTICS` 后保存的详细日志仍可能含私人信息，分享前应检查。
 

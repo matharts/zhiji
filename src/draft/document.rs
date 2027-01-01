@@ -1,4 +1,4 @@
-//! 版本化草稿数据、格式校验及工作区内容转换。
+//! 命例数据、格式校验及工作区内容转换。
 
 use serde::{Deserialize, Serialize};
 use zhiji_core::{Branch, Gender, Input, Month, StarId, Stem};
@@ -15,13 +15,9 @@ use crate::workspace::{DraftSnapshot, RestoreError, ValidatedWorkspaceContent, W
 use super::error::DraftError;
 use super::format::{DraftComment, DraftDisplay, DraftMark, DraftMeta, DraftPalette};
 
-pub(super) const V4_VERSION: u32 = 4;
-pub(super) const VERSION: u32 = 5;
-
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Draft {
-    pub(super) version: u32,
     #[serde(default, skip_serializing_if = "DraftMeta::is_empty")]
     pub(super) meta: DraftMeta,
     pub(super) input: DraftInput,
@@ -34,21 +30,6 @@ pub(super) struct Draft {
     pub(super) comments: Vec<DraftComment>,
 }
 
-/// 严格匹配历史 v4 形状，确保旧文件读入时仍拒绝未知字段。
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct DraftV4 {
-    pub(super) version: u32,
-    pub(super) input: DraftInput,
-    pub(super) display: DraftDisplay,
-    pub(super) palette: DraftPalette,
-    pub(super) flying: Option<DraftFlying>,
-    pub(super) marks: Vec<DraftMark>,
-    pub(super) visible: bool,
-    #[serde(default)]
-    pub(super) comments: Vec<DraftComment>,
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DraftFlying {
@@ -56,8 +37,8 @@ pub(super) struct DraftFlying {
     pub(super) stars: [String; 4],
 }
 
-/// v4 固定保存这 15 颗星的原拼写。界面用字在绘制时处理。
-const V4_FLYING_NAMES: [(StarId, &str); 15] = [
+/// 固定保存这 15 颗星的原拼写。界面用字在绘制时处理。
+const FLYING_NAMES: [(StarId, &str); 15] = [
     (StarId::Ziwei, "紫微"),
     (StarId::Tianji, "天機"),
     (StarId::Taiyang, "太陽"),
@@ -91,11 +72,11 @@ pub(super) struct DraftInput {
 }
 
 impl DraftFlying {
-    /// 校验飞宫地支和 v4 的四化星名，保留文件中的四化顺序。
+    /// 校验飞宫地支和四化星名，保留文件中的四化顺序。
     fn decode(&self) -> Result<Flying, DraftError> {
         let branch = Branch::from_index(self.branch).ok_or(DraftError::InvalidFlyingBranch)?;
         let [Some(lu), Some(quan), Some(ke), Some(ji)] = self.stars.each_ref().map(|name| {
-            V4_FLYING_NAMES
+            FLYING_NAMES
                 .iter()
                 .find_map(|(star, stored)| (*stored == name).then_some(*star))
         }) else {
@@ -113,8 +94,8 @@ impl From<Flying> for DraftFlying {
         Self {
             branch: flying.branch.index(),
             stars: flying.stars.map(|id| {
-                // 保存前校验会按 v4 星名表拒绝本格式未定义的星曜。
-                V4_FLYING_NAMES
+                // 保存前校验会按星名表拒绝本格式未定义的星曜。
+                FLYING_NAMES
                     .iter()
                     .find_map(|(star, name)| (*star == id).then_some(*name))
                     .unwrap_or_else(|| id.reference_name())
@@ -176,7 +157,7 @@ impl TryFrom<DraftInput> for Input {
 }
 
 impl Draft {
-    /// 消费已冻结工作区内容并附加当前命例格式版本。
+    /// 消费已冻结工作区内容并生成命例磁盘文档。
     #[cfg(test)]
     pub(super) fn from_snapshot(snapshot: DraftSnapshot) -> Self {
         let WorkspaceContent {
@@ -190,7 +171,6 @@ impl Draft {
             comments,
         } = snapshot.into_content();
         Self {
-            version: VERSION,
             meta: meta.into(),
             input: (&input).into(),
             display: display.into(),
@@ -202,7 +182,7 @@ impl Draft {
         }
     }
 
-    /// 构造带编号与时间戳的 v5 磁盘文档，并返回应同步到基线与会话的元信息。
+    /// 构造带编号与时间戳的磁盘文档，并返回应同步到基线与会话的元信息。
     /// `fork_identity` 为真时（另存为新路径）总是分配新的编号与创建时间。
     pub(super) fn from_snapshot_stamped(
         snapshot: DraftSnapshot,
@@ -217,7 +197,6 @@ impl Draft {
         }
         let stamped_meta = content.meta.clone();
         let draft = Self {
-            version: VERSION,
             meta: content.meta.into(),
             input: (&content.input).into(),
             display: content.display.into(),
@@ -236,48 +215,14 @@ impl Draft {
         Self::from_snapshot(DraftSnapshot::for_test(session, marking))
     }
 
-    /// 按原始字节中的版本号分别用 v4 或 v5 严格解析，返回校验后内容与原始版本号。
-    pub(super) fn decode_bytes(
-        bytes: &[u8],
-    ) -> Result<(ValidatedWorkspaceContent, u32), DraftError> {
-        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(DraftError::Decode)?;
-        let version = value
-            .get("version")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok());
-        match version {
-            Some(V4_VERSION) => {
-                let v4: DraftV4 = serde_json::from_value(value).map_err(DraftError::Decode)?;
-                if v4.version != V4_VERSION {
-                    return Err(DraftError::UnsupportedVersion(v4.version));
-                }
-                let draft = Self {
-                    version: VERSION,
-                    meta: DraftMeta::default(),
-                    input: v4.input,
-                    display: v4.display,
-                    palette: v4.palette,
-                    flying: v4.flying,
-                    marks: v4.marks,
-                    visible: v4.visible,
-                    comments: v4.comments,
-                };
-                Ok((draft.decode_content()?, V4_VERSION))
-            }
-            Some(VERSION) => {
-                let v5: Self = serde_json::from_value(value).map_err(DraftError::Decode)?;
-                Ok((v5.decode_content()?, VERSION))
-            }
-            Some(other) => Err(DraftError::UnsupportedVersion(other)),
-            None => Err(DraftError::Decode(
-                serde_json::from_slice::<Self>(bytes).expect_err("missing or invalid version"),
-            )),
-        }
+    /// 严格按最新磁盘结构解析并校验命例字节。
+    pub(super) fn decode_bytes(bytes: &[u8]) -> Result<ValidatedWorkspaceContent, DraftError> {
+        let draft: Self = serde_json::from_slice(bytes).map_err(DraftError::Decode)?;
+        draft.decode_content()
     }
 
-    /// 保存前校验版本、元信息、标注、批注、年干支及飞宫，避免写出无法恢复的文件。
+    /// 保存前校验元信息、标注、批注、年干支及飞宫，避免写出无法恢复的文件。
     pub(super) fn validate_for_save(&self) -> Result<(), DraftError> {
-        self.check_version()?;
         let meta: CaseMeta = self.meta.clone().into();
         meta.validate().map_err(DraftError::Meta)?;
         comments::validate_fields(self.comments.iter().map(|comment| {
@@ -304,7 +249,6 @@ impl Draft {
 
     /// 解码并校验完整的文档内容，供工作区在用户确认后应用。
     pub(super) fn decode_content(self) -> Result<ValidatedWorkspaceContent, DraftError> {
-        self.check_version()?;
         let marks =
             ValidatedMarks::try_from(self.marks.into_iter().map(Into::into).collect::<Vec<_>>())
                 .map_err(DraftError::Annotations)?;
@@ -327,15 +271,6 @@ impl Draft {
             RestoreError::Comments(message) => DraftError::Comments(message),
             RestoreError::Annotations(error) => DraftError::Annotations(error),
         })
-    }
-
-    /// 写入只接受当前文件格式 v5。
-    fn check_version(&self) -> Result<(), DraftError> {
-        if self.version == VERSION {
-            Ok(())
-        } else {
-            Err(DraftError::UnsupportedVersion(self.version))
-        }
     }
 
     /// 保留未选飞宫，对已保存值按同一规则进行校验。

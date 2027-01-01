@@ -1,4 +1,4 @@
-//! 命例 `.ziwei` v4/v5 的磁盘结构；运行时类型只通过显式转换进入或离开这一层。
+//! 命例 `.ziwei` 的磁盘结构；运行时类型只通过显式转换进入或离开这一层。
 
 use serde::{Deserialize, Serialize};
 use zhiji_core::Transformation;
@@ -334,7 +334,7 @@ pub(super) struct DraftComment {
     pub(super) visible: bool,
 }
 
-/// 批注可见性缺省为显示，兼容旧草稿。
+/// 批注可见性缺省为显示。
 fn visible() -> bool {
     true
 }

@@ -78,7 +78,6 @@ pub(crate) enum AnnotationFailure {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DraftFailure {
-    UnsupportedVersion(u32),
     Path(io::ErrorKind),
     Read(io::ErrorKind),
     Write(io::ErrorKind),
@@ -209,9 +208,6 @@ impl DraftFailure {
     /// 输出草稿失败阶段和可枚举原因，不复制文件或标注内容。
     fn line(self) -> String {
         match self {
-            Self::UnsupportedVersion(version) => {
-                format!("unsupported_version version={version}")
-            }
             Self::Path(kind) => format!("path kind={kind:?}"),
             Self::Read(kind) => format!("read kind={kind:?}"),
             Self::Write(kind) => format!("write kind={kind:?}"),

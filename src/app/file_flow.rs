@@ -473,14 +473,7 @@ impl FileFlow {
         closing.copy_completed |= events.copy_completed;
         let draft = match (events.draft_failed, confirmation) {
             (true, _)
-            | (
-                _,
-                Some(
-                    Confirmation::ReplaceFile(_)
-                    | Confirmation::ExternalChange(_)
-                    | Confirmation::UpgradeFormat(_),
-                ),
-            ) => {
+            | (_, Some(Confirmation::ReplaceFile(_) | Confirmation::ExternalChange(_))) => {
                 self.closing = None;
                 DraftDuringClose::Reopen
             }

@@ -37,7 +37,7 @@ fn current_save_detects_an_external_write_after_staging() {
         let (resume, notify_resume) = mpsc::channel();
         let worker_path = path.clone();
         let worker = scope.spawn(move || {
-            let draft = stage_draft(draft, worker_path, None, false).unwrap();
+            let draft = stage_draft(draft, worker_path, None).unwrap();
             staged.send(()).unwrap();
             notify_resume.recv().unwrap();
             draft.submit(Some(expected)).unwrap()

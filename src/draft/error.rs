@@ -8,7 +8,6 @@ use crate::diagnostics::{AnnotationFailure, DraftFailure, SerializationFailure};
 
 #[derive(Debug)]
 pub(super) enum DraftError {
-    UnsupportedVersion(u32),
     TooLarge,
     InvalidInput,
     BirthPair,
@@ -45,7 +44,6 @@ impl DraftError {
     /// 在操作反馈处说明失败原因，保留读写场景各自的处理提示。
     pub(super) fn message(&self, operation: WorkKind) -> String {
         let detail = match self {
-            Self::UnsupportedVersion(_) => "不支持此命例版本",
             Self::TooLarge if operation == WorkKind::Save => {
                 return format!(
                     "命例超过 {} MiB。请删减文字或笔画后重试，隐藏批注也计入。",
@@ -95,7 +93,6 @@ impl DraftError {
     /// 只交付失败阶段和可枚举类别，避免路径、文件内容或异常载荷进入默认日志。
     pub(super) fn diagnostic(&self) -> DraftFailure {
         match self {
-            Self::UnsupportedVersion(version) => DraftFailure::UnsupportedVersion(*version),
             Self::Path(kind) => DraftFailure::Path(*kind),
             Self::Read(kind) => DraftFailure::Read(*kind),
             Self::Write(kind) => DraftFailure::Write(*kind),

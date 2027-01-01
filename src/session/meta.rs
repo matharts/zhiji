@@ -49,7 +49,7 @@ pub(crate) enum CaseSource {
     },
 }
 
-/// 随 `.ziwei` v5 持久化的命例元信息；缺省时视为空白命例。
+/// 随 `.ziwei` 持久化的命例元信息；缺省时视为空白命例。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CaseMeta {
     pub(crate) id: Option<String>,
@@ -62,18 +62,6 @@ pub(crate) struct CaseMeta {
 }
 
 impl CaseMeta {
-    /// 判断全部元信息是否为空，供序列化的省略优化及默认状态判定复用。
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.id.is_none()
-            && self.title.is_empty()
-            && self.note.is_empty()
-            && self.tags.is_empty()
-            && self.created_at.is_none()
-            && self.updated_at.is_none()
-            && self.source.is_none()
-    }
-
     /// 校验元信息与来源字段的边界和合法性，拒绝异常大文本或非法数值。
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
         if let Some(id) = &self.id
@@ -105,7 +93,7 @@ impl CaseMeta {
         Ok(())
     }
 
-    /// 保存为 v5 时补齐稳定编号和时间戳，并保持已有创建时间不变。
+    /// 保存时补齐稳定编号和时间戳，并保持已有创建时间不变。
     pub(crate) fn stamp_for_save(&mut self, now_unix: u64) {
         if self.id.is_none() {
             self.id = generate_id();

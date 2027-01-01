@@ -14,7 +14,7 @@ mise exec -- node tools/verify.ts --help
 
 ## 基准与样例
 
-参考数据来自固定版本的独立排盘实现，草稿样例来自已存档的旧版应用。只有行为有意改变时才更新受影响的基准，并审阅新旧差异。
+参考数据来自固定版本的独立排盘实现，命例样例随当前磁盘格式维护。只有行为有意改变时才更新受影响的基准，并审阅新旧差异。
 
 [排盘参考](../tests/fixtures/simulator/README.md) · [草稿样例](../tests/fixtures/draft/README.md) · [视觉基准](../tests/fixtures/visual/README.md)
 

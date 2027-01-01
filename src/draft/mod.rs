@@ -22,7 +22,7 @@ pub(crate) use file::OpenedDraft;
 use file::SaveResult;
 #[cfg(test)]
 use file::save_checked;
-use file::{open_file, save_checked_with_options};
+use file::{open_file, save_checked_with_meta};
 
 const SUCCESS_FEEDBACK: Duration = Duration::from_secs(3);
 const FAILURE_FEEDBACK: Duration = Duration::from_secs(8);
@@ -47,11 +47,6 @@ enum Pending {
         snapshot: DraftSnapshot,
         overwrite: Box<file::Overwrite>,
     },
-    UpgradeV4 {
-        snapshot: DraftSnapshot,
-        path: PathBuf,
-        expected: blake3::Hash,
-    },
     OpenDraft(Box<OpenedDraft>),
 }
 
@@ -69,7 +64,6 @@ pub(crate) enum Confirmation<'a> {
     ReplaceFile(&'a Path),
     ReplaceSession,
     ExternalChange(&'a Path),
-    UpgradeFormat(&'a Path),
 }
 
 /// 一次草稿保存的最终结果；等待覆盖确认时仍未完成。
@@ -105,7 +99,6 @@ pub(crate) struct DraftState {
     pending: Option<Pending>,
     path: Option<PathBuf>,
     fingerprint: Option<blake3::Hash>,
-    file_version: Option<u32>,
     baseline: Option<DraftSnapshot>,
     saved_meta: Option<crate::session::CaseMeta>,
     save_outcome: Option<SaveOutcome>,
@@ -148,13 +141,7 @@ impl DraftState {
         self.saved_meta.take()
     }
 
-    /// 返回当前已打开文件的格式版本（临时命例为空）。
-    #[cfg(test)]
-    pub(crate) fn file_version(&self) -> Option<u32> {
-        self.file_version
-    }
-
-    /// 有路径和指纹且空闲时直接保存冻结快照；v4 文件先请求升级确认。
+    /// 有路径和指纹且空闲时直接保存冻结快照。
     pub(crate) fn save_current(&mut self, snapshot: DraftSnapshot, wake: Option<Waker>) -> bool {
         if self.is_busy() {
             return false;
@@ -163,15 +150,7 @@ impl DraftState {
             return false;
         };
         self.prepare_save_feedback();
-        if self.file_version == Some(document::V4_VERSION) {
-            self.pending = Some(Pending::UpgradeV4 {
-                snapshot,
-                path,
-                expected,
-            });
-            return true;
-        }
-        self.save_to(snapshot, path, Some(expected), false, false, wake);
+        self.save_to(snapshot, path, Some(expected), false, wake);
         true
     }
 
@@ -186,18 +165,16 @@ impl DraftState {
         }
     }
 
-    /// 工作区应用成功后提交文件身份和格式版本，并以实际安装的内容作为干净基线。
+    /// 工作区应用成功后提交文件身份，并以实际安装的内容作为干净基线。
     pub(crate) fn accept_opened(
         &mut self,
         path: PathBuf,
         fingerprint: blake3::Hash,
-        version: u32,
         baseline: DraftSnapshot,
     ) {
         self.baseline = Some(baseline);
         self.path = Some(path);
         self.fingerprint = Some(fingerprint);
-        self.file_version = Some(version);
         self.saved_meta = None;
         self.set_feedback(FeedbackKind::Success, "命例已打开".into(), false);
     }
@@ -322,7 +299,6 @@ impl DraftState {
         snapshot: DraftSnapshot,
         path: PathBuf,
         expected: Option<blake3::Hash>,
-        backup_v4: bool,
         fork_identity: bool,
         wake: Option<Waker>,
     ) {
@@ -333,7 +309,7 @@ impl DraftState {
                 crate::session::meta_unix_now(),
                 fork_identity,
             );
-            save_checked_with_options(draft, path, expected, Some(meta), backup_v4)
+            save_checked_with_meta(draft, path, expected, Some(meta))
         });
     }
 
@@ -386,18 +362,16 @@ impl DraftState {
         true
     }
 
-    /// 成功时更新文件基线、格式版本及同步元信息，遇到冲突则交给覆盖确认。
+    /// 成功时更新文件基线及同步元信息，遇到冲突则交给覆盖确认。
     fn finish_save(&mut self, snapshot: DraftSnapshot, result: Result<SaveResult, DraftError>) {
         match result {
             Ok(SaveResult::Saved {
                 path,
                 fingerprint,
-                version,
                 meta,
             }) => {
                 self.path = Some(path);
                 self.fingerprint = Some(fingerprint);
-                self.file_version = Some(version);
                 self.baseline = Some(match &meta {
                     Some(stamped) => snapshot.with_meta(stamped.clone()),
                     None => snapshot,
@@ -420,7 +394,7 @@ impl DraftState {
         }
     }
 
-    /// 将内部待确认状态映射为文件覆盖、外部修改、格式升级或会话替换类型。
+    /// 将内部待确认状态映射为文件覆盖、外部修改或会话替换类型。
     pub(crate) fn confirmation(&self) -> Option<Confirmation<'_>> {
         match &self.pending {
             Some(Pending::ReplaceFile { overwrite, .. }) if overwrite.external => {
@@ -429,7 +403,6 @@ impl DraftState {
             Some(Pending::ReplaceFile { overwrite, .. }) => {
                 Some(Confirmation::ReplaceFile(overwrite.path()))
             }
-            Some(Pending::UpgradeV4 { path, .. }) => Some(Confirmation::UpgradeFormat(path)),
             Some(Pending::OpenDraft(_)) => Some(Confirmation::ReplaceSession),
             _ => None,
         }
@@ -486,7 +459,7 @@ impl DraftState {
             .path
             .as_ref()
             .is_some_and(|current| current != &normalized);
-        self.save_to(snapshot, path, None, false, fork_identity, wake);
+        self.save_to(snapshot, path, None, fork_identity, wake);
     }
     /// 处理当前打开面板结果，读取和校验成功前保留原会话。
     pub(crate) fn open_answer(
@@ -511,13 +484,10 @@ impl DraftState {
         };
         self.start_open(path, wake);
     }
-    /// 执行当前确认：覆盖或升级交给后台，接受已校验文档时移交打开结果。
+    /// 执行当前确认：覆盖交给后台，接受已校验文档时移交打开结果。
     pub(crate) fn confirm(&mut self, accept: bool, wake: Option<Waker>) -> Option<OpenedDraft> {
         match self.pending.take_if(|pending| {
-            matches!(
-                pending,
-                Pending::ReplaceFile { .. } | Pending::UpgradeV4 { .. } | Pending::OpenDraft(_)
-            )
+            matches!(pending, Pending::ReplaceFile { .. } | Pending::OpenDraft(_))
         })? {
             Pending::ReplaceFile {
                 snapshot,
@@ -530,36 +500,9 @@ impl DraftState {
                 }
                 None
             }
-            Pending::UpgradeV4 {
-                snapshot,
-                path,
-                expected,
-            } => {
-                if accept {
-                    self.save_to(snapshot, path, Some(expected), true, false, wake);
-                } else {
-                    self.save_outcome = Some(SaveOutcome::Cancelled);
-                }
-                None
-            }
             Pending::OpenDraft(draft) if accept => Some(*draft),
             _ => None,
         }
-    }
-
-    /// 确认升级 v4 格式并显式选择是否先写入 `.v4.bak` 备份。
-    pub(crate) fn confirm_upgrade(&mut self, backup: bool, wake: Option<Waker>) {
-        let Some(Pending::UpgradeV4 {
-            snapshot,
-            path,
-            expected,
-        }) = self
-            .pending
-            .take_if(|pending| matches!(pending, Pending::UpgradeV4 { .. }))
-        else {
-            return;
-        };
-        self.save_to(snapshot, path, Some(expected), backup, false, wake);
     }
     /// 保留最终失败类别，分别生成操作反馈和脱敏诊断。
     fn fail(&mut self, kind: WorkKind, error: DraftError) {
@@ -592,7 +535,6 @@ impl DraftState {
             Ok(SaveResult::Saved {
                 path: PathBuf::from("test.ziwei"),
                 fingerprint: blake3::hash(b"test"),
-                version: document::VERSION,
                 meta: None,
             })
         });
