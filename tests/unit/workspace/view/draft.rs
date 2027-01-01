@@ -565,8 +565,8 @@ fn invalid_draft_does_not_replace_current_workspace() {
     runtime.resolve_file_dialog(Some(path.clone())).unwrap();
     wait_draft(&mut runtime);
     let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let mut old_version = file.clone();
-    old_version["version"] = serde_json::json!(1);
+    let mut legacy_version_field = file.clone();
+    legacy_version_field["version"] = serde_json::json!(4);
     let mut wrong_pair = file.clone();
     wrong_pair["input"]["branch"] = serde_json::json!(1);
     let mut unknown_mark_field = file;
@@ -578,7 +578,7 @@ fn invalid_draft_does_not_replace_current_workspace() {
     let chart = runtime.state.session().chart().clone();
     let marks = runtime.state.workspace.marking.marks().to_vec();
     assert!(!marks.is_empty());
-    for invalid in [old_version, wrong_pair, unknown_mark_field] {
+    for invalid in [legacy_version_field, wrong_pair, unknown_mark_field] {
         std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
         tap(&mut runtime, "mark-more");
         tap(&mut runtime, "draft-open");

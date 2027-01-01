@@ -1,10 +1,10 @@
-//! v4 草稿、窗口命中和离屏输出共用的命盘坐标。
+//! 命例草稿、窗口命中和离屏输出共用的命盘坐标。
 
 use rune::{PointerEvent, PointerPress};
 
 pub(crate) const SIZE: f32 = 660.0;
 
-/// 未缩放的命盘点，与 v4 草稿和标注几何使用的点位一致。
+/// 未缩放的命盘点，与命例标注几何使用的点位一致。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChartPoint([f32; 2]);
 

@@ -478,13 +478,6 @@ impl AppState {
         self.wake_draft_feedback(tx);
     }
 
-    /// 确认升级 v4 命例格式，并显式决定是否先写同目录 `.v4.bak` 备份。
-    pub(crate) fn confirm_draft_upgrade(&mut self, backup: bool, tx: &mut Tx) {
-        self.document.confirm_upgrade(backup, self.host.waker());
-        self.wake_draft_feedback(tx);
-        tx.instant();
-    }
-
     /// 取消当前草稿确认，不安装恢复结果。
     pub(crate) fn cancel_draft_confirmation(&mut self) {
         self.document.confirm(false, self.host.waker());

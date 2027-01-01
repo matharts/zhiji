@@ -35,7 +35,7 @@ export function verifyNative(
     }
     run(['swiftc', ...swiftFlags, launcher, source, '-o', binary], env);
     const args = [binary, executable];
-    if (name === 'file-open') args.push(join(root, 'tests/fixtures/draft/v4-before-validation.ziwei'));
+    if (name === 'file-open') args.push(join(root, 'tests/fixtures/draft/sample.ziwei'));
     run(args, env);
   }
   console.log(`Desktop native macOS checks passed: ${selected.join(', ')}.`);

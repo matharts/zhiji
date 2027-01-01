@@ -364,7 +364,6 @@ fn attach_modal_dialogs(root: El, state: &AppState, cx: &mut Cx<AppState>) -> El
                 AppState::confirm_draft,
                 AppState::cancel_draft_confirmation,
                 AppState::save_conflict_as,
-                AppState::confirm_draft_upgrade,
             ),
             comments::dialog::<AppState>(&state.workspace),
             crate::workspace::input::render(state, cx),

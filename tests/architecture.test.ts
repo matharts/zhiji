@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -15,12 +14,6 @@ import {
 import { serializeGuide } from '../tools/guide-structure.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-
-test('独立保存的历史 v4 草稿保持原始字节', () => {
-  const bytes = readFileSync(join(root, 'tests/fixtures/draft/v4-before-validation.ziwei'));
-  assert.equal(createHash('sha256').update(bytes).digest('hex'),
-    '3c807b8970bd3ed5adf606f1490de008ca54ad00ec5246d2648822a4fef61ea6');
-});
 
 /** 枚举明确受约束的生产目录；模块外置的单元测试不在检查范围内。 */
 function* sources(directory: string): Generator<string> {
