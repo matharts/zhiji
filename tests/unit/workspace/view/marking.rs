@@ -814,7 +814,7 @@ fn annotation_is_accessible_and_can_be_moved_from_the_keyboard() {
     assert_eq!(object.label.as_deref(), Some("第1个矩形标注"));
     assert!(runtime.accessibility_action(
         "annotation-object-0",
-        rune::accesskit::Action::Focus,
+        rune::rune_a11y::Action::Focus,
         None
     ));
     runtime.frame(0.0);
@@ -855,7 +855,7 @@ fn accessible_text_can_be_reopened_with_enter() {
     runtime.frame(0.0);
     assert!(runtime.accessibility_action(
         "annotation-object-0",
-        rune::accesskit::Action::Focus,
+        rune::rune_a11y::Action::Focus,
         None
     ));
     runtime.frame(0.0);
@@ -1477,7 +1477,7 @@ fn draft_menu_saves_and_restores_chart_and_editable_annotations() {
 #[test]
 /// 验证各文字和字重使用的内嵌字体及有效字形。
 fn representative_text_uses_expected_embedded_faces() {
-    use parley::PositionedLayoutItem;
+    use rune::text::PositionedItem;
     let _language = crate::fonts::language_scope(crate::fonts::DEFAULT_LANGUAGE);
     assert_eq!(
         crate::fonts::FONTS.families.0.split(',').next(),
@@ -1497,12 +1497,12 @@ fn representative_text_uses_expected_embedded_faces() {
         let layout = text.layout_rich(sample, &[], zhiji_ui::font(16.0, weight), 1.0, None);
         let mut faces = Vec::new();
         for item in layout.lines().flat_map(|line| line.items()) {
-            if let PositionedLayoutItem::GlyphRun(run) = item {
+            if let PositionedItem::GlyphRun(run) = item {
                 faces.push(
                     crate::fonts::FONTS
                         .files
                         .iter()
-                        .position(|face| run.run().font().data.as_ref() == *face)
+                        .position(|face| run.run().font().blob.as_ref() == *face)
                         .expect("文字应使用内嵌字体"),
                 );
                 assert!(
@@ -1533,7 +1533,7 @@ fn chinese_font_exposes_regional_locale_variants() {
             .lines()
             .flat_map(|line| line.items())
             .filter_map(|item| match item {
-                parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+                rune::text::PositionedItem::GlyphRun(run) => Some(run),
                 _ => None,
             })
             .flat_map(|run| run.glyphs().map(|glyph| glyph.id).collect::<Vec<_>>())
@@ -1553,7 +1553,7 @@ fn chinese_font_exposes_regional_locale_variants() {
 #[test]
 /// 验证标注菜单和草稿对话框使用内嵌字体。
 fn marking_menus_and_draft_dialog_use_the_embedded_faces() {
-    use parley::PositionedLayoutItem;
+    use rune::text::PositionedItem;
     let _language = crate::fonts::language_scope(crate::fonts::DEFAULT_LANGUAGE);
     let mut text = crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE);
     for (label, weight, face) in [
@@ -1576,10 +1576,10 @@ fn marking_menus_and_draft_dialog_use_the_embedded_faces() {
         let mut runs = 0;
         for line in layout.lines() {
             for item in line.items() {
-                if let PositionedLayoutItem::GlyphRun(run) = item {
+                if let PositionedItem::GlyphRun(run) = item {
                     runs += 1;
                     assert!(
-                        run.run().font().data.as_ref() == crate::fonts::FONTS.files[face],
+                        run.run().font().blob.as_ref() == crate::fonts::FONTS.files[face],
                         "system font fallback in menu label {label:?}"
                     );
                     assert!(
@@ -1596,7 +1596,7 @@ fn marking_menus_and_draft_dialog_use_the_embedded_faces() {
 #[test]
 /// 验证动态简繁中文标注使用内嵌字体。
 fn annotation_text_uses_embedded_font_for_dynamic_chinese() {
-    use parley::PositionedLayoutItem;
+    use rune::text::PositionedItem;
     let _language = crate::fonts::language_scope(crate::fonts::DEFAULT_LANGUAGE);
     let mut text = crate::fonts::text_system(crate::fonts::DEFAULT_LANGUAGE);
     let layout = text.layout_rich(
@@ -1609,13 +1609,13 @@ fn annotation_text_uses_embedded_font_for_dynamic_chinese() {
     let mut count = 0;
     for line in layout.lines() {
         for item in line.items() {
-            if let PositionedLayoutItem::GlyphRun(run) = item {
+            if let PositionedItem::GlyphRun(run) = item {
                 count += 1;
                 assert!(
                     crate::fonts::FONTS
                         .files
                         .iter()
-                        .any(|face| run.run().font().data.as_ref() == *face),
+                        .any(|face| run.run().font().blob.as_ref() == *face),
                     "标注文字使用了系统字体"
                 );
                 assert!(run.glyphs().all(|glyph| glyph.id != 0), "标注文字存在缺字");

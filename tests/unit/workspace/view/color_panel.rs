@@ -41,7 +41,7 @@ fn seal_presets_and_custom_color_are_independent_of_the_draft() {
     assert_eq!(appearance.preset(), None);
     assert_eq!(appearance.colors(false).surface, custom);
     assert_eq!(appearance.colors(true).surface, custom);
-    assert!(runtime.accessibility_action("seal-custom", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("seal-custom", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
@@ -185,7 +185,7 @@ fn color_panel_opens_with_keyboard_and_escape_closes_it() {
     );
     runtime.on_key = Some(on_key);
     runtime.frame(0.0);
-    assert!(runtime.accessibility_action("color-0", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("color-0", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),
         mods: Mods::default(),

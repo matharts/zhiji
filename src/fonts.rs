@@ -62,7 +62,7 @@ pub(crate) fn language_scope(language: &'static str) -> LanguageScope {
 /// 创建测试和离屏绘制使用的中文字体系统；调用方负责用语言作用域固定全局状态。
 pub(crate) fn text_system(language: &str) -> rune::text::TextSystem {
     let mut text = rune::text::TextSystem::new(FONTS.files, FONTS.families);
-    text.set_language(parley::fontique::Language::parse(language).ok());
+    text.set_language(rune::text::Language::parse(language).ok());
     text
 }
 
@@ -86,7 +86,7 @@ mod tests {
     }
 
     /// 在给定语言下排版一段共用汉字，并返回文字系统实际采用的语言。
-    fn shaped_language(text: &mut rune::text::TextSystem) -> Option<parley::fontique::Language> {
+    fn shaped_language(text: &mut rune::text::TextSystem) -> Option<rune::text::Language> {
         text.layout_rich(
             "骨直今門戶",
             &[],
@@ -116,18 +116,18 @@ mod tests {
         let mut text = text_system("zh-Hant");
         assert_eq!(
             shaped_language(&mut text),
-            parley::fontique::Language::parse("zh-Hant").ok()
+            rune::text::Language::parse("zh-Hant").ok()
         );
         {
             let _language = language_scope("zh-Hans");
             assert_eq!(
                 shaped_language(&mut text),
-                parley::fontique::Language::parse("zh-Hans").ok()
+                rune::text::Language::parse("zh-Hans").ok()
             );
         }
         assert_eq!(
             shaped_language(&mut text),
-            parley::fontique::Language::parse("zh-Hant").ok()
+            rune::text::Language::parse("zh-Hant").ok()
         );
         select_language(DEFAULT_LANGUAGE);
     }

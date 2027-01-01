@@ -114,7 +114,7 @@ fn sliders_expose_names_and_forward_accessibility_steps_to_controlled_state() {
             .unwrap();
         assert_eq!(slider.role, "slider");
         assert_eq!(slider.label.as_deref(), Some(label));
-        assert!(runtime.accessibility_action(key, rune::accesskit::Action::Increment, None));
+        assert!(runtime.accessibility_action(key, rune::rune_a11y::Action::Increment, None));
     }
     runtime.frame(0.0);
     assert!(runtime.state.hue > 0.0);

@@ -98,10 +98,24 @@ blake3 = "1.8"
 zhiji_core = { path = "crates/zhiji_core" }
 zhiji_ui = { path = "crates/zhiji_ui" }
 zhiji_calendar = { path = "crates/zhiji_calendar" }
-# Rune 将平台渲染后端、PNG 解码与启动帧等能力拆为可选功能，三端桌面构建需显式启用。
-rune = { workspace = true, features = ["accessibility", "cpu-boot", "gles", "metal-backend", "native-file-dialog", "png", "svg", "x11"] }
-# Enable CJK-aware segmentation for Rune's Parley dependency.
-parley = { version = "0.12", default-features = false, features = ["complex-scripts"] }
+# Rune 将平台渲染后端、文本编辑、虚拟列表、图层效果、字体微调与启动导出拆为可选功能，桌面构建需显式启用。
+rune = { workspace = true, features = [
+    "accessibility",
+    "autohint",
+    "cpu-boot",
+    "dx12-backend",
+    "layer-effects",
+    "metal-backend",
+    "native-file-dialog",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "svg",
+    "text-edit",
+    "tt-hinting",
+    "virtual-list",
+    "x11",
+] }
 png = "0.18"
 tempfile = "3"
 serde = { version = "1", features = ["derive"] }
@@ -148,22 +162,18 @@ serde_json = "1"
 
 [dev-dependencies]
 minisign = "0.7"
+# `tests/scene_configuration.rs` 在未开启 `visual-test` 时通过 `--list-scenes` 验证普通构建未注册场景；
+# 仅在测试构建中启用 `rune/devtools`，避免将 `rune-devtools` 与 `rune-preview` 带入正式发布包。
+rune = { workspace = true, features = ["devtools"] }
 
 [workspace]
 members = [".", "crates/zhiji_core", "crates/zhiji_ui", "crates/zhiji_calendar"]
 resolver = "3"
 
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "cf7e7263b8789171999838c47a4253fc6c2857fc", default-features = false }
 
-# Cargo 不继承依赖的补丁表。以下补丁须与上面的 Rune 依赖固定在同一 Git 提交；
-# 各补丁原因、省略项与升级核对清单见 packaging/licenses/rune-patches/README.md。
-[patch.crates-io]
-wgpu = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9f74f34ba9339eb117cc7c8635b6b410ae46fd63" }
+# 上游 Rune 自 cf7e726 起已退役全部 [patch.crates-io] 补丁，详见 packaging/licenses/rune-patches/README.md。
 
 [workspace.package]
 edition = "2024"
@@ -193,9 +203,6 @@ debug = false
 opt-level = 1
 
 [profile.dev.package.rune-text]
-opt-level = 1
-
-[profile.dev.package.skrifa]
 opt-level = 1
 
 # 公农历往返测试覆盖近四万个日期，优化反复调用的历法后端。

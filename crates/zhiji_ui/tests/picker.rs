@@ -1,5 +1,5 @@
+use rune::rune_json::Value;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col, el};
-use serde_json::Value;
 use zhiji_ui::{
     Button, CalendarGrid, CascadeColumns, ChoiceOption, ColorToken, DropdownTrigger, LegendOption,
     ModalDialog, SearchField, Segmented, color, regular_label,
@@ -212,7 +212,7 @@ fn controlled_picker_components_report_state_names_and_actions() {
     assert_eq!(item(&runtime, "compact").rect[2..], [56.0, 28.0]);
     tap(&mut runtime, "compact");
     assert_eq!(runtime.state.count, 1);
-    assert!(runtime.accessibility_action("dropdown", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("dropdown", rune::rune_a11y::Action::Focus, None));
     key(&mut runtime, Key::Down);
     assert!(
         !runtime.state.expanded,
@@ -236,7 +236,7 @@ fn disabled_picker_components_reject_pointer_keyboard_and_accessibility_actions(
     for name in ["choice", "legend", "dropdown", "compact"] {
         assert!(!item(&runtime, name).focusable);
         tap(&mut runtime, name);
-        assert!(!runtime.accessibility_action(name, rune::accesskit::Action::Click, None));
+        assert!(!runtime.accessibility_action(name, rune::rune_a11y::Action::Click, None));
     }
     key(&mut runtime, Key::Tab);
     key(&mut runtime, Key::Enter);
@@ -430,7 +430,7 @@ fn column_layouts_keep_cells_and_existing_segmented_actions() {
     );
     assert!(item(&runtime, "province").rect[0] < item(&runtime, "city").rect[0]);
     assert!(item(&runtime, "city").rect[0] < item(&runtime, "county").rect[0]);
-    assert!(runtime.accessibility_action("day-0", rune::accesskit::Action::Focus, None));
+    assert!(runtime.accessibility_action("day-0", rune::rune_a11y::Action::Focus, None));
     key(&mut runtime, Key::Right);
     assert!(item(&runtime, "day-1").focused);
     assert_eq!(
