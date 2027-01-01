@@ -171,7 +171,7 @@ impl DraftState {
             });
             return true;
         }
-        self.save_to(snapshot, path, Some(expected), false, wake);
+        self.save_to(snapshot, path, Some(expected), false, false, wake);
         true
     }
 
@@ -323,12 +323,16 @@ impl DraftState {
         path: PathBuf,
         expected: Option<blake3::Hash>,
         backup_v4: bool,
+        fork_identity: bool,
         wake: Option<Waker>,
     ) {
         let for_disk = snapshot.clone();
         self.start_save(snapshot, wake, move || {
-            let (draft, meta) =
-                Draft::from_snapshot_stamped(for_disk, crate::session::meta_unix_now());
+            let (draft, meta) = Draft::from_snapshot_stamped(
+                for_disk,
+                crate::session::meta_unix_now(),
+                fork_identity,
+            );
             save_checked_with_options(draft, path, expected, Some(meta), backup_v4)
         });
     }
@@ -477,7 +481,12 @@ impl DraftState {
                 return;
             }
         };
-        self.save_to(snapshot, path, None, false, wake);
+        let normalized = std::path::absolute(&path).unwrap_or_else(|_| path.clone());
+        let fork_identity = self
+            .path
+            .as_ref()
+            .is_some_and(|current| current != &normalized);
+        self.save_to(snapshot, path, None, false, fork_identity, wake);
     }
     /// 处理当前打开面板结果，读取和校验成功前保留原会话。
     pub(crate) fn open_answer(
@@ -527,7 +536,7 @@ impl DraftState {
                 expected,
             } => {
                 if accept {
-                    self.save_to(snapshot, path, Some(expected), true, wake);
+                    self.save_to(snapshot, path, Some(expected), true, false, wake);
                 } else {
                     self.save_outcome = Some(SaveOutcome::Cancelled);
                 }
@@ -550,7 +559,7 @@ impl DraftState {
         else {
             return;
         };
-        self.save_to(snapshot, path, Some(expected), backup, wake);
+        self.save_to(snapshot, path, Some(expected), backup, false, wake);
     }
     /// 保留最终失败类别，分别生成操作反馈和脱敏诊断。
     fn fail(&mut self, kind: WorkKind, error: DraftError) {

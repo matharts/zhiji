@@ -203,12 +203,18 @@ impl Draft {
     }
 
     /// 构造带编号与时间戳的 v5 磁盘文档，并返回应同步到基线与会话的元信息。
+    /// `fork_identity` 为真时（另存为新路径）总是分配新的编号与创建时间。
     pub(super) fn from_snapshot_stamped(
         snapshot: DraftSnapshot,
         now_unix: u64,
+        fork_identity: bool,
     ) -> (Self, CaseMeta) {
         let mut content = snapshot.into_content();
-        content.meta.stamp_for_save(now_unix);
+        if fork_identity {
+            content.meta.stamp_for_fork(now_unix);
+        } else {
+            content.meta.stamp_for_save(now_unix);
+        }
         let stamped_meta = content.meta.clone();
         let draft = Self {
             version: VERSION,

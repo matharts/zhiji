@@ -1288,3 +1288,62 @@ fn v5_meta_and_case_sources_round_trip_and_validate() {
         Err(DraftError::Meta(_))
     ));
 }
+
+#[test]
+/// 另存为新路径会分配新编号并保留内容元信息，原地保存保留当前编号和创建时间。
+fn save_as_mints_new_case_identity_while_in_place_save_preserves_it() {
+    use crate::session::{CaseMeta, CaseSource};
+    let dir = tempfile::tempdir().unwrap();
+    let path_a = dir.path().join("case-a.ziwei");
+    let path_b = dir.path().join("case-b.ziwei");
+
+    let mut workspace = Workspace::with_input(crate::scenes::sample_input(false));
+    workspace.set_case_meta(CaseMeta {
+        id: None,
+        title: "测试命例".into(),
+        note: "备注内容".into(),
+        tags: vec!["标签".into()],
+        created_at: None,
+        updated_at: None,
+        source: Some(CaseSource::Manual),
+    });
+    let mut store = DraftState::default();
+    assert!(store.begin_save(workspace.capture_draft()));
+    store.save_answer(Ok(Some(path_a.clone())), None);
+    wait(&mut store);
+    if let Some(meta) = store.take_saved_meta() {
+        workspace.set_case_meta(meta);
+    }
+    let id_a = workspace.session().meta().id.clone().unwrap();
+    assert!(!store.is_modified(&workspace));
+
+    // 另存为不同路径时生成新 id，但保留标题、备注、标签和起盘来源。
+    assert!(store.begin_save(workspace.capture_draft()));
+    store.save_answer(Ok(Some(path_b.clone())), None);
+    wait(&mut store);
+    if let Some(meta) = store.take_saved_meta() {
+        workspace.set_case_meta(meta);
+    }
+    let meta_b = workspace.session().meta().clone();
+    let id_b = meta_b.id.clone().unwrap();
+    let created_b = meta_b.created_at.unwrap();
+    assert_ne!(id_b, id_a);
+    assert_eq!(meta_b.title, "测试命例");
+    assert_eq!(meta_b.note, "备注内容");
+    assert_eq!(meta_b.tags, vec!["标签".to_owned()]);
+    assert_eq!(meta_b.source, Some(CaseSource::Manual));
+    assert!(!store.is_modified(&workspace));
+
+    // 原地保存保留 id_b 与 created_b。
+    assert!(store.save_current(workspace.capture_draft(), None));
+    wait(&mut store);
+    if let Some(meta) = store.take_saved_meta() {
+        workspace.set_case_meta(meta);
+    }
+    assert_eq!(
+        workspace.session().meta().id.as_deref(),
+        Some(id_b.as_str())
+    );
+    assert_eq!(workspace.session().meta().created_at, Some(created_b));
+    assert!(!store.is_modified(&workspace));
+}

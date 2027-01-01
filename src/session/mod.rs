@@ -251,6 +251,16 @@ impl Session {
     pub(crate) fn apply(&mut self, action: Action) -> bool {
         let previous_input = self.input.clone();
         let previous_main = self.chart.main;
+        let edits_birth_input = matches!(
+            action,
+            Action::Gender(_)
+                | Action::Stem(_)
+                | Action::Branch(_)
+                | Action::Ziwei(_)
+                | Action::Month(_)
+                | Action::Hour(_)
+                | Action::Main(_)
+        );
         match action {
             Action::Gender(value) => self.input.gender = value,
             Action::Stem(value) => {
@@ -308,6 +318,12 @@ impl Session {
         }
         if previous_input == self.input {
             return false;
+        }
+        if edits_birth_input
+            && self.meta.source.is_some()
+            && !matches!(self.meta.source, Some(CaseSource::Manual))
+        {
+            self.meta.source = Some(CaseSource::Manual);
         }
         self.chart = calculate_after_input_change(&mut self.input, previous_main);
         self.refresh_flying();

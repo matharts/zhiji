@@ -116,6 +116,13 @@ impl CaseMeta {
         self.updated_at = Some(now_unix);
     }
 
+    /// 另存为新路径时生成新的命例编号与时间戳，保留标题、备注、标签和来源记录。
+    pub(crate) fn stamp_for_fork(&mut self, now_unix: u64) {
+        self.id = generate_id();
+        self.created_at = Some(now_unix);
+        self.updated_at = Some(now_unix);
+    }
+
     /// 规范化标签：去首尾空白并按首次出现顺序去重。
     #[allow(dead_code)]
     pub(crate) fn normalize_tags(tags: impl IntoIterator<Item = String>) -> Vec<String> {

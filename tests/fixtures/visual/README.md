@@ -4,6 +4,14 @@
 
 与固定参考图比较失败时，本地证据写入 `target/visual-failures/`，也可用 `ZHIJI_VISUAL_FAILURE_DIR` 指定目录。CI 在失败的运行中附上 `visual-regression-*` 压缩包，包含参考图、实际图、差异图和场景参数。差异图越亮表示通道差越大，紫红色表示对应位置只有一张图有像素。用 `scene.txt` 中的命令和参数复跑同一场景。
 
+## 2027-01-01 命例术语与帮助正文同步
+
+将界面与帮助文档中的「草稿」统一为「命例」，未保存的标题由「未命名 •」改为「临时命例 •」。审阅差异包围盒与截图后仅更新受影响的 14 张窗口基准图，其余 18 张窗口基准及导出、`chart-original-1x.png`、`window-wide-1728x1084-1x.png` 逐字节未变，比较容差未调整：
+
+- 12 张已修改态窗口基准（`flying-1x`、`picker-1x`、`interaction-1x`、`interaction-2x`、`visibility-hidden-1x`、`visibility-mixed-1x`、`marking-1x`、`marking-2x`、`marking-selected-ellipse-1x`、`marking-selected-arrow-1x`、`marking-text-edit-1x`、`marking-highlighter-1x`）：差异严格位于标题栏 `x=118..180, y=17..29`（2× 为 `x=236..360, y=33..57`），1× 变化像素 `415`、2× 变化像素 `1342`。
+- `marking-more-1x.png`：差异严格位于更多操作菜单项 `x=527..552, y=542..618`（「新建命例」「打开命例」「保存命例…」），变化像素 `654`。
+- `help-guide-1x.png`：差异严格位于帮助弹窗正文 `x=348..949, y=184..661`（命例模型与起盘来源说明），变化像素 `33026`。
+
 ## 2027-01-01 Rune 升级至 `cf7e726`
 
 上游 Rune 以自研 `rune-text` / `rune-font` 替换了 `parley` 与 `skrifa`，带来细微的字形抗锯齿边缘与亚像素网格取整差异，宫格几何、箭线、来因印章、配色及控件布局均保持一致。逐一审阅 34 张场景的新旧差异与关键渲染截图后更新全部 34 张基准图，比较容差及 11 项独立几何、笔画居中、光标、边宽和动画测试均未改动：

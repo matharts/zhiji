@@ -783,7 +783,33 @@ fn solar_date_confirmation_records_source_and_reset_clears_it() {
         runtime.state.session().meta().source,
         Some(crate::session::CaseSource::Solar { .. })
     ));
+    // 切换大限、流年和显示项不改变原始起盘来源。
+    use crate::session::{Action, Visibility};
+    use zhiji_core::Stem;
+    runtime
+        .state
+        .workspace
+        .apply(Action::Toggle(Visibility::Palace));
+    assert!(matches!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Solar { .. })
+    ));
+    // 手动修改生辰参数后来源切换为 Manual。
+    let current = runtime.state.session().input().stem.map_or(0, Stem::index);
+    let next_stem = Stem::from_index((current + 1) % 10).unwrap();
+    runtime.state.workspace.apply(Action::Stem(next_stem));
+    assert_eq!(
+        runtime.state.session().meta().source,
+        Some(crate::session::CaseSource::Manual)
+    );
+    // 重置后来源为空，仅手动切换并改回性别时保持为空。
     runtime.state.workspace.reset_chart_input();
+    assert!(runtime.state.session().meta().source.is_none());
+    runtime
+        .state
+        .workspace
+        .apply(Action::Gender(Gender::Female));
+    runtime.state.workspace.apply(Action::Gender(Gender::Male));
     assert!(runtime.state.session().meta().source.is_none());
 }
 
