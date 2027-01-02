@@ -348,8 +348,13 @@ fn attach_color_and_palette_overlays(root: El, state: &AppState, cx: &Cx<AppStat
     )
 }
 
-/// 按层叠顺序叠加导出、草稿、批注、日期取数、帮助与未保存确认弹窗。
-fn attach_modal_dialogs(root: El, state: &AppState, cx: &mut Cx<AppState>) -> El {
+/// 按层叠顺序叠加导出、草稿、批注、命例信息、日期取数、帮助与未保存确认弹窗。
+fn attach_modal_dialogs(
+    root: El,
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    viewport: [f32; 2],
+) -> El {
     attach_optional(
         root,
         [
@@ -366,7 +371,7 @@ fn attach_modal_dialogs(root: El, state: &AppState, cx: &mut Cx<AppState>) -> El
                 AppState::save_conflict_as,
             ),
             comments::dialog::<AppState>(&state.workspace),
-            case_info::dialog::<AppState>(&state.workspace),
+            case_info::dialog::<AppState>(&state.workspace, viewport),
             crate::workspace::input::render(state, cx),
             crate::app::help::overlay(state, cx),
             crate::app::files::unsaved_dialog(state),
@@ -542,7 +547,7 @@ pub(crate) fn render(state: &AppState, cx: &mut Cx<AppState>) -> El {
     root = attach_comment_layers(root, state, columns, chart_layout, chart_y, viewport);
     root = attach_menus_and_feedback(root, state, draft_status, viewport);
     root = attach_color_and_palette_overlays(root, state, cx);
-    root = attach_modal_dialogs(root, state, cx);
+    root = attach_modal_dialogs(root, state, cx, viewport);
     root = attach_launch_overlay(root, state, cx, columns, chart_layout, chart_y, pane_height);
     if state.updates.is_installing() {
         // 安装已经提交，保留最后一帧并避免退出前再写入草稿。

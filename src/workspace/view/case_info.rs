@@ -1,6 +1,6 @@
-//! 命例信息模态弹窗视图：编辑名称、标签、备注并展示只读起盘来源与带入入口。
+//! 命例元信息（名称、标签、备注）模态弹窗视图与只读起盘来源卡片。
 
-use rune::{El, TextEdit, Tx, col, el, row};
+use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row};
 use zhiji_ui::{Button, ColorToken, color, font, input, label, regular_label};
 
 use super::{Workspace, WorkspaceHost};
@@ -160,30 +160,121 @@ fn editor_field(title: &str, field: El) -> El {
         .child(field)
 }
 
-/// 呈现只读的起盘来源卡片，支持直接带入日期取数时附带操作按钮。
+/// 构造单个圆角标签胶囊。
+fn tag_chip(text: String) -> El {
+    el().px(8.0)
+        .py(2.0)
+        .radius(10.0)
+        .fill(color(ColorToken::AccentSurface))
+        .child(regular_label(text, 12.0, ColorToken::Accent))
+}
+
+/// 将解析出的标签按可用宽度分行排列，最多展示两行，其余折叠为 `+N`。
+fn tag_chips(tags: &[String], max_width: f32) -> El {
+    const CHIP_GAP: f32 = 6.0;
+    const CHIP_PAD_X: f32 = 16.0;
+    const MAX_ROWS: usize = 2;
+
+    let chip_font = font(12.0, 400.0);
+    let measure = |text: &str| {
+        (rune::text::measure(text, &[], chip_font, None).0 + CHIP_PAD_X)
+            .ceil()
+            .min(max_width)
+    };
+    let mut rows: Vec<Vec<(String, f32)>> = vec![Vec::new()];
+    let mut row_width = 0.0;
+    let mut displayed = 0usize;
+    for tag in tags {
+        let w = measure(tag);
+        let needed = if rows.last().is_some_and(Vec::is_empty) {
+            w
+        } else {
+            CHIP_GAP + w
+        };
+        if row_width + needed <= max_width {
+            if let Some(current) = rows.last_mut() {
+                current.push((tag.clone(), w));
+            }
+            row_width += needed;
+            displayed += 1;
+        } else if rows.len() < MAX_ROWS {
+            rows.push(vec![(tag.clone(), w)]);
+            row_width = w;
+            displayed += 1;
+        } else {
+            break;
+        }
+    }
+    let remaining = tags.len().saturating_sub(displayed);
+    if remaining > 0
+        && let Some(last) = rows.last_mut()
+    {
+        let overflow_label = format!("+{remaining}");
+        let overflow_w = measure(&overflow_label);
+        let mut used: f32 = last
+            .iter()
+            .enumerate()
+            .map(|(i, (_, w))| if i == 0 { *w } else { CHIP_GAP + *w })
+            .sum();
+        let mut shown = displayed;
+        while !last.is_empty() && used + CHIP_GAP + overflow_w > max_width {
+            if let Some((_, removed_w)) = last.pop() {
+                shown = shown.saturating_sub(1);
+                used = (used - removed_w - if last.is_empty() { 0.0 } else { CHIP_GAP }).max(0.0);
+            }
+        }
+        let actual_remaining = tags.len().saturating_sub(shown);
+        last.push((format!("+{actual_remaining}"), overflow_w));
+    }
+    let mut container = col()
+        .key("case-info-tags-preview")
+        .w_full()
+        .pt(2.0)
+        .gap(5.0);
+    for items in rows {
+        let mut line = row().w_full().gap(CHIP_GAP).center_y();
+        for (text, _) in items {
+            line = line.child(tag_chip(text));
+        }
+        container = container.child(line);
+    }
+    container
+}
+
+/// 呈现只读的起盘来源卡片，支持直接带入日期取数时附带自适应宽度的清晰按钮。
 fn source_card<S: WorkspaceHost>(
     source: Option<&CaseSource>,
     revision: CaseInfoRevision,
     can_prefill_now: bool,
+    scale: f32,
 ) -> El {
     let summary = format_source(source);
     let mut header = row()
         .w_full()
         .center_y()
-        .gap(8.0)
+        .gap(10.0)
         .child(regular_label(summary.heading, 13.0, ColorToken::InkHeading).grow(1.0));
     if summary.can_prefill {
-        header = header.child(
-            Button::new(PREFILL_BUTTON, t("带入日期取数"))
-                .outlined()
-                .disabled(!can_prefill_now)
-                .on_press_tx(move |state: &mut S, tx: &mut Tx| {
-                    if state.workspace_mut().prefill_input_from_case_info(revision) {
-                        tx.instant();
-                    }
-                })
-                .build(),
-        );
+        let prefill_label = t("带入日期取数");
+        let measured = rune::text::measure(&prefill_label, &[], font(13.0, 400.0), None).0;
+        let btn_w = (measured + 24.0).ceil().max((96.0 * scale).round());
+        let btn_h = (28.0 * scale).round();
+        let mut button = Button::new(PREFILL_BUTTON, prefill_label)
+            .compact()
+            .size(btn_w, btn_h)
+            .outlined()
+            .disabled(!can_prefill_now)
+            .on_press_tx(move |state: &mut S, tx: &mut Tx| {
+                if state.workspace_mut().prefill_input_from_case_info(revision) {
+                    tx.instant();
+                }
+            })
+            .build();
+        if can_prefill_now {
+            // 在浅灰/深灰来源卡片上叠加主画布底色，避免描边按钮发暗或融入背景。
+            button = button.fill(color(ColorToken::Canvas));
+        }
+        header = header.child(button);
     }
     let mut card = col()
         .key("case-info-source")
@@ -208,13 +299,17 @@ fn source_card<S: WorkspaceHost>(
         .child(card)
 }
 
-/// 根据当前命例信息对话框状态渲染模态编辑窗口。
-pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
+/// 根据当前命例信息对话框状态与视口尺寸渲染自适应模态编辑窗口。
+pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace, viewport: [f32; 2]) -> Option<El> {
     let (editor, revision) = workspace.case_info.dialog()?;
+    let scale = workspace.ui_scale().factor();
+    let panel_width = (viewport[0] - 48.0).clamp(320.0, (440.0 * scale).min(520.0));
+    let content_width = (panel_width - 40.0).max(200.0);
     let style = font(14.0, 400.0);
     let paragraph = style.lh(style.size * 1.5);
-    let single_height = (style.size * 1.3 + 16.0).max(36.0);
-    let note_height = paragraph.line_px() * 4.0 + 16.0;
+    let single_height = (style.size * 1.3 + 16.0).max((36.0 * scale).round());
+    let note_lines = if viewport[1] <= 640.0 { 3 } else { 4 };
+    let note_height = paragraph.line_px() * note_lines as f32 + 16.0;
     let validation = editor.validate();
     let can_save = validation.is_ok();
     let parsed_tags = parse_tags(&editor.tags.text);
@@ -247,20 +342,20 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
             .single_line(),
         editor.tags.focused,
     );
-    let mut tags_group = editor_field("标签（用顿号或逗号分隔）", tags_field);
+    let mut tags_header = row()
+        .w_full()
+        .center_y()
+        .child(label("标签（用顿号或逗号分隔）", 12.0, ColorToken::InkSecondary).grow(1.0));
     if !parsed_tags.is_empty() {
-        let preview_text = format!(
-            "{}（{}）：{}",
-            t("将保存"),
-            parsed_tags.len(),
-            parsed_tags.join(" · ")
-        );
-        tags_group = tags_group.child(
-            regular_label(preview_text, 12.0, ColorToken::InkMuted)
-                .key("case-info-tags-preview")
-                .w_full()
-                .wrap(),
-        );
+        tags_header = tags_header.child(regular_label(
+            format!("{} {}", parsed_tags.len(), t("个")),
+            12.0,
+            ColorToken::InkMuted,
+        ));
+    }
+    let mut tags_group = col().w_full().gap(6.0).child(tags_header).child(tags_field);
+    if !parsed_tags.is_empty() {
+        tags_group = tags_group.child(tag_chips(&parsed_tags, content_width));
     }
     let note_input = text_input(&editor.note, paragraph, |e| &mut e.note)
         .key(NOTE_FIELD)
@@ -276,13 +371,16 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
             tx.instant();
         });
     let note_frame = editor_field_surface(
-        rune::auto_grow(note_input, 4, 4)
+        rune::auto_grow(note_input, note_lines, note_lines)
             .key("case-info-note-scroll")
             .min_h(note_height)
             .max_h(note_height),
         editor.note.focused,
     );
+    let action_w = (72.0 * scale).round();
+    let action_h = (32.0 * scale).round();
     let apply = Button::new("case-info-apply", t("完成"))
+        .size(action_w, action_h)
         .primary(true)
         .disabled(!can_save)
         .on_press_tx(move |state: &mut S, tx: &mut Tx| {
@@ -307,6 +405,7 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
         })
         .child(
             Button::new("case-info-cancel", t("取消"))
+                .size(action_w, action_h)
                 .outlined()
                 .on_press_tx(move |state: &mut S, tx: &mut Tx| {
                     state.workspace_mut().case_info.cancel(revision);
@@ -315,9 +414,35 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
                 .build(),
         )
         .child(apply);
+    let body = col()
+        .w_full()
+        .gap(14.0)
+        .child(editor_field("名称", title_field))
+        .child(tags_group)
+        .child(editor_field("备注", note_frame))
+        .child(source_card::<S>(
+            workspace.session().meta().source.as_ref(),
+            revision,
+            can_save,
+            scale,
+        ));
+    // 小窗口或 125% 字号下限定正文滚动高度，固定页头与底部按钮避免裁切。
+    let max_body_height = (viewport[1] - 168.0).max(200.0);
+    let scrollable_body = if viewport[1] <= 640.0 || scale > 1.0 {
+        col()
+            .key("case-info-body-scroll")
+            .w_full()
+            .max_h(max_body_height)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(body)
+    } else {
+        body
+    };
     let panel = col()
         .key("case-info-panel")
-        .w(440.0)
+        .w(panel_width)
         .px(20.0)
         .py(18.0)
         .gap(14.0)
@@ -325,19 +450,7 @@ pub(crate) fn dialog<S: WorkspaceHost>(workspace: &Workspace) -> Option<El> {
         .fill(color(ColorToken::Canvas))
         .shadow(4.0, 24.0, rune::Color::BLACK.alpha(0.21))
         .child(label("命例信息", 17.0, ColorToken::InkHeading))
-        .child(
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(editor_field("名称", title_field))
-                .child(tags_group)
-                .child(editor_field("备注", note_frame))
-                .child(source_card::<S>(
-                    workspace.session().meta().source.as_ref(),
-                    revision,
-                    can_save,
-                )),
-        )
+        .child(scrollable_body)
         .child(footer);
     Some(
         el().key("case-info-dialog")
