@@ -29,7 +29,6 @@ fn dirty_runtime(points_per_layer: usize) -> Runtime<AppState> {
         meta: session.meta().clone(),
         input: session.input().clone(),
         display: session.display().clone(),
-        palette: session.palette().clone(),
         flying: session.view().flying,
         marks: vec![path(0.0, points_per_layer)].try_into().unwrap(),
         visible: false,

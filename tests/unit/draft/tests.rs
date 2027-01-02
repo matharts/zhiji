@@ -111,23 +111,29 @@ fn apply_opened(store: &mut DraftState, workspace: &mut Workspace, draft: Opened
 }
 
 #[test]
-/// 验证草稿往返保留命盘、显示、飞宫及可编辑标注。
+/// 验证命例往返保留命盘、显示、飞宫及可编辑标注，且不保存或覆盖全局配色。
 fn draft_round_trip_preserves_chart_display_flying_and_editable_marks() {
     let (session, marking) = example();
     let bytes = serde_json::to_vec(&Draft::capture(&session, &marking)).unwrap();
-    let mut restored = install(
+    let encoded: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(encoded.get("palette").is_none());
+    let mut workspace = Workspace::with_input(Default::default());
+    let mut custom_palette = crate::color::Palette::default();
+    custom_palette.set_color(Transformation::A, Rgb(9, 88, 77));
+    workspace.set_palette(custom_palette.clone());
+    workspace.restore(
         serde_json::from_slice::<Draft>(&bytes)
             .unwrap()
             .decode_content()
             .unwrap(),
     );
-    assert_eq!(restored.session().chart(), session.chart());
-    assert_eq!(restored.session().display(), session.display());
-    assert_eq!(restored.session().palette(), session.palette());
-    assert_eq!(restored.session().view().flying, session.view().flying);
-    assert_eq!(restored.marking_for_test().marks(), marking.marks());
-    assert!(!restored.marking_for_test().visible());
-    let editable = restored.marking_mut_for_test();
+    assert_eq!(workspace.session().chart(), session.chart());
+    assert_eq!(workspace.session().display(), session.display());
+    assert_eq!(workspace.session().palette(), &custom_palette);
+    assert_eq!(workspace.session().view().flying, session.view().flying);
+    assert_eq!(workspace.marking_for_test().marks(), marking.marks());
+    assert!(!workspace.marking_for_test().visible());
+    let editable = workspace.marking_mut_for_test();
     editable.toggle_visibility();
     assert!(editable.select_at([120.0, 130.0]));
     assert!(editable.nudge_selected([5.0, 0.0]));
@@ -631,7 +637,7 @@ fn default_draft_diagnostics_exclude_private_payloads() {
 fn unknown_fields_in_nested_draft_data_are_rejected() {
     let (session, marking) = example();
     let draft = serde_json::to_value(Draft::capture(&session, &marking)).unwrap();
-    for path in ["/display", "/palette", "/marks/0", "/marks/1/kind/Text"] {
+    for path in ["/display", "/marks/0", "/marks/1/kind/Text"] {
         let mut unknown = draft.clone();
         unknown
             .pointer_mut(path)

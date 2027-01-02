@@ -393,7 +393,7 @@ fn saving_and_opening_a_draft_restores_every_right_panel_value_and_the_chart() {
     assert_eq!(file["input"].get("main"), Some(&serde_json::Value::Null));
     assert_eq!(file["input"]["show_location_stars"], false);
     assert_eq!(file["display"]["palace"], false);
-    assert_eq!(file["palette"]["opacity"][1], 128);
+    assert!(file.get("palette").is_none());
     assert!(file.get("birth").is_none());
 
     for key in [

@@ -2521,3 +2521,154 @@ fn preference_state_enforces_recovery_lock_and_color_deduplication() {
     prefs.close_dialog();
     assert!(!prefs.dialog_open());
 }
+
+#[test]
+/// 方案 A 回归：`.ziwei` 不携带也不影响全局盘面配色；打开含自定义显示开关的命例
+/// 不改写全局 `settings.json`，新建空白命例继承全局默认；显式改配色不影响命例脏状态。
+fn opening_case_with_custom_appearance_preserves_global_defaults() {
+    use crate::color::{Palette, Rgb};
+    use crate::session::{Display, Visibility};
+    use crate::workspace::{ValidatedWorkspaceContent, WorkspaceContent};
+    use zhiji_core::Transformation;
+
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+
+    let mut global_palette = Palette::default();
+    global_palette.set_color(Transformation::A, Rgb(21, 43, 65));
+    global_palette.set_color(Transformation::B, Rgb(31, 53, 75));
+    let global_display = Display {
+        laiyin: false,
+        stem: true,
+        ..Display::default()
+    };
+    let initial_prefs = crate::preferences::settings::Preferences {
+        values: PreferenceValues {
+            workspace: WorkspacePreferences {
+                remember_display: true,
+                ..WorkspacePreferences::default()
+            },
+            ..PreferenceValues::default()
+        },
+        palette: global_palette.clone(),
+        display: global_display.clone(),
+        ..crate::preferences::settings::Preferences::default()
+    };
+    crate::preferences::settings::write(&settings_path, &initial_prefs).unwrap();
+
+    let mut state = state_with_preferences_path(settings_path.clone());
+    state.load_preferences();
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::app::view::render,
+        (1300.0, 800.0),
+        rune::Env::new(false, 1.0),
+    );
+    runtime.poll = Some(AppState::poll);
+    runtime.frame(0.0);
+
+    // 模拟打开一份含不同显示开关的合法 `.ziwei` 命例。
+    let case_display = Display {
+        laiyin: true,
+        stem: false,
+        palace: false,
+        ..Display::default()
+    };
+    let content = ValidatedWorkspaceContent::try_from_content(WorkspaceContent {
+        meta: crate::session::CaseMeta::default(),
+        input: zhiji_core::Input::default(),
+        display: case_display.clone(),
+        flying: None,
+        marks: Vec::new().try_into().unwrap(),
+        visible: true,
+        comments: Vec::new(),
+    })
+    .unwrap();
+    runtime.update(|state, _| {
+        state.workspace.restore(content);
+        state.document.mark_clean(state.workspace.draft_snapshot());
+    });
+    assert_eq!(runtime.state.session().palette(), &global_palette);
+    assert_eq!(runtime.state.session().display(), &case_display);
+
+    // 经过多轮 poll、切换昼夜外观并在已打开命例内切显示开关后，全局默认仍保持原值。
+    runtime.frame(0.0);
+    runtime.update(|state, _| {
+        state.toggle_appearance();
+        state.workspace.apply(Action::Toggle(Visibility::Yearly));
+        state.persist_preferences();
+    });
+    settle_preferences(&mut runtime.state);
+    let saved = crate::preferences::settings::read(&settings_path).unwrap();
+    assert_eq!(saved.palette, global_palette);
+    assert_eq!(saved.display, global_display);
+
+    // 模拟重启：重新加载偏好后全局配色与显示开关保持不变。
+    let mut restarted = state_with_preferences_path(settings_path.clone());
+    restarted.load_preferences();
+    assert_eq!(restarted.session().palette(), &global_palette);
+    assert_eq!(restarted.session().display(), &global_display);
+
+    // 在外部命例打开的状态下新建空白命例，应继承全局默认显示并保留全局配色。
+    runtime.update(AppState::request_new_draft);
+    if runtime.state.unsaved_prompt() {
+        runtime.update(|state, tx| {
+            state.resolve_unsaved(crate::app::files::UnsavedChoice::Discard, tx)
+        });
+    }
+    assert_eq!(runtime.state.session().palette(), &global_palette);
+    assert_eq!(runtime.state.session().display(), &global_display);
+
+    // 重新打开外部命例后在设置中修改配色：持久化到全局，且不把当前命例标脏。
+    let reopened_content = ValidatedWorkspaceContent::try_from_content(WorkspaceContent {
+        meta: crate::session::CaseMeta::default(),
+        input: zhiji_core::Input::default(),
+        display: case_display,
+        flying: None,
+        marks: Vec::new().try_into().unwrap(),
+        visible: true,
+        comments: Vec::new(),
+    })
+    .unwrap();
+    runtime.update(|state, _| {
+        state.workspace.restore(reopened_content);
+        state.document.mark_clean(state.workspace.draft_snapshot());
+        state.workspace.edit_colors().open_color(Transformation::A);
+        state
+            .workspace
+            .edit_colors()
+            .edit(ColorField::Hex)
+            .replace_text("334455");
+        state
+            .workspace
+            .edit_colors()
+            .input_changed(ColorField::Hex, EditPhase::Change);
+        state.workspace.edit_colors().close_color();
+    });
+    assert!(!runtime.state.document_modified());
+    runtime.frame(0.0);
+    settle_preferences(&mut runtime.state);
+    let updated = crate::preferences::settings::read(&settings_path).unwrap();
+    assert_eq!(
+        updated.palette.color(Transformation::A),
+        Rgb(0x33, 0x44, 0x55)
+    );
+    assert_eq!(updated.palette.color(Transformation::B), Rgb(31, 53, 75));
+
+    let mut restarted_after_edit = state_with_preferences_path(settings_path);
+    restarted_after_edit.load_preferences();
+    assert_eq!(
+        restarted_after_edit
+            .session()
+            .palette()
+            .color(Transformation::A),
+        Rgb(0x33, 0x44, 0x55)
+    );
+    assert_eq!(
+        restarted_after_edit
+            .session()
+            .palette()
+            .color(Transformation::B),
+        Rgb(31, 53, 75)
+    );
+}

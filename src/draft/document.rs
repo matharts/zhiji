@@ -15,7 +15,7 @@ use crate::workspace::comments;
 use crate::workspace::{DraftSnapshot, RestoreError, ValidatedWorkspaceContent, WorkspaceContent};
 
 use super::error::DraftError;
-use super::format::{DraftComment, DraftDisplay, DraftFlying, DraftMark, DraftMeta, DraftPalette};
+use super::format::{DraftComment, DraftDisplay, DraftFlying, DraftMark, DraftMeta};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,7 +24,6 @@ pub(super) struct Draft {
     pub(super) meta: DraftMeta,
     pub(super) input: DraftInput,
     pub(super) display: DraftDisplay,
-    pub(super) palette: DraftPalette,
     pub(super) flying: Option<DraftFlying>,
     pub(super) marks: Vec<DraftMark>,
     pub(super) visible: bool,
@@ -130,7 +129,6 @@ impl Draft {
             meta,
             input,
             display,
-            palette,
             flying,
             marks,
             visible,
@@ -140,7 +138,6 @@ impl Draft {
             meta: meta.into(),
             input: (&input).into(),
             display: display.into(),
-            palette: palette.into(),
             flying: flying.map(Into::into),
             marks: marks.into_iter().map(Into::into).collect(),
             visible,
@@ -166,7 +163,6 @@ impl Draft {
             meta: content.meta.into(),
             input: (&content.input).into(),
             display: content.display.into(),
-            palette: content.palette.into(),
             flying: content.flying.map(Into::into),
             marks: content.marks.into_iter().map(Into::into).collect(),
             visible: content.visible,
@@ -224,7 +220,6 @@ impl Draft {
             meta: self.meta.into(),
             input,
             display: self.display.into(),
-            palette: self.palette.into(),
             flying,
             marks,
             visible: self.visible,

@@ -189,13 +189,13 @@ impl AppState {
         );
     }
 
-    /// 从工作区和窗口观测值汇总持久化偏好，不包含排盘文档。
+    /// 从工作区全局配色、全局默认显示开关和窗口观测值汇总持久化偏好，不包含打开命例的显示覆盖。
     fn current_preferences(&self) -> Preferences {
         let layout = self.workspace.layout();
         Preferences {
             values: self.preferences(),
             palette: self.workspace.session().palette().clone(),
-            display: self.workspace.session().display().clone(),
+            display: self.workspace.default_display().clone(),
             window: WindowLayout {
                 size: self.window.size().map(|(width, height)| [width, height]),
                 position: self.window.position().map(|(x, y)| [x, y]),
