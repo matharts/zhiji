@@ -1,10 +1,8 @@
 use super::*;
 use crate::annotation::{Ink, Mark, MarkKind, Weight};
-use crate::color::{Palette, Rgb};
 use crate::session::{Display, SelfDirection};
 use crate::workspace::comments::Comment;
 use serde_json::json;
-use zhiji_core::Transformation;
 
 /// 验证 18 颗星曜的磁盘枚举键与 `StarId::key` 一一对应，并拒绝中文拼写或未知值。
 #[test]
@@ -26,9 +24,9 @@ fn star_enum_uses_stable_keys_and_rejects_chinese_names() {
     }
 }
 
-/// 验证显示与配色只通过固定字段名进入命例文件。
+/// 验证显示开关只通过固定字段名进入命例文件。
 #[test]
-fn display_and_palette_have_fixed_fields() {
+fn display_has_fixed_fields() {
     let display = Display {
         laiyin: false,
         stem: true,
@@ -56,29 +54,6 @@ fn display_and_palette_have_fixed_fields() {
     assert_eq!(
         Display::from(serde_json::from_value::<DraftDisplay>(encoded).unwrap()),
         display
-    );
-
-    let mut palette = Palette::default();
-    palette.set_color(Transformation::A, Rgb(1, 2, 3));
-    palette.set_color(Transformation::D, Rgb(250, 251, 252));
-    palette.set_opacity(Transformation::B, 17);
-    palette.set_opacity(Transformation::C, 231);
-    let encoded = serde_json::to_value(DraftPalette::from(palette.clone())).unwrap();
-    assert_eq!(
-        encoded,
-        json!({
-            "colors": [
-                [1, 2, 3],
-                [128, 0, 128],
-                [15, 120, 230],
-                [250, 251, 252]
-            ],
-            "opacity": [255, 17, 231, 255]
-        })
-    );
-    assert_eq!(
-        Palette::from(serde_json::from_value::<DraftPalette>(encoded).unwrap()),
-        palette
     );
 }
 
@@ -203,29 +178,39 @@ fn comment_optional_fields_keep_their_defaults() {
     assert!(decoded.visible);
 }
 
-/// 验证合成样例使用当前顶层字段，不含 version，并保留缺省省略。
+/// 验证合成样例使用当前顶层字段，不含 version 与 palette，并保留缺省省略。
 #[test]
 fn checked_in_sample_fixture_matches_the_current_shape() {
-    let document: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/draft/sample.ziwei")).unwrap();
+    let bytes = include_bytes!("../../fixtures/draft/sample.ziwei");
+    let document: serde_json::Value = serde_json::from_slice(bytes).unwrap();
     let fields = document
         .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
         .collect::<Vec<_>>();
-    for field in ["input", "display", "palette", "flying", "marks", "visible"] {
+    for field in ["input", "display", "flying", "marks", "visible"] {
         assert!(fields.contains(&field), "missing top-level field {field}");
     }
-    assert_eq!(fields.len(), 6);
+    assert_eq!(fields.len(), 5);
     assert!(document.get("version").is_none());
+    assert!(document.get("palette").is_none());
     assert!(document["display"].get("self_direction").is_none());
     assert!(document.get("comments").is_none());
-    assert_eq!(document["palette"]["colors"][0], json!([34, 139, 34]));
     assert_eq!(document["marks"][0]["ink"], "Red");
     assert_eq!(
         document["marks"][0]["kind"],
         json!({"Rectangle": [[198.32129, 198.0], [297.0, 264.0]]})
+    );
+
+    // 遗留的顶层 palette 字段属于未知字段，必须被格式层拒绝。
+    let mut with_palette = document;
+    with_palette["palette"] = json!({
+        "colors": [[1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 2, 3]],
+        "opacity": [255, 255, 255, 255]
+    });
+    assert!(
+        super::super::Draft::decode_bytes(&serde_json::to_vec(&with_palette).unwrap()).is_err()
     );
 }
 

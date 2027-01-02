@@ -27,6 +27,10 @@ pub(crate) use snapshot::{
 
 pub(crate) struct Workspace {
     session: Session,
+    /// 应用级全局默认显示开关；打开外部 `.ziwei` 不会覆盖此偏好。
+    default_display: Display,
+    /// 当前会话显示开关是否来自已打开的 `.ziwei` 文件覆盖。
+    document_display_overridden: bool,
     marking: Marking,
     comments: comments::Comments,
     color_editor: ColorEditor,
@@ -345,14 +349,21 @@ impl Workspace {
         self.ui.reset_confirmation = open;
     }
 
-    /// 将全局配色应用到当前会话。
+    /// 借用应用级全局默认显示开关，供偏好持久化使用。
+    pub(crate) fn default_display(&self) -> &Display {
+        &self.default_display
+    }
+
+    /// 将全局配色应用到当前会话；盘面配色不随 `.ziwei` 文件保存或覆盖。
     pub(crate) fn set_palette(&mut self, palette: Palette) {
         self.session.set_palette(palette);
     }
 
-    /// 将显示偏好应用到当前会话。
+    /// 将加载、重载或恢复默认的全局显示偏好同步至默认状态与当前会话。
     pub(crate) fn set_display(&mut self, display: Display) {
+        self.default_display = display.clone();
         self.session.set_display(display);
+        self.document_display_overridden = false;
     }
 
     /// 恢复设置时收尾临时编辑，并在下次取数时应用默认方式；不改文档内容。
@@ -369,6 +380,8 @@ impl Workspace {
         );
         Self {
             session: Session::with_input(input),
+            default_display: Display::default(),
+            document_display_overridden: false,
             marking: Marking::default(),
             comments: comments::Comments::default(),
             color_editor: ColorEditor::default(),
@@ -439,7 +452,7 @@ impl Workspace {
         self.draft_snapshot()
     }
 
-    /// 同时借用编辑器、飞宫配色和来因印章偏好。
+    /// 同时借用编辑器、全局飞宫配色和来因印章偏好。
     pub(crate) fn edit_colors(&mut self) -> ColorEdit<'_> {
         self.color_editor.with_colors(
             self.session.palette_mut(),
@@ -519,9 +532,20 @@ impl Workspace {
     }
 
     /// 提交临时编辑后应用单个排盘或显示动作。
+    /// 仅当当前未打开外部命例覆盖时，纯显示开关的修改才同步到全局默认显示。
     pub(crate) fn apply(&mut self, action: Action) {
         self.finish_transient_edits();
-        self.session.apply(action);
+        let edits_default_display = matches!(
+            action,
+            Action::Toggle(flag) if !matches!(flag, crate::session::Visibility::LocationStars)
+        ) || matches!(
+            action,
+            Action::ToggleAll(_) | Action::ToggleTransformation(_, _) | Action::SetSelfDirection(_)
+        );
+        if self.session.apply(action) && !self.document_display_overridden && edits_default_display
+        {
+            self.default_display = self.session.display().clone();
+        }
     }
 
     /// 校验生年干支后结束临时编辑，并一次性安装日期取数结果。
@@ -556,12 +580,13 @@ impl Workspace {
         self.session.set_meta(meta);
     }
 
-    /// 清空当前排盘、飞宫、标注和批注，保留配色、显示与工作区偏好。
+    /// 清空当前排盘、飞宫、标注和批注，保留全局配色并从全局默认显示开关创建新空白命例。
     pub(crate) fn start_new_document(&mut self) -> DraftSnapshot {
         self.finish_transient_edits();
         self.dismiss_menus();
+        self.document_display_overridden = false;
         let palette = self.session.palette().clone();
-        let display = self.session.display().clone();
+        let display = self.default_display.clone();
         let input = Input::default();
         let gender = input.gender;
         let late_zi_next = self.input_editor.late_zi_next();
@@ -642,21 +667,23 @@ impl Workspace {
         self.color_editor = ColorEditor::default();
     }
 
-    /// 从已校验命例重建会话并一次性替换内容，保留当前偏好和布局。
+    /// 从已校验命例重建会话并一次性替换内容，保留全局配色且不改写全局默认显示偏好和布局。
     pub(crate) fn restore(&mut self, validated: ValidatedWorkspaceContent) {
         let WorkspaceContent {
             meta,
             input,
             display,
-            palette,
             flying,
             marks,
             visible,
             comments,
         } = validated.into_content();
-        let session = Session::restore(input, display, palette, flying, meta);
+        let palette = self.session.palette().clone();
+        let mut session = Session::restore(input, display, flying, meta);
+        session.set_palette(palette);
         self.dismiss_menus();
         self.session = session;
+        self.document_display_overridden = true;
         self.marking.restore(marks.into_inner(), visible);
         self.comments.restore(comments);
         self.color_editor = ColorEditor::default();

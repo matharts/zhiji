@@ -4,10 +4,9 @@
 //! 本模块及 `Draft*` 类型专指 `.ziwei` 文件持久化、编辑基线与磁盘序列化映射层。
 
 use serde::{Deserialize, Serialize};
-use zhiji_core::{StarId, Transformation};
+use zhiji_core::StarId;
 
 use crate::annotation::{Ink, Mark, MarkKind, Point, StoredMark, StoredMarkKind, Weight};
-use crate::color::{Palette, Rgb};
 use crate::session::{CaseMeta, CaseSource, Display, DivinationKind, SelfDirection};
 use crate::workspace::comments::Comment;
 
@@ -299,13 +298,6 @@ pub(super) struct DraftFlying {
     pub(super) stars: [DraftStar; 4],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct DraftPalette {
-    pub(super) colors: [[u8; 3]; 4],
-    pub(super) opacity: [u8; 4],
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DraftMark {
@@ -510,32 +502,6 @@ mirror_enum_from!(
         Outward,
     }
 );
-
-impl From<Palette> for DraftPalette {
-    /// 按四化顺序把调色板转换为磁盘数组。
-    fn from(value: Palette) -> Self {
-        Self {
-            colors: Transformation::ALL.map(|kind| {
-                let Rgb(red, green, blue) = value.color(kind);
-                [red, green, blue]
-            }),
-            opacity: Transformation::ALL.map(|kind| value.opacity(kind)),
-        }
-    }
-}
-
-impl From<DraftPalette> for Palette {
-    /// 按四化顺序把磁盘数组还原为调色板。
-    fn from(value: DraftPalette) -> Self {
-        let mut palette = Palette::default();
-        for (index, kind) in Transformation::ALL.into_iter().enumerate() {
-            let [red, green, blue] = value.colors[index];
-            palette.set_color(kind, Rgb(red, green, blue));
-            palette.set_opacity(kind, value.opacity[index]);
-        }
-        palette
-    }
-}
 
 mirror_struct_from!(
     Mark,

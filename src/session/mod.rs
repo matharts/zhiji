@@ -120,17 +120,15 @@ impl Session {
         }
     }
 
-    /// 从命例各部分重建会话，保留命例元信息、显示、颜色和飞宫数据。
+    /// 从命例内容重建会话，保留命例元信息、显示开关和飞宫数据；盘面配色归全局设置。
     pub(crate) fn restore(
         input: Input,
         display: Display,
-        palette: Palette,
         flying: Option<Flying>,
         meta: CaseMeta,
     ) -> Self {
         let mut session = Self::with_input(input);
         session.display = display;
-        session.palette = palette;
         session.flying = flying;
         session.meta = meta;
         session

@@ -9,7 +9,6 @@ use zhiji_core::Input;
 use super::comments::{self, Comment, Entry};
 use crate::annotation::{Mark, Marking, ValidatedMarks, ValidationError};
 use crate::chart::ChartAppearance;
-use crate::color::Palette;
 use crate::preferences::settings::ChineseVariant;
 use crate::session::{CaseMeta, ChartSnapshot, ChartView, Display, Flying, Session};
 
@@ -27,7 +26,6 @@ pub(crate) struct WorkspaceContent<Marks> {
     pub(crate) meta: CaseMeta,
     pub(crate) input: Input,
     pub(crate) display: Display,
-    pub(crate) palette: Palette,
     pub(crate) flying: Option<Flying>,
     pub(crate) marks: Marks,
     pub(crate) visible: bool,
@@ -83,7 +81,6 @@ impl DraftSnapshot {
                 meta: session.meta().clone(),
                 input: session.input().clone(),
                 display: session.display().clone(),
-                palette: session.palette().clone(),
                 flying: session.view().flying,
                 marks: marking.marks().to_vec(),
                 visible: marking.visible(),
@@ -108,7 +105,6 @@ impl DraftSnapshot {
         self.content.meta == *session.meta()
             && self.content.input == *session.input()
             && self.content.display == *session.display()
-            && self.content.palette == *session.palette()
             && self.content.flying == session.view().flying
             && self.content.visible == marking.visible()
             && marking.matches_saved_marks(&self.identity, 0, &self.content.marks)

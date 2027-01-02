@@ -24,7 +24,6 @@ fn content(marks: Vec<Mark>, flying: Option<Flying>) -> WorkspaceContent<Validat
         meta: crate::session::CaseMeta::default(),
         input: Input::default(),
         display: Display::default(),
-        palette: Palette::default(),
         flying,
         marks: ValidatedMarks::try_from(marks).unwrap(),
         visible: false,
@@ -33,9 +32,12 @@ fn content(marks: Vec<Mark>, flying: Option<Flying>) -> WorkspaceContent<Validat
 }
 
 #[test]
-/// 替换文档只安装内容，持久偏好及布局沿用，设置面板按既有规则关闭。
+/// 替换文档只安装内容，持久偏好、全局配色及布局沿用，设置面板按既有规则关闭。
 fn document_restore_preserves_preferences_and_layout() {
     let mut workspace = Workspace::with_input(Input::default());
+    let mut custom_palette = Palette::default();
+    custom_palette.set_color(zhiji_core::Transformation::A, crate::color::Rgb(12, 34, 56));
+    workspace.set_palette(custom_palette.clone());
     workspace.set_appearance(AppearanceMode::Dark);
     workspace.set_ui_scale(UiScale::Large);
     workspace.set_default_date_mode(DateModePreference::Pillars);
@@ -52,6 +54,7 @@ fn document_restore_preserves_preferences_and_layout() {
 
     workspace.restore(restored);
 
+    assert_eq!(workspace.session().palette(), &custom_palette);
     assert_eq!(workspace.appearance(), AppearanceMode::Dark);
     assert_eq!(workspace.ui_scale(), UiScale::Large);
     assert_eq!(workspace.default_date_mode(), DateModePreference::Pillars);

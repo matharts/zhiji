@@ -157,7 +157,11 @@ fn copy_capture_keeps_the_color_editor_open_while_export_and_draft_close_it() {
         .input_changed(ColorField::Opacity, EditPhase::Change);
     let draft = workspace.capture_draft();
     assert_eq!(workspace.color_editor.active_color(), None);
-    assert_eq!(save_snapshot(draft)["palette"]["opacity"][0], 255);
+    assert_eq!(
+        workspace.session().palette().opacity(Transformation::A),
+        255
+    );
+    assert!(save_snapshot(draft).get("palette").is_none());
 }
 
 #[test]
