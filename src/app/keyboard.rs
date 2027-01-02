@@ -61,8 +61,8 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
     if state.workspace.input_editor_open() {
         return state.workspace.on_key(event, tx);
     }
-    if state.workspace.comment_dialog_open() {
-        // 文本、输入法和 Escape 由当前批注模态层处理。
+    if state.workspace.comment_dialog_open() || state.workspace.case_info_dialog_open() {
+        // 文本、输入法和 Escape 由当前模态层处理。
         return false;
     }
     if !event.mods.alt {
@@ -79,6 +79,7 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
             (Key::Command('s'), false) => {
                 Some(|s, tx| s.run_file_menu_command(AppState::request_save_draft, tx))
             }
+            (Key::Command('i'), false) => Some(AppState::show_case_info),
             (Key::Command(','), false) => Some(AppState::show_settings),
             (Key::Command('e'), true) => {
                 Some(|s, tx| s.run_file_menu_command(AppState::request_export, tx))

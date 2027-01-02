@@ -11,7 +11,7 @@ use crate::chart;
 use crate::i18n::LocalizedEl;
 use crate::preferences::{color_editor::view as color_editor, view as preferences};
 use crate::workspace::view::{
-    SIDEBAR_MOTION, chart_controls as settings, chart_workspace, comments,
+    SIDEBAR_MOTION, case_info, chart_controls as settings, chart_workspace, comments,
 };
 use crate::{
     draft::confirm as draft_confirm,
@@ -366,6 +366,7 @@ fn attach_modal_dialogs(root: El, state: &AppState, cx: &mut Cx<AppState>) -> El
                 AppState::save_conflict_as,
             ),
             comments::dialog::<AppState>(&state.workspace),
+            case_info::dialog::<AppState>(&state.workspace),
             crate::workspace::input::render(state, cx),
             crate::app::help::overlay(state, cx),
             crate::app::files::unsaved_dialog(state),

@@ -203,25 +203,34 @@ pub(super) fn render(
             app_icon = indicator;
         }
     }
+    let title_help = state
+        .document
+        .path()
+        .map(|p| format!("{} · {}", p.display(), t("命例信息")))
+        .unwrap_or_else(|| t("命例信息"));
+    let title_button = regular_label(document_label.clone(), 13.0, ColorToken::InkBody)
+        .key("document-title")
+        .max_w(max_title_width)
+        .truncate_middle()
+        .role("button")
+        .label(document_label)
+        .help(title_help)
+        .radius(4.0)
+        .hover(color(ColorToken::SurfaceHover))
+        .press(color(ColorToken::SurfacePressed))
+        .cursor(rune::Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(2.0, 1.0, color(ColorToken::Accent))
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
+            s.open_case_info("document-title", tx);
+        });
     let mut identity = row()
         .key("app-identity")
         .gap(7.0)
         .center_y()
         .h(28.0)
-        .child(app_icon)
-        .child(
-            regular_label(document_label, 13.0, ColorToken::InkBody)
-                .key("document-title")
-                .max_w(max_title_width)
-                .truncate_middle()
-                .help(
-                    state
-                        .document
-                        .path()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| t("知几")),
-                ),
-        );
+        .child(app_icon.window_drag())
+        .child(title_button);
     if let Some(status) = inline_status {
         identity = identity.child(status);
     }
@@ -242,7 +251,7 @@ pub(super) fn render(
                 ))
                 .window_drag(),
         )
-        .child(identity.window_drag().absolute(leading + 19.0, 8.0))
+        .child(identity.absolute(leading + 19.0, 8.0))
         .child(if settings_open {
             row()
                 .instant_changes()

@@ -118,6 +118,71 @@ impl PlaceCatalog {
                 .unwrap_or_default(),
         })
     }
+
+    /// 按起盘来源记录的展示标签与可选经度反查内嵌地点目录，便于回填公历出生地。
+    pub(crate) fn find_by_label_and_longitude(
+        &self,
+        label: &str,
+        longitude: Option<f64>,
+    ) -> Option<CommittedPlace> {
+        let matches_lon =
+            |candidate: f64| longitude.is_none_or(|lon| (candidate - lon).abs() < 1e-4);
+        let dedup_label = |parts: Vec<&str>| {
+            let mut display_parts: Vec<&str> = Vec::new();
+            for part in parts {
+                if !part.is_empty() && display_parts.last() != Some(&part) {
+                    display_parts.push(part);
+                }
+            }
+            display_parts.join(" / ")
+        };
+        for province in &self.provinces {
+            for city in &province.cities {
+                if matches_lon(city.longitude)
+                    && dedup_label(vec![&province.name, &city.name]) == label
+                {
+                    let selection = PlaceSelection::Domestic {
+                        province: province.id.clone(),
+                        city: city.id.clone(),
+                        county: String::new(),
+                    };
+                    if let Some(committed) = self.resolve(&selection) {
+                        return Some(committed);
+                    }
+                }
+                for county in &city.counties {
+                    if matches_lon(county.longitude)
+                        && dedup_label(vec![&province.name, &city.name, &county.name]) == label
+                    {
+                        let selection = PlaceSelection::Domestic {
+                            province: province.id.clone(),
+                            city: city.id.clone(),
+                            county: county.id.clone(),
+                        };
+                        if let Some(committed) = self.resolve(&selection) {
+                            return Some(committed);
+                        }
+                    }
+                }
+            }
+        }
+        for place in &self.places {
+            if !matches_lon(place.longitude()) {
+                continue;
+            }
+            let selection = PlaceSelection::Overseas {
+                country: place.country().to_owned(),
+                region: place.region().to_owned(),
+                city: place.id().to_owned(),
+            };
+            if let Some(committed) = self.resolve(&selection)
+                && committed.label == label
+            {
+                return Some(committed);
+            }
+        }
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -135,6 +200,14 @@ impl PlaceDraft {
     /// 清除暂存和已提交出生地，恢复无地点状态。
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// 直接安装已解析的出生地（用于从命例起盘来源回填）。
+    pub(crate) fn set_committed(&mut self, committed: CommittedPlace) {
+        let mode = committed.selection.mode();
+        self.clear_staging();
+        self.mode = mode;
+        self.committed = Some(committed);
     }
 
     /// 借用最后一次明确确认的地点。

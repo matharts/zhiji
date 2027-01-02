@@ -155,6 +155,31 @@ impl LunarDraft {
         self.shichen = branch;
     }
 
+    /// 一次性写入完整农历日期与时辰（用于从命例起盘来源回填）。
+    pub(crate) fn set_date(
+        &mut self,
+        year: u16,
+        month: u8,
+        leap: bool,
+        day: u8,
+        shichen: Branch,
+    ) -> bool {
+        if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+            return false;
+        }
+        self.year = year;
+        self.month = month;
+        self.leap = leap;
+        self.year_start = (((year - 1) / 12) * 12 + 1).clamp(1, 9988);
+        self.refresh_month_days();
+        if self.month_days > 0 && (1..=self.month_days).contains(&day) {
+            self.day = day;
+        }
+        self.shichen = shichen;
+        self.page = LunarPage::Day;
+        true
+    }
+
     /// 组合闰月前缀和传统月份名称。
     pub(crate) fn month_label(&self) -> String {
         lunar_month_label(self.month, self.leap)

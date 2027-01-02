@@ -510,6 +510,7 @@ impl AppState {
     fn poll_updates(&mut self, tx: &mut Tx) -> bool {
         let editing = self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
+            || self.workspace.case_info_dialog_open()
             || self.file_prompt_active()
             || self.preferences_prompt_active()
             || self.updates.confirm_open
@@ -576,6 +577,26 @@ impl AppState {
         } else {
             false
         }
+    }
+
+    /// 在命令可用时打开命例信息弹窗，并在关闭时把焦点还给指定控件。
+    pub(crate) fn open_case_info(&mut self, return_focus: &str, tx: &mut Tx) {
+        if !self.workspace_commands_available() {
+            return;
+        }
+        self.open_window();
+        if self.workspace.open_case_info(return_focus) {
+            tx.focus(
+                crate::workspace::view::case_info::TITLE_FIELD,
+                tx.focus_visible(),
+            );
+            tx.instant();
+        }
+    }
+
+    /// 从快捷键、原生菜单或更多菜单打开命例信息弹窗。
+    pub(crate) fn show_case_info(&mut self, tx: &mut Tx) {
+        self.open_case_info("document-title", tx);
     }
 
     /// 轮询所有任务和反馈到期状态，再处理偏好保存与关闭收尾。

@@ -19,6 +19,7 @@ mod keyboard;
 mod snapshot;
 mod state;
 use state::{WorkspaceLayout, WorkspaceUi};
+pub(crate) mod case_info;
 pub(crate) mod comments;
 pub(crate) mod view;
 pub(crate) use snapshot::{
@@ -32,6 +33,7 @@ pub(crate) struct Workspace {
     /// 当前会话显示开关是否来自已打开的 `.ziwei` 文件覆盖。
     document_display_overridden: bool,
     marking: Marking,
+    case_info: case_info::CaseInfo,
     comments: comments::Comments,
     color_editor: ColorEditor,
     input_editor: crate::workspace::input::InputEditor,
@@ -383,6 +385,7 @@ impl Workspace {
             default_display: Display::default(),
             document_display_overridden: false,
             marking: Marking::default(),
+            case_info: case_info::CaseInfo::default(),
             comments: comments::Comments::default(),
             color_editor: ColorEditor::default(),
             input_editor,
@@ -597,6 +600,7 @@ impl Workspace {
         self.session = session;
         self.marking.restore(Vec::new(), true);
         self.comments.restore(Vec::new());
+        self.case_info.close();
         self.color_editor = ColorEditor::default();
         let mut input_editor = crate::workspace::input::InputEditor::new(
             crate::workspace::input::clock::today(),
@@ -686,6 +690,7 @@ impl Workspace {
         self.document_display_overridden = true;
         self.marking.restore(marks.into_inner(), visible);
         self.comments.restore(comments);
+        self.case_info.close();
         self.color_editor = ColorEditor::default();
         self.ui.settings_open = false;
     }
@@ -742,6 +747,49 @@ impl Workspace {
     /// 文档快捷键与外部文件操作应等待批注对话框结束。
     pub(crate) fn comment_dialog_open(&self) -> bool {
         self.comments.dialog_open()
+    }
+
+    /// 文档快捷键与外部文件操作应等待命例信息对话框结束。
+    pub(crate) fn case_info_dialog_open(&self) -> bool {
+        self.case_info.is_open()
+    }
+
+    /// 命例信息尚未提交到会话，退出或更新重启前应等待用户完成或取消。
+    pub(crate) fn has_pending_case_info_edits(&self) -> bool {
+        self.case_info.has_pending_edits()
+    }
+
+    /// 打开命例信息弹窗，先收起菜单并结束临时标注/颜色编辑。
+    pub(crate) fn open_case_info(&mut self, return_focus: impl Into<String>) -> bool {
+        self.dismiss_menus();
+        self.finish_transient_edits();
+        self.case_info
+            .open(self.session.meta(), return_focus.into())
+    }
+
+    /// 校验并提交命例信息编辑至会话元信息，自动纳入未保存差异对比。
+    pub(crate) fn commit_case_info(&mut self, revision: case_info::CaseInfoRevision) -> bool {
+        let Some(meta) = self.case_info.commit(revision, self.session.meta()) else {
+            return false;
+        };
+        self.session.set_meta(meta);
+        true
+    }
+
+    /// 提交当前命例信息修改后，按起盘来源预填并打开日期取数面板。
+    pub(crate) fn prefill_input_from_case_info(
+        &mut self,
+        revision: case_info::CaseInfoRevision,
+    ) -> bool {
+        if !self.commit_case_info(revision) {
+            return false;
+        }
+        let Some(source) = self.session.meta().source.clone() else {
+            return false;
+        };
+        self.ui.apply_default_date_mode_on_next_open = false;
+        self.input_editor
+            .open_from_source(self.session.input().gender, &source)
     }
 }
 

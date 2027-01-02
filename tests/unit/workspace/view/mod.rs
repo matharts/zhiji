@@ -1,3 +1,4 @@
+mod case_info;
 mod chart_motion;
 mod color_drag;
 mod color_inputs;
