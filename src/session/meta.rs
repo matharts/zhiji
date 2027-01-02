@@ -114,7 +114,6 @@ impl CaseMeta {
     }
 
     /// 规范化标签：去首尾空白并按首次出现顺序去重。
-    #[allow(dead_code)]
     pub(crate) fn normalize_tags(tags: impl IntoIterator<Item = String>) -> Vec<String> {
         let mut normalized = Vec::new();
         for tag in tags {

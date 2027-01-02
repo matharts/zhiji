@@ -1,5 +1,6 @@
 //! 可由不同宿主组合的命盘、排盘控件与日期编辑视图。
 
+pub(crate) mod case_info;
 pub(crate) mod chart_controls;
 pub(crate) mod chart_workspace;
 pub(crate) mod comments;

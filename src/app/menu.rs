@@ -73,6 +73,14 @@ impl MenuState {
             file_item("save-as", "另存为…", "cmd+shift+s", |s, tx| {
                 s.run_file_menu_command(AppState::request_save_as, tx)
             }),
+            item(
+                "case-info",
+                "命例信息…",
+                Some("文件"),
+                Some("cmd+i"),
+                AppState::show_case_info,
+            )
+            .enabled(self.available),
             MenuItem::separator().menu(crate::i18n::t("文件")),
             file_item("export", "导出图片…", "cmd+shift+e", |s, tx| {
                 s.run_file_menu_command(AppState::request_export, tx)

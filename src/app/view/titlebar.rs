@@ -11,6 +11,7 @@ const UPDATE_DISMISS_WIDTH: f32 = 14.0;
 const UPDATE_DISMISS_GAP: f32 = 1.0;
 const UPDATE_ENTRY_TRAILING: f32 = UPDATE_DISMISS_GAP + UPDATE_DISMISS_WIDTH;
 const UPDATE_DIVIDER_TRAILING: f32 = 11.0;
+const TITLE_PAD_X: f32 = 6.0;
 
 /// 无头截图统一按 macOS 标题栏控件占位，避免基准随运行平台改变。
 const HEADLESS_LEADING: f32 =
@@ -163,7 +164,7 @@ pub(super) fn render(
             settings_spacer = settings_spacer.max_w(spacer);
             title_end = columns.chart_width.min(spacer) + 8.0;
         }
-        max_title_width = (title_end - 8.0 - title_start).clamp(0.0, 300.0);
+        max_title_width = (title_end - 8.0 - title_start - TITLE_PAD_X).clamp(0.0, 300.0);
         let entry = if state.restart_feedback_label().is_some()
             || state.updates.waiting()
             || state.updates.is_installing()
@@ -203,25 +204,47 @@ pub(super) fn render(
             app_icon = indicator;
         }
     }
+    let title_help = state
+        .document
+        .path()
+        .map(|p| format!("{} · {}", p.display(), t("命例信息")))
+        .unwrap_or_else(|| t("命例信息"));
+    // 外层保留 6pt 左右内边距供悬停底色呼吸，并把图标到文字的间距缩至 1pt，
+    // 确保空闲态文字坐标与原布局逐像素一致。
+    let title_button = el()
+        .key("document-title")
+        .h(24.0)
+        .px(TITLE_PAD_X)
+        .center_y()
+        .radius(6.0)
+        .role("button")
+        .label(document_label.clone())
+        .help(title_help)
+        .hover(color(ColorToken::SurfaceHover))
+        .press(color(ColorToken::SurfacePressed))
+        .cursor(rune::Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(2.0, 1.0, color(ColorToken::Accent))
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
+            s.open_case_info("document-title", tx);
+        })
+        .child(
+            regular_label(document_label, 13.0, ColorToken::InkBody)
+                .max_w(max_title_width)
+                .truncate_middle()
+                .a11y_hidden(),
+        );
+    let title_group = row()
+        .gap(1.0)
+        .center_y()
+        .child(app_icon.window_drag())
+        .child(title_button);
     let mut identity = row()
         .key("app-identity")
         .gap(7.0)
         .center_y()
         .h(28.0)
-        .child(app_icon)
-        .child(
-            regular_label(document_label, 13.0, ColorToken::InkBody)
-                .key("document-title")
-                .max_w(max_title_width)
-                .truncate_middle()
-                .help(
-                    state
-                        .document
-                        .path()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| t("知几")),
-                ),
-        );
+        .child(title_group);
     if let Some(status) = inline_status {
         identity = identity.child(status);
     }
@@ -242,7 +265,7 @@ pub(super) fn render(
                 ))
                 .window_drag(),
         )
-        .child(identity.window_drag().absolute(leading + 19.0, 8.0))
+        .child(identity.absolute(leading + 19.0, 8.0))
         .child(if settings_open {
             row()
                 .instant_changes()

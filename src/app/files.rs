@@ -60,6 +60,7 @@ impl AppState {
         let blocked = self.preferences_prompt_active()
             || self.workspace.input_editor_open()
             || self.workspace.comment_dialog_open()
+            || self.workspace.case_info_dialog_open()
             || self.tasks.export.is_busy()
             || self.document.holds_external_open();
         match self
@@ -81,12 +82,20 @@ impl AppState {
         self.document.is_modified(&self.workspace)
     }
 
-    /// 组合当前文件名及未保存标记，无路径且干净时显示应用名称。
+    /// 组合当前文件名或未保存命例名称及未保存标记，无路径且无名称且干净时显示应用名称。
     pub(crate) fn document_label(&self) -> String {
-        match (self.document_file_name(), self.document_modified()) {
-            (Some(name), dirty) => format!("{name}{}", if dirty { " •" } else { "" }),
-            (None, true) => format!("{} •", t("临时命例")),
-            (None, false) => t("知几"),
+        let modified = self.document_modified();
+        if let Some(name) = self.document_file_name() {
+            return format!("{name}{}", if modified { " •" } else { "" });
+        }
+        let meta_title = self.workspace.session().meta().title.trim();
+        if !meta_title.is_empty() {
+            return format!("{meta_title}{}", if modified { " •" } else { "" });
+        }
+        if modified {
+            format!("{} •", t("临时命例"))
+        } else {
+            t("知几")
         }
     }
 
@@ -107,6 +116,7 @@ impl AppState {
             && !self.updates.confirm_open
             && !self.workspace.input_editor_open()
             && !self.workspace.comment_dialog_open()
+            && !self.workspace.case_info_dialog_open()
             && !self.launch.active()
             && self.help.is_none()
             && !self.preferences_prompt_active()
@@ -150,7 +160,10 @@ impl AppState {
 
     /// 普通退出和更新重启共用未保存决策，再按意图执行完成动作。
     pub(super) fn request_exit(&mut self, intent: ExitIntent, tx: &mut Tx) {
-        if self.preferences_prompt_active() || self.workspace.has_pending_comment_edits() {
+        if self.preferences_prompt_active()
+            || self.workspace.has_pending_comment_edits()
+            || self.workspace.has_pending_case_info_edits()
+        {
             self.open_window();
             return;
         }

@@ -134,6 +134,115 @@ impl InputEditor {
         self.zone_choice = None;
     }
 
+    /// 从命例起盘来源预填日期取数面板并打开；不支持直接带入的来源返回 false。
+    pub(crate) fn open_from_source(
+        &mut self,
+        gender: Gender,
+        source: &crate::session::CaseSource,
+    ) -> bool {
+        use crate::session::CaseSource;
+        use std::str::FromStr;
+        use zhiji_core::{Branch, Stem};
+
+        match source {
+            CaseSource::Solar {
+                date_time,
+                place,
+                timezone,
+                longitude,
+                late_zi_next,
+            } => {
+                let Some((year, month, day, hour, minute)) = parse_solar_date_time(date_time)
+                else {
+                    return false;
+                };
+                self.open(gender);
+                self.set_mode(DateMode::Solar);
+                self.set_late_zi_next(*late_zi_next);
+                self.draft.solar.set_month_view(year, month);
+                self.draft.solar.choose_day(day);
+                self.draft.solar.set_hour(Some(hour));
+                self.draft.solar.set_minute(Some(minute));
+                self.draft.places.clear();
+                self.zone_choice = None;
+                if let Some(label) = place
+                    && let Some(catalog) = self.ensure_catalog()
+                    && let Some(committed) = catalog.find_by_label_and_longitude(label, *longitude)
+                {
+                    if let Some(tz) = timezone
+                        && committed.timezones.iter().any(|item| item == tz)
+                    {
+                        self.zone_choice = Some((committed.selection.clone(), tz.clone()));
+                    }
+                    self.draft.places.set_committed(committed);
+                }
+                true
+            }
+            CaseSource::Lunar {
+                year,
+                month,
+                leap,
+                day,
+                hour_branch,
+            } => {
+                let (Ok(year), Some(shichen)) =
+                    (u16::try_from(*year), Branch::from_index(*hour_branch))
+                else {
+                    return false;
+                };
+                self.open(gender);
+                self.set_mode(DateMode::Lunar);
+                self.draft
+                    .lunar
+                    .set_date(year, *month, *leap, *day, shichen)
+            }
+            CaseSource::Pillars {
+                pillars,
+                selected_time,
+                late_zi_next,
+                pillar_day_start_zi,
+            } => {
+                let mut pairs = Vec::with_capacity(4);
+                for token in pillars.split_whitespace() {
+                    let mut chars = token.chars();
+                    let (Some(stem_ch), Some(branch_ch), None) =
+                        (chars.next(), chars.next(), chars.next())
+                    else {
+                        return false;
+                    };
+                    let (Ok(stem), Ok(branch)) = (
+                        Stem::from_str(&stem_ch.to_string()),
+                        Branch::from_str(&branch_ch.to_string()),
+                    ) else {
+                        return false;
+                    };
+                    pairs.push((stem, branch));
+                }
+                let Ok(parsed): Result<[(Stem, Branch); 4], _> = pairs.try_into() else {
+                    return false;
+                };
+                let cycle_index = selected_time
+                    .split('-')
+                    .next()
+                    .and_then(|part| part.parse::<u16>().ok())
+                    .map_or_else(
+                        || self.draft.pillars.cycle_index(),
+                        |year| {
+                            usize::from(year.saturating_sub(4) / 60)
+                                .clamp(model::YearCycle::FIRST, model::YearCycle::LAST)
+                        },
+                    );
+                self.open(gender);
+                self.set_mode(DateMode::Pillars);
+                self.set_late_zi_next(*late_zi_next);
+                self.set_pillar_day_start_zi(*pillar_day_start_zi);
+                self.draft.pillars.set_pillars(parsed, cycle_index);
+                true
+            }
+            CaseSource::Manual | CaseSource::Divination { .. } => false,
+        }
+    }
+
     /// 关闭主面板并清理候选及嵌套提示，保留用户日期草稿。
     pub(crate) fn close(&mut self) {
         self.invalidate_reverse();
@@ -160,6 +269,12 @@ impl InputEditor {
     /// 返回是否采用返回上一步的过渡方向。
     pub(super) fn is_returning(&self) -> bool {
         self.step_back
+    }
+
+    #[cfg(test)]
+    /// 测试只读借用日期草稿以核对起盘来源回填结果。
+    pub(crate) fn draft(&self) -> &model::InputDraft {
+        &self.draft
     }
 
     #[cfg(test)]
@@ -257,6 +372,30 @@ impl InputEditor {
             Err(error) => self.fail(date_input_status(error)),
         }
     }
+}
+
+/// 将来源记录中的 `YYYY-MM-DD HH:MM[:SS]` 解析为公历草稿所需的年月日时分。
+fn parse_solar_date_time(value: &str) -> Option<(u16, u8, u8, u8, u8)> {
+    let (date, time) = value.trim().split_once(' ')?;
+    let mut date_parts = date.split('-');
+    let year: u16 = date_parts.next()?.parse().ok()?;
+    let month: u8 = date_parts.next()?.parse().ok()?;
+    let day: u8 = date_parts.next()?.parse().ok()?;
+    if date_parts.next().is_some() || model::CivilDate::new(year, month, day).is_none() {
+        return None;
+    }
+    let mut time_parts = time.split(':');
+    let hour: u8 = time_parts.next()?.parse().ok()?;
+    let minute: u8 = time_parts.next()?.parse().ok()?;
+    let second_ok = match (time_parts.next(), time_parts.next()) {
+        (None, None) => true,
+        (Some(sec), None) => sec.parse::<u8>().is_ok_and(|s| s < 60),
+        _ => false,
+    };
+    if !second_ok || hour >= 24 || minute >= 60 {
+        return None;
+    }
+    Some((year, month, day, hour, minute))
 }
 
 /// 将换算错误映射到界面反馈；错误类别写入脱敏诊断，界面只保留可操作提示。

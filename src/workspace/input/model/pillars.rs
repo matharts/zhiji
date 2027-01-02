@@ -162,6 +162,16 @@ impl PillarDraft {
         true
     }
 
+    /// 一次性写入完整四柱与年份组（用于从命例起盘来源回填）。
+    pub(crate) fn set_pillars(&mut self, pillars: [(Stem, Branch); 4], cycle_index: usize) {
+        self.pillars = pillars.map(|(stem, branch)| Pillar {
+            stem: Some(stem),
+            branch: Some(branch),
+        });
+        self.cycle_index = cycle_index.clamp(YearCycle::FIRST, YearCycle::LAST);
+        self.open_cycles();
+    }
+
     /// 在年份组范围内移动选择。
     pub(crate) fn move_cycle(&mut self, delta: i16) {
         self.cycle_index = (self.cycle_index as i32 + i32::from(delta))

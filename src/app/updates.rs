@@ -138,6 +138,7 @@ impl AppState {
         if self.updates.work_settling()
             || self.has_busy_work()
             || self.workspace.has_pending_comment_edits()
+            || self.workspace.has_pending_case_info_edits()
             || self.file_prompt_active()
         {
             self.updates.arm_restart(RestartWaitOrigin::InstallResponse);
@@ -157,6 +158,7 @@ impl AppState {
             Some("后台任务刚结束")
         } else if (!self.updates.requested_wait() && self.document_modified())
             || self.workspace.has_pending_comment_edits()
+            || self.workspace.has_pending_case_info_edits()
         {
             Some("命例有未保存的修改")
         } else if self.updates.full_screen && !self.updates.requested_wait() {

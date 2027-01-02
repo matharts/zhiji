@@ -1758,6 +1758,14 @@ fn titlebar_identity_is_not_a_menu_and_settings_remains_accessible() {
     tap(&mut runtime, "app-identity");
     assert!(!runtime.state.workspace.ui.settings_open);
     assert!(runtime.find("application-menu-panel").is_none());
+    // 标题栏文档名现在打开「命例信息」弹窗而非应用菜单；关闭后再验证设置入口仍可访问。
+    if runtime.state.workspace.case_info_dialog_open() {
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        runtime.frame(0.0);
+    }
     assert!(runtime.accessibility_action("open-settings", rune::rune_a11y::Action::Focus, None));
     runtime.key(KeyEvent {
         key: Key::Text(" ".into()),

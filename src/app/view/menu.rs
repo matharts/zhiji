@@ -113,6 +113,12 @@ pub(crate) fn more(state: &AppState) -> Option<El> {
                 files_enabled,
                 AppState::request_save_as,
             ))
+            .child(entry(
+                "case-info",
+                t("命例信息…"),
+                state.workspace_commands_available(),
+                AppState::show_case_info,
+            ))
             .child(
                 el().key("mark-separator")
                     .w_full()

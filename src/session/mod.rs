@@ -10,7 +10,10 @@ mod meta;
 mod snapshot;
 
 pub(crate) use display::{Display, Flying, SelfDirection, Transformations, Visibility};
-pub(crate) use meta::{CaseMeta, CaseSource, DivinationKind, unix_now as meta_unix_now};
+pub(crate) use meta::{
+    CaseMeta, CaseSource, DivinationKind, MAX_NOTE_CHARS, MAX_TAG_CHARS, MAX_TAGS, MAX_TITLE_CHARS,
+    unix_now as meta_unix_now,
+};
 pub(crate) use snapshot::{ChartSnapshot, ChartView};
 
 #[derive(Clone, Copy)]
