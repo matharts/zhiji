@@ -130,7 +130,7 @@ impl Flying {
     pub(crate) fn has_known_stars(&self) -> bool {
         self.stars
             .into_iter()
-            .all(StarId::participates_in_transformations)
+            .all(|star| zhiji_core::RuleSet::DEFAULT.participates_in_transformations(star))
     }
 
     /// 查找当前飞宫对指定星的四化类型，不在四化组中时为空。

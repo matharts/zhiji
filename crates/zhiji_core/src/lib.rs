@@ -1,14 +1,14 @@
-//! 基于参数的参考模拟器排盘计算。
+//! 基于排盘参数的紫微斗数飞星四化核心计算。
 //!
-//! 复现观察到的模拟器行为，包括输入不完整的情况；不接收公历日期，
-//! 也不代表其中的术数规则经过独立验证。
+//! 接收允许留空的参数（由调用方或历法层完成公农历转换），按指定 [`RuleSet`] 计算十二宫、星曜与四化。
 
 use std::str::FromStr;
 
+mod rules;
 mod stars;
 
+pub use rules::RuleSet;
 pub use stars::StarId;
-use stars::TRANSFORMED_STARS;
 
 const STEM_NAMES: [&str; 10] = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"];
 const BRANCH_NAMES: [&str; 12] = [
@@ -75,17 +75,13 @@ impl Stem {
     pub const fn index(self) -> u8 {
         self.0
     }
-    /// 返回参考模拟器使用的天干名称。
+    /// 返回天干名称。
     pub fn name(self) -> &'static str {
         STEM_NAMES[self.0 as usize]
     }
-    /// 按禄、权、科、忌的顺序返回该天干对应的星曜身份。
+    /// 按默认四化规则和禄、权、科、忌顺序返回该天干对应的星曜身份。
     pub fn transformed_star_ids(self) -> [StarId; 4] {
-        TRANSFORMED_STARS[self.0 as usize]
-    }
-    /// 按禄、权、科、忌的顺序返回参考模拟器的四化星名。
-    pub fn transformed_stars(self) -> [&'static str; 4] {
-        self.transformed_star_ids().map(StarId::reference_name)
+        RuleSet::DEFAULT.transformed_stars(self)
     }
 }
 
@@ -114,7 +110,7 @@ impl Branch {
     pub const fn index(self) -> u8 {
         self.0
     }
-    /// 返回参考模拟器使用的地支名称。
+    /// 返回地支名称。
     pub fn name(self) -> &'static str {
         BRANCH_NAMES[self.0 as usize]
     }
@@ -141,7 +137,7 @@ impl FromStr for Branch {
     }
 }
 
-/// 模拟器选择的月份，范围为正月（1）至腊月（12）。
+/// 排盘月份，范围为正月（1）至腊月（12）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Month(u8);
 
@@ -168,7 +164,7 @@ pub enum Gender {
     Female,
 }
 
-/// 排盘输入；可选字段对应模拟器中允许留空的控件。
+/// 排盘输入；可选字段支持仅录入部分参数的未完成盘面。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     pub gender: Gender,
@@ -276,13 +272,6 @@ pub struct Star {
     pub inward: Option<Transformation>,
 }
 
-impl Star {
-    /// 返回固定参考样例中的星名。
-    pub const fn name(&self) -> &'static str {
-        self.id.reference_name()
-    }
-}
-
 /// 单宫计算结果；依赖未选输入的内容保持为空。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palace {
@@ -314,14 +303,9 @@ fn wrap(index: i32) -> usize {
     index.rem_euclid(12) as usize
 }
 
-/// 查找指定天干赋予该星的四化；天干缺失或该星未参与本组四化时为空。
-fn transformation(stem: Option<Stem>, star: StarId) -> Option<Transformation> {
-    stem.and_then(|stem| {
-        stem.transformed_star_ids()
-            .iter()
-            .position(|id| *id == star)
-    })
-    .map(|index| Transformation::ALL[index])
+/// 查找指定天干在规则集下赋予该星的四化；天干缺失或该星未参与四化时为空。
+fn transformation(rules: &RuleSet, stem: Option<Stem>, star: StarId) -> Option<Transformation> {
+    stem.and_then(|stem| rules.transformation_for(stem, star))
 }
 
 /// 从指定起宫逆向分配宫名；起宫未定时整组名称保持为空。
@@ -329,8 +313,13 @@ fn names_for(main: Option<usize>, labels: &[&'static str; 12]) -> [Option<&'stat
     std::array::from_fn(|i| main.map(|main| labels[wrap(main as i32 - i as i32)]))
 }
 
-/// 根据允许不完整的输入计算当前可显示的模拟器数据。
+/// 按默认四化规则集计算当前可显示的命盘数据。
 pub fn calculate(input: &Input) -> Chart {
+    calculate_with_rules(input, &RuleSet::DEFAULT)
+}
+
+/// 按指定四化规则集计算当前可显示的命盘数据。
+pub fn calculate_with_rules(input: &Input, rules: &RuleSet) -> Chart {
     // 手动选择优先于月、时推算；月或时缺失时不推算命宫。
     let foundation = natal_foundation(input.stem, input.month, input.hour, input.main);
     let main = foundation.main;
@@ -447,10 +436,10 @@ pub fn calculate(input: &Input) -> Chart {
             .iter()
             .map(|&id| Star {
                 id,
-                birth: transformation(input.stem, id),
-                outward: transformation(stems[i], id),
+                birth: transformation(rules, input.stem, id),
+                outward: transformation(rules, stems[i], id),
                 // 对宫与当前宫位相隔六格。
-                inward: transformation(stems[(i + 6) % 12], id),
+                inward: transformation(rules, stems[(i + 6) % 12], id),
             })
             .collect();
         Palace {

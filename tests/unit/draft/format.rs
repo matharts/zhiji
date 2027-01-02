@@ -6,7 +6,27 @@ use crate::workspace::comments::Comment;
 use serde_json::json;
 use zhiji_core::Transformation;
 
-/// 验证显示与配色只通过固定字段名进入草稿。
+/// 验证 18 颗星曜的磁盘枚举键与 `StarId::key` 一一对应，并拒绝中文拼写或未知值。
+#[test]
+fn star_enum_uses_stable_keys_and_rejects_chinese_names() {
+    use zhiji_core::StarId;
+
+    for star in StarId::ALL {
+        let encoded = serde_json::to_value(DraftStar::from(star)).unwrap();
+        assert_eq!(encoded, json!(star.key()));
+        let decoded: DraftStar = serde_json::from_value(encoded).unwrap();
+        assert_eq!(StarId::from(decoded), star);
+    }
+
+    for invalid in ["左辅", "左輔", "天機", "廉贞", "unknown"] {
+        assert!(
+            serde_json::from_value::<DraftStar>(json!(invalid)).is_err(),
+            "unexpectedly accepted star key: {invalid}"
+        );
+    }
+}
+
+/// 验证显示与配色只通过固定字段名进入命例文件。
 #[test]
 fn display_and_palette_have_fixed_fields() {
     let display = Display {

@@ -217,23 +217,23 @@ fn star_travel_retargets_from_the_visible_position_at_different_frame_rates() {
         );
         runtime.frame(0.0);
         let original = runtime.state.session().input().ziwei.unwrap().index();
-        let start = runtime.presented("star-紫微-0").unwrap().0;
+        let start = runtime.presented("star-ziwei-0").unwrap().0;
         tap(&mut runtime, "ziwei-0");
         let target = runtime
             .elements()
             .into_iter()
-            .find(|e| e.key.as_deref() == Some("star-紫微-0"))
+            .find(|e| e.key.as_deref() == Some("star-ziwei-0"))
             .unwrap()
             .target;
         assert_ne!(target, start);
         for _ in 0..fps / 10 {
             runtime.frame(1.0 / f64::from(fps));
         }
-        let middle = runtime.presented("star-紫微-0").unwrap().0;
+        let middle = runtime.presented("star-ziwei-0").unwrap().0;
         assert_ne!(middle, start);
         assert_ne!(middle, target);
         tap(&mut runtime, &format!("ziwei-{original}"));
-        let reversed = runtime.presented("star-紫微-0").unwrap().0;
+        let reversed = runtime.presented("star-ziwei-0").unwrap().0;
         for axis in 0..4 {
             assert!(
                 (middle[axis] - reversed[axis]).abs() < 0.1,
@@ -241,7 +241,7 @@ fn star_travel_retargets_from_the_visible_position_at_different_frame_rates() {
             );
         }
         runtime.frame(0.8);
-        let end = runtime.presented("star-紫微-0").unwrap().0;
+        let end = runtime.presented("star-ziwei-0").unwrap().0;
         for axis in 0..4 {
             assert!(
                 (end[axis] - start[axis]).abs() < 0.1,
@@ -252,7 +252,7 @@ fn star_travel_retargets_from_the_visible_position_at_different_frame_rates() {
             !runtime
                 .elements()
                 .iter()
-                .any(|e| e.key.as_deref() == Some("star-紫微-0") && e.exiting)
+                .any(|e| e.key.as_deref() == Some("star-ziwei-0") && e.exiting)
         );
     }
 }

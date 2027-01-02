@@ -1,7 +1,10 @@
-//! 命例 `.ziwei` 的磁盘结构；运行时类型只通过显式转换进入或离开这一层。
+//! 命例 `.ziwei` 的磁盘映射结构；运行时类型只通过显式转换进入或离开这一层。
+//!
+//! 命名约定：`Case*`（`src/session/meta.rs`）表达领域与产品层的“命例”概念；
+//! 本模块及 `Draft*` 类型专指 `.ziwei` 文件持久化、编辑基线与磁盘序列化映射层。
 
 use serde::{Deserialize, Serialize};
-use zhiji_core::Transformation;
+use zhiji_core::{StarId, Transformation};
 
 use crate::annotation::{Ink, Mark, MarkKind, Point, StoredMark, StoredMarkKind, Weight};
 use crate::color::{Palette, Rgb};
@@ -266,6 +269,36 @@ impl DraftSelfDirection {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DraftStar {
+    Ziwei,
+    Tianji,
+    Taiyang,
+    Wuqu,
+    Tiantong,
+    Lianzhen,
+    Tianfu,
+    Taiyin,
+    Tanlang,
+    Jumen,
+    Tianxiang,
+    Tianliang,
+    Qisha,
+    Pojun,
+    Zuofu,
+    Youbi,
+    Wenchang,
+    Wenqu,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DraftFlying {
+    pub(super) branch: u8,
+    pub(super) stars: [DraftStar; 4],
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DraftPalette {
@@ -434,6 +467,30 @@ macro_rules! mirror_enum_from {
         mirror_enum_from!(@impl $b, $a; $($body)*);
     };
 }
+
+mirror_enum_from!(
+    StarId,
+    DraftStar {
+        Ziwei,
+        Tianji,
+        Taiyang,
+        Wuqu,
+        Tiantong,
+        Lianzhen,
+        Tianfu,
+        Taiyin,
+        Tanlang,
+        Jumen,
+        Tianxiang,
+        Tianliang,
+        Qisha,
+        Pojun,
+        Zuofu,
+        Youbi,
+        Wenchang,
+        Wenqu,
+    }
+);
 
 mirror_struct_from!(
     Display,
